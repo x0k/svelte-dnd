@@ -1,0 +1,47 @@
+{
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
+    nixpkgs-unstable.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    playwright.url = "github:pietdevries94/playwright-web-flake/1.62.1";
+    mk.url = "github:x0k/mk";
+  };
+  outputs =
+    {
+      self,
+      nixpkgs,
+      nixpkgs-unstable,
+      mk,
+      playwright,
+    }:
+    let
+      system = "x86_64-linux";
+      overlay = final: prev: {
+        inherit (playwright.packages.${system}) playwright-test playwright-driver;
+      };
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ overlay ];
+      };
+      unstablePkgs = import nixpkgs-unstable {
+        inherit system;
+      };
+    in
+    {
+      devShells.${system} = {
+        default = pkgs.mkShell {
+          nativeBuildInputs = [
+            pkgs.playwright-driver.browsers
+          ];
+          buildInputs = [
+            mk.packages.${system}.default
+            pkgs.nodejs_26
+            pkgs.pnpm
+          ];
+          shellHook = ''
+            export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
+            source <(COMPLETE=''${SHELL##*/} mk)
+          '';
+        };
+      };
+    };
+}
