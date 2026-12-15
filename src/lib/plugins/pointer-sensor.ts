@@ -1,17 +1,16 @@
-import {
-  draggables,
-  moveDrag,
-  startDrag,
-  stopDrag,
-  subscribeRegistry,
-} from '../dnd.svelte.ts';
-import { element, handle, isDisabled } from '../entities.svelte.ts';
+import { moveDrag, operations, startDrag, stopDrag } from '../dnd.svelte.ts';
+import { withDraggableBindings } from '../draggable-bindings.ts';
+import { handlesOf, isDisabled } from '../entities.svelte.ts';
 import type { DndPlugin, Draggable, Unsubscribe } from '../model.ts';
 
 export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
   threshold?: number;
-  /** Minimum ms the pointer must be held down before activation. @default 0 */
+  /**
+   * Minimum ms the pointer must be held down before activation. Activation
+   * happens on a timer once the delay elapses (if the threshold was already
+   * crossed), not only on the next move. @default 0
+   */
   delay?: number;
   /**
    * Selectors matching interactive elements that should not start a drag
@@ -31,29 +30,23 @@ const DEFAULT_INTERACTIVE = [
   '[contenteditable]',
 ];
 
-const INPUT_SELECTORS = [
-  'input',
-  'textarea',
-  'select',
-  'option',
-  '[contenteditable]',
-];
+const INPUT_SELECTOR = 'input,textarea,select,option,[contenteditable]';
 
 /**
  * Pointer sensor: binds `pointerdown` on every registered draggable element
- * (and its handle, if any), applies an activation threshold, tracks pointer
- * movement on `window`, and cancels on Escape/contextmenu. Handles,
- * interactive-element ignoring, multi-pointer drags and click suppression
- * after a drag are included.
+ * (and its handle, if any), applies an activation threshold/delay, tracks
+ * pointer movement on `window` (coalesced to one move per animation frame),
+ * and cancels on Escape/contextmenu. Handles, interactive-element ignoring,
+ * multi-pointer drags and click suppression after a drag are included.
  */
 export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
   const thresholdSq = (options.threshold ?? 4) ** 2;
   const delay = options.delay ?? 0;
-  const interactive = options.interactive ?? DEFAULT_INTERACTIVE;
+  const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
+    ','
+  );
 
   return (dnd): Unsubscribe => {
-    const bound = new Map<string, () => void>();
-    const boundEls = new Map<string, HTMLElement>();
     const activePointers = new Map<string, number>();
     const activeDrags = new Set<() => void>();
     let clickSuppressionPending = false;
@@ -74,13 +67,12 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       );
     }
 
-    function onPointerDown(draggable: Draggable<unknown>, e: PointerEvent) {
+    function onPointerDown(
+      draggable: Draggable<unknown>,
+      el: HTMLElement,
+      e: PointerEvent
+    ) {
       if (e.button !== 0 || !e.isPrimary || isDisabled(draggable)) {
-        return;
-      }
-
-      const el = element(draggable);
-      if (!el) {
         return;
       }
       if (activePointers.has(draggable.id)) {
@@ -88,20 +80,27 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       }
 
       const target = e.target;
-      if (
-        target instanceof Element &&
-        INPUT_SELECTORS.some((selector) => target.closest(selector))
-      ) {
+      if (target instanceof Element && target.closest(INPUT_SELECTOR)) {
         return;
       }
-      const handleEl = handle(draggable);
-      if (handleEl) {
-        if (!(target instanceof Node && handleEl.contains(target))) {
+      const handles = handlesOf(draggable);
+      if (handles.size > 0) {
+        let inHandle = false;
+        if (target instanceof Node) {
+          for (const handleEl of handles) {
+            if (handleEl.contains(target)) {
+              inHandle = true;
+              break;
+            }
+          }
+        }
+        if (!inHandle) {
           return;
         }
       } else if (
+        interactiveSelector &&
         target instanceof Element &&
-        interactive.some((selector) => target.closest(selector))
+        target.closest(interactiveSelector)
       ) {
         return;
       }
@@ -121,10 +120,24 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       const startY = e.clientY;
       const downAt = performance.now();
       let started = false;
+      let lastX = startX;
+      let lastY = startY;
+      let pendingMove: PointerEvent | null = null;
+      let rafId = 0;
+      let delayTimer: ReturnType<typeof setTimeout> | undefined;
 
       const controller = new AbortController();
       const cleanup = () => {
         activeDrags.delete(cleanup);
+        pendingMove = null;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (delayTimer !== undefined) {
+          clearTimeout(delayTimer);
+          delayTimer = undefined;
+        }
         controller.abort();
         try {
           el.releasePointerCapture(pointerId);
@@ -137,13 +150,13 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       };
       activeDrags.add(cleanup);
 
-      const activate = (e: PointerEvent) => {
+      const activate = (x: number, y: number): boolean => {
         started = true;
         const rect = el.getBoundingClientRect();
-        startDrag(dnd, {
+        const op = startDrag(dnd, {
           pointerId,
           sourceId: draggable.id,
-          point: { x: e.clientX, y: e.clientY },
+          point: { x, y },
           shape: {
             left: rect.left,
             top: rect.top,
@@ -151,141 +164,175 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
             height: rect.height,
           },
         });
+        if (operations(dnd).get(pointerId) !== op) {
+          // Vetoed by a `beforeStart` subscriber: the op was never
+          // registered, so tear this gesture down instead of tracking a
+          // phantom drag.
+          started = false;
+          cleanup();
+          return false;
+        }
+        return true;
+      };
+
+      const handleMove = (moveEvent: PointerEvent) => {
+        lastX = moveEvent.clientX;
+        lastY = moveEvent.clientY;
+        if (!started) {
+          if (delay > 0 && performance.now() - downAt < delay) {
+            return;
+          }
+          const dx = moveEvent.clientX - startX;
+          const dy = moveEvent.clientY - startY;
+          if (dx * dx + dy * dy < thresholdSq) {
+            return;
+          }
+          if (!activate(moveEvent.clientX, moveEvent.clientY)) {
+            return;
+          }
+        }
+        moveDrag(
+          dnd,
+          pointerId,
+          { x: moveEvent.clientX, y: moveEvent.clientY },
+          moveEvent
+        );
+      };
+
+      const flushPendingMove = () => {
+        const pending = pendingMove;
+        pendingMove = null;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (pending) {
+          handleMove(pending);
+        }
+      };
+
+      if (delay > 0) {
+        delayTimer = setTimeout(() => {
+          delayTimer = undefined;
+          if (started) {
+            return;
+          }
+          const dx = lastX - startX;
+          const dy = lastY - startY;
+          if (dx * dx + dy * dy < thresholdSq) {
+            return;
+          }
+          if (!activate(lastX, lastY)) {
+            return;
+          }
+          if (pendingMove) {
+            flushPendingMove();
+          } else {
+            moveDrag(dnd, pointerId, { x: lastX, y: lastY });
+          }
+        }, delay);
+      }
+
+      const onFrame = () => {
+        rafId = 0;
+        const pending = pendingMove;
+        pendingMove = null;
+        if (pending) {
+          handleMove(pending);
+        }
       };
 
       const onMove = (e: PointerEvent) => {
         if (e.pointerId !== pointerId) {
           return;
         }
-        if (!started) {
-          if (delay > 0 && performance.now() - downAt < delay) {
-            return;
-          }
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          if (dx * dx + dy * dy < thresholdSq) {
-            return;
-          }
-          activate(e);
+        pendingMove = e;
+        if (!rafId) {
+          rafId = requestAnimationFrame(onFrame);
         }
-        moveDrag(dnd, pointerId, { x: e.clientX, y: e.clientY }, e);
       };
 
       const finish = (canceled: boolean, event?: Event) => {
+        // A move that arrived before release/cancel still counts: flush it
+        // (it may activate) before stopping, mirroring event order.
+        flushPendingMove();
+        const wasStarted = started;
         cleanup();
-        if (started) {
+        if (wasStarted) {
           stopDrag(dnd, pointerId, { canceled, event });
           suppressClick();
         }
       };
 
-      const onUp = (e: PointerEvent) => {
-        if (e.pointerId === pointerId) {
-          finish(false, e);
-        }
-      };
-
-      const onCancel = (e: PointerEvent) => {
-        if (e.pointerId === pointerId) {
-          finish(true, e);
-        }
-      };
-
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          finish(true);
-        }
-      };
-
-      const onContextMenu = (e: MouseEvent) => {
-        e.preventDefault();
-        finish(true, e);
-      };
-
       window.addEventListener('pointermove', onMove, {
         signal: controller.signal,
       });
-      window.addEventListener('pointerup', onUp, {
-        signal: controller.signal,
-      });
-      window.addEventListener('pointercancel', onCancel, {
-        signal: controller.signal,
-      });
-      window.addEventListener('keydown', onKeyDown, {
-        signal: controller.signal,
-      });
-      window.addEventListener('contextmenu', onContextMenu, {
-        signal: controller.signal,
-      });
+      window.addEventListener(
+        'pointerup',
+        (e) => {
+          if (e.pointerId === pointerId) {
+            finish(false, e);
+          }
+        },
+        { signal: controller.signal }
+      );
+      window.addEventListener(
+        'pointercancel',
+        (e) => {
+          if (e.pointerId === pointerId) {
+            finish(true, e);
+          }
+        },
+        { signal: controller.signal }
+      );
+      window.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.key === 'Escape') {
+            finish(true);
+          }
+        },
+        { signal: controller.signal }
+      );
+      window.addEventListener(
+        'contextmenu',
+        (e) => {
+          e.preventDefault();
+          finish(true, e);
+        },
+        { signal: controller.signal }
+      );
     }
 
-    function bind(draggable: Draggable<unknown>) {
-      const el = element(draggable);
-      if (!el) {
-        return;
-      }
-      if (bound.has(draggable.id)) {
-        // Already bound: keep it only if still bound to the current
-        // element (a replacement node may have attached).
-        if (boundEls.get(draggable.id) === el) {
-          return;
+    const offBindings = withDraggableBindings(dnd, (draggable, el) => {
+      const gestureTargets = [el];
+      for (const handleEl of handlesOf(draggable)) {
+        if (handleEl !== el) {
+          gestureTargets.push(handleEl);
         }
-        unbind(draggable.id);
       }
-      const gestureTarget = handle(draggable) ?? el;
-      const previousTouchAction = gestureTarget.style.touchAction;
-      gestureTarget.style.touchAction = 'none';
-      if (gestureTarget !== el) {
-        el.style.touchAction = 'none';
+      const previousTouchActions = gestureTargets.map(
+        (target) => target.style.touchAction
+      );
+      for (const target of gestureTargets) {
+        target.style.touchAction = 'none';
       }
-      const listener = (e: PointerEvent) => onPointerDown(draggable, e);
+      const listener = (e: PointerEvent) => onPointerDown(draggable, el, e);
       el.addEventListener('pointerdown', listener);
-      boundEls.set(draggable.id, el);
-      bound.set(draggable.id, () => {
+      return () => {
         el.removeEventListener('pointerdown', listener);
-        gestureTarget.style.touchAction = previousTouchAction;
-        if (gestureTarget !== el) {
-          el.style.touchAction = '';
+        for (let i = 0; i < gestureTargets.length; i++) {
+          gestureTargets[i].style.touchAction = previousTouchActions[i] ?? '';
         }
-      });
-    }
-
-    function unbind(id: string) {
-      const cleanup = bound.get(id);
-      if (!cleanup) {
-        return;
-      }
-      bound.delete(id);
-      boundEls.delete(id);
-      cleanup();
-    }
-
-    for (const draggable of draggables(dnd).values()) {
-      bind(draggable);
-    }
-
-    const unsubscribeRegistry = subscribeRegistry(dnd, (event) => {
-      if (event.type !== 'draggable') {
-        return;
-      }
-      if (event.added) {
-        bind(event.entity);
-      } else {
-        unbind(event.entity.id);
-      }
+      };
     });
 
     return () => {
-      unsubscribeRegistry();
-      for (const cleanup of activeDrags) {
+      offBindings();
+      for (const cleanup of [...activeDrags]) {
         cleanup();
       }
       activeDrags.clear();
-      for (const cleanup of bound.values()) {
-        cleanup();
-      }
-      bound.clear();
-      boundEls.clear();
     };
   };
 }

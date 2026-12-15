@@ -4,11 +4,11 @@ import {
   layoutRect,
   rectContains,
 } from '../helpers/collision.ts';
-import { currentPoint, draggables, subscribe } from '../dnd.svelte.ts';
+import { currentPointOf, draggables, subscribe } from '../dnd.svelte.ts';
 import {
   createDraggable,
   createDroppable,
-  element,
+  elementOf,
 } from '../entities.svelte.ts';
 import { insertItem, moveItem, removeItem } from '../helpers/list.ts';
 import type {
@@ -141,36 +141,64 @@ function createSortableCore<Item extends { readonly id: string }>(
   const axis = common.axis ?? 'y';
   const live = common.live ?? true;
 
-  function findListOf(
+  // Layout rects are measured twice per synchronous move stack (once by
+  // the collision detector, once by `place()`): cache within the stack
+  // and drop the cache at the next microtask checkpoint, before the next
+  // pointer event task (and after Svelte's own flush microtask ordering
+  // for the state writes `place()` performs).
+  const rectCache = new Map<HTMLElement, DOMRect>();
+  let rectCacheScheduled = false;
+  function cachedLayoutRect(el: HTMLElement): DOMRect {
+    const hit = rectCache.get(el);
+    if (hit) {
+      return hit;
+    }
+    const rect = layoutRect(el);
+    rectCache.set(el, rect);
+    if (!rectCacheScheduled) {
+      rectCacheScheduled = true;
+      queueMicrotask(() => {
+        rectCache.clear();
+        rectCacheScheduled = false;
+      });
+    }
+    return rect;
+  }
+
+  function locate(
     itemId: string,
     lists: Record<string, readonly Item[]>
-  ): string | undefined {
-    for (const [listId, items] of Object.entries(lists)) {
-      if (items.some((entry) => entry.id === itemId)) {
-        return listId;
+  ): { listId: string; item: Item } | undefined {
+    for (const listId in lists) {
+      const items = lists[listId];
+      if (!items) {
+        continue;
+      }
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].id === itemId) {
+          return { listId, item: items[i] };
+        }
       }
     }
     return undefined;
   }
 
-  // Peek the entity cache instead of creating: candidates that were
-  // never rendered have no element to measure anyway, and creating an
-  // entity here would poison the first-options-wins cache with a
-  // not-yet-rendered item object.
+  // Shared by `place()` calls and cleared per call; `place()` is fully
+  // synchronous and never re-enters itself.
+  const candidateBuf: Item[] = [];
+  const rectBuf: DOMRect[] = [];
+
+  // Peek the registry instead of creating: candidates that were never
+  // rendered have no element to measure anyway, and creating an entity
+  // here would register state for a not-yet-rendered item object.
   function peekDraggable(item: Item): Draggable<Item, Item> | undefined {
     return draggables(dnd).get(item.id) as Draggable<Item, Item> | undefined;
   }
 
   // Current object for an id (items may be immutably replaced between
-  // renders; the cached entity's first `data` closure would go stale).
+  // renders; a captured item object would go stale).
   function lookupItem(id: string): Item | undefined {
-    for (const items of Object.values(readLists())) {
-      const found = items.find((entry) => entry.id === id);
-      if (found) {
-        return found;
-      }
-    }
-    return undefined;
+    return locate(id, readLists())?.item;
   }
 
   function placeFromHover(
@@ -179,10 +207,11 @@ function createSortableCore<Item extends { readonly id: string }>(
     op: DragOperation<Item>
   ): void {
     const lists = readLists();
-    const targetListId =
-      findListOf(hoveredItemId, lists) ?? findListOf(draggedId, lists);
+    const hovered = locate(hoveredItemId, lists);
+    const draggedLocated = hovered ? undefined : locate(draggedId, lists);
+    const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
-      place(draggedId, targetListId, op, lists);
+      place(draggedId, targetListId, op, lists, draggedLocated);
     }
   }
 
@@ -190,34 +219,34 @@ function createSortableCore<Item extends { readonly id: string }>(
     draggedId: string,
     targetListId: string,
     op: DragOperation<Item>,
-    lists: Record<string, readonly Item[]> = readLists()
+    lists: Record<string, readonly Item[]> = readLists(),
+    prelocated?: { listId: string; item: Item }
   ): void {
     const targetItems = lists[targetListId];
-    const sourceListId = findListOf(draggedId, lists);
-    if (!targetItems || sourceListId === undefined) {
+    const located = prelocated ?? locate(draggedId, lists);
+    if (!targetItems || !located) {
       return;
     }
+    const { listId: sourceListId, item: draggedItem } = located;
     const sourceItems = lists[sourceListId];
-    const draggedItem = sourceItems?.find((entry) => entry.id === draggedId);
-    if (!sourceItems || !draggedItem) {
-      return;
-    }
     // Candidate slots: target items other than the dragged one, paired
     // with their layout rects (transform-free, so FLIP can't skew them).
-    const candidates: Item[] = [];
-    const rects: DOMRect[] = [];
+    const candidates = candidateBuf;
+    const rects = rectBuf;
+    candidates.length = 0;
+    rects.length = 0;
     for (const candidate of targetItems) {
       if (candidate.id === draggedId) {
         continue;
       }
       const candidateDraggable = peekDraggable(candidate);
-      const el = candidateDraggable ? element(candidateDraggable) : undefined;
+      const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
       if (el) {
         candidates.push(candidate);
-        rects.push(layoutRect(el));
+        rects.push(cachedLayoutRect(el));
       }
     }
-    const index = insertionIndex(currentPoint(op), rects, axis);
+    const index = insertionIndex(currentPointOf(op), rects, axis);
     const beforeId = candidates[index]?.id;
     if (sourceListId === targetListId) {
       const next = moveItem(targetItems, draggedId, beforeId);
@@ -234,33 +263,29 @@ function createSortableCore<Item extends { readonly id: string }>(
     }
   }
 
-  // Inside the element's layout rect wins at `insideScore`; past its
-  // ends but still aligned with it on the cross axis, the nearest centre
-  // wins — but only just past the end (within half the dragged shape's
-  // length along the axis): releasing just past the list completes the
-  // placement instead of cancelling it, while dragging well out of the
-  // list loses the target entirely. The bound matters because
-  // `closestCenter` never misses: unbounded, a pointer arbitrarily far
-  // past the end (e.g. far below the board) would keep clamping to the
-  // nearest end and still drop there on release. Outside the
-  // cross-axis range: no target either. List droppables use score -1
-  // so they deterministically beat item droppables (score 0) inside the
-  // section regardless of registration order — placement stays precise
-  // (same `place()` math), and `isOver(list)` then covers the whole
-  // column for highlighting.
-  function makeDetect(
-    getEl: () => HTMLElement | undefined,
-    insideScore: number
-  ): CollisionDetector {
+  // Inside the element's layout rect scores 0; past its ends but still
+  // aligned with it on the cross axis, the nearest centre wins — but only
+  // just past the end (within half the dragged shape's length along the
+  // axis): releasing just past the list completes the placement instead
+  // of cancelling it, while dragging well out of the list loses the
+  // target entirely. The bound matters because `closestCenter` never
+  // misses: unbounded, a pointer arbitrarily far past the end (e.g. far
+  // below the board) would keep clamping to the nearest end and still
+  // drop there on release. Outside the cross-axis range: no target
+  // either. List droppables carry `priority: 1` so they deterministically
+  // beat item droppables inside the section regardless of registration
+  // order — placement stays precise (same `place()` math), and
+  // `isOver(list)` then covers the whole column for highlighting.
+  function makeDetect(getEl: () => HTMLElement | undefined): CollisionDetector {
     return (input) => {
       const el = getEl();
       if (!el) {
         return null;
       }
-      const rect = layoutRect(el);
+      const rect = cachedLayoutRect(el);
       const inside = rectContains(input, rect);
       if (inside !== null) {
-        return insideScore;
+        return inside;
       }
       const withinCrossAxis =
         axis === 'y'
@@ -312,23 +337,22 @@ function createSortableCore<Item extends { readonly id: string }>(
     item(item) {
       const draggable = createDraggable(dnd, {
         id: item.id,
-        // Look up by id at drop time: the cached entity's options are
-        // first-call-wins, so a captured item object would go stale if
-        // the consumer immutably replaces items.
+        // Look up by id at drop time so immutably replaced item objects
+        // stay fresh (options replacement on re-create also covers this).
         data: () => lookupItem(item.id) ?? item,
       });
       const droppable: Droppable<Item, Item> = createDroppable(dnd, {
         id: `sortable-item:${item.id}`,
-        detect: makeDetect(() => element(droppable), 0),
+        detect: makeDetect(() => elementOf(droppable)),
         // onMove only (no onEnter): moveDrag fires onMove immediately
         // after onEnter on the entering move, and placing twice in one
         // synchronous stack would read misaligned DOM/state.
-        onMove: (dragged, op) => {
+        onMove: ({ draggable: dragged, op }) => {
           if (live) {
             placeFromHover(dragged.id, item.id, op);
           }
         },
-        onDrop: (_data, dragged, op) => {
+        onDrop: ({ draggable: dragged, op }) => {
           placeFromHover(dragged.id, item.id, op);
         },
       });
@@ -337,13 +361,14 @@ function createSortableCore<Item extends { readonly id: string }>(
     list(listId) {
       const droppable: Droppable<Item, Item> = createDroppable(dnd, {
         id: `sortable-list:${listId}`,
-        detect: makeDetect(() => element(droppable), -1),
-        onMove: (dragged, op) => {
+        priority: 1,
+        detect: makeDetect(() => elementOf(droppable)),
+        onMove: ({ draggable: dragged, op }) => {
           if (live) {
             place(dragged.id, listId, op);
           }
         },
-        onDrop: (_data, dragged, op) => {
+        onDrop: ({ draggable: dragged, op }) => {
           place(dragged.id, listId, op);
         },
       });

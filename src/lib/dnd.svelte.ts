@@ -5,8 +5,10 @@ import { rectContains } from './helpers/collision.ts';
 import { INTERNALS, OP_DND, OP_STATE, OWNER, STATE } from './internals.ts';
 import type {
   Collision,
+  CollisionInput,
   DeepReadonly,
   Dnd,
+  DndSnapshot,
   DndEventHandler,
   DndEventMap,
   DndEventType,
@@ -47,16 +49,23 @@ export type DndOptions<Data> = CreateDndOptions<Data>;
 
 class OperationStateImpl implements OperationState {
   targetId = $state.raw<string | undefined>(undefined);
-  // Deep $state: the point object is mutated in place on every move, so
-  // the hot path allocates nothing; field reads stay reactive.
-  current = $state({ x: 0, y: 0 });
+  // Deep $state: the point object is mutated in place on every move;
+  // field reads stay reactive.
+  current: { x: number; y: number };
   initial: { x: number; y: number };
   shape: Shape;
+  detectorInput: CollisionInput;
 
   constructor(point: Point, shape: Shape) {
-    this.initial = { ...point };
-    this.shape = { ...shape };
-    this.current = { ...point };
+    this.initial = { x: point.x, y: point.y };
+    this.shape = {
+      left: shape.left,
+      top: shape.top,
+      width: shape.width,
+      height: shape.height,
+    };
+    this.current = $state({ x: point.x, y: point.y });
+    this.detectorInput = { point: this.current, shape: this.shape };
   }
 }
 
@@ -79,6 +88,9 @@ class Operation<Data> implements DragOperation<Data> {
 /** Shared immutable empties — the default when no plugins/modifiers are given. */
 const EMPTY_PLUGINS: readonly DndPlugin<unknown>[] = [];
 const EMPTY_MODIFIERS: readonly DragModifier[] = [];
+
+/** Shared cancel options for stop loops (`stopDrag` only reads `opts`, never mutates it). */
+const CANCELED_STOP: StopOperationOptions = { canceled: true };
 
 function internals<Data>(dnd: Dnd<Data>) {
   return dnd[INTERNALS];
@@ -163,6 +175,15 @@ export function createDnd<Data>(
     }
   }
 
+  let disposedFlag = false;
+  const assertAlive = (action: string): void => {
+    if (disposedFlag) {
+      throw new Error(
+        `svelte-dragdealer: cannot ${action} on a disposed context`
+      );
+    }
+  };
+
   const state: DndInternals<Data> = {
     draggables: draggablesMap,
     droppables: droppablesMap,
@@ -173,8 +194,14 @@ export function createDnd<Data>(
     draggableCache: new Map(),
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- identity cache, not reactive state
     droppableCache: new Map(),
-    disposed: false,
+    get disposed() {
+      return disposedFlag;
+    },
+    set disposed(value) {
+      disposedFlag = value;
+    },
     addDraggable(entity) {
+      assertAlive('register a draggable');
       draggablesMap.set(entity.id, entity);
       notify({ type: 'draggable', entity, added: true });
     },
@@ -187,6 +214,7 @@ export function createDnd<Data>(
       }
     },
     addDroppable(entity) {
+      assertAlive('register a droppable');
       droppablesMap.set(entity.id, entity);
       notify({ type: 'droppable', entity, added: true });
     },
@@ -199,10 +227,15 @@ export function createDnd<Data>(
       }
     },
     subscribeRegistry(listener) {
+      assertAlive('subscribe to the registry');
       registryListeners.add(listener);
       return () => {
         registryListeners.delete(listener);
       };
+    },
+    has(type) {
+      const handlers = dispatchHandlers.get(type);
+      return handlers !== undefined && handlers.size > 0;
     },
     emit(event) {
       const handlers = dispatchHandlers.get(event.type);
@@ -216,6 +249,7 @@ export function createDnd<Data>(
       }
     },
     on(type, handler) {
+      assertAlive('subscribe to drag events');
       let handlers = dispatchHandlers.get(type);
       if (!handlers) {
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
@@ -242,7 +276,7 @@ export function createDnd<Data>(
       }
       state.disposed = true;
       for (const pointerId of state.operations.keys()) {
-        stopDrag(instance, pointerId, { canceled: true });
+        stopDrag(instance, pointerId, CANCELED_STOP);
       }
       for (const cleanup of state.cleanups.splice(0)) {
         cleanup();
@@ -266,7 +300,9 @@ export function createDnd<Data>(
  * Starts a drag operation for a pointer. Used by sensors (e.g.
  * `pointerSensor`), but also available to programmatic/custom sensors.
  * Throws if the context is disposed. Starting an operation for a pointer
- * that already has one cancels the previous operation first. A `beforeStart`
+ * that already has one — or for a source that is already being dragged by
+ * another pointer — cancels the previous operation first (one active drag
+ * per pointer and per source). A `beforeStart`
  * subscriber calling `preventDefault()` vetoes the start: the operation is
  * never registered (the returned op is inert).
  */
@@ -280,8 +316,23 @@ export function startDrag<Data>(
       'svelte-dragdealer: cannot start a drag on a disposed context'
     );
   }
-  if (state.operations.has(init.pointerId)) {
-    stopDrag(dnd, init.pointerId, { canceled: true });
+  // One active drag per pointer and per source: cancel any incumbent
+  // (same pointer reusing its id, or the same source grabbed again).
+  // Collect first, then stop: `stopDrag` mutates the map, and hooks may
+  // re-enter.
+  const stalePointerIds: number[] = [];
+  for (const existing of state.operations.values()) {
+    if (
+      existing.pointerId === init.pointerId ||
+      existing.sourceId === init.sourceId
+    ) {
+      stalePointerIds.push(existing.pointerId);
+    }
+  }
+  if (stalePointerIds.length > 0) {
+    for (const pointerId of stalePointerIds) {
+      stopDrag(dnd, pointerId, CANCELED_STOP);
+    }
   }
   const op = new Operation(dnd, init);
   // Preventable start (mirrors dnd-kit's `beforedragstart`): vetoing here
@@ -300,7 +351,7 @@ export function startDrag<Data>(
   mutableMap(state.operations).set(op.pointerId, op);
   emit(dnd, { type: 'start', op });
   const sourceEntity = state.draggables.get(op.sourceId);
-  sourceEntity?.[STATE].options.onStart?.(sourceEntity, op);
+  sourceEntity?.[STATE].options.onStart?.({ draggable: sourceEntity, op });
   return op;
 }
 
@@ -331,7 +382,7 @@ export function moveDrag<Data>(
   }
   opState.current.x = transformed.x;
   opState.current.y = transformed.y;
-  if (event) {
+  if (event && state.has('move')) {
     emit(dnd, { type: 'move', op, event });
   }
   const next = state.resolveTargetOption(dnd, op);
@@ -342,18 +393,44 @@ export function moveDrag<Data>(
       : undefined;
   if (opState.targetId !== nextId) {
     if (sourceEntity) {
-      prev?.[STATE].options.onLeave?.(sourceEntity, op);
-      next?.[STATE].options.onEnter?.(sourceEntity, op);
+      if (prev) {
+        prev[STATE].options.onLeave?.({
+          droppable: prev,
+          draggable: sourceEntity,
+          op,
+        });
+      }
+      if (next) {
+        next[STATE].options.onEnter?.({
+          droppable: next,
+          draggable: sourceEntity,
+          op,
+        });
+      }
     }
     opState.targetId = nextId;
     emit(dnd, { type: 'over', op, targetId: nextId });
-    if (sourceEntity) {
-      next?.[STATE].options.onMove?.(sourceEntity, op, event);
+    if (sourceEntity && next) {
+      next[STATE].options.onMove?.({
+        droppable: next,
+        draggable: sourceEntity,
+        op,
+        event,
+      });
     }
-  } else if (sourceEntity) {
-    next?.[STATE].options.onMove?.(sourceEntity, op, event);
+  } else if (sourceEntity && next) {
+    next[STATE].options.onMove?.({
+      droppable: next,
+      draggable: sourceEntity,
+      op,
+      event,
+    });
   }
-  sourceEntity?.[STATE].options.onMove?.(sourceEntity, op, event);
+  sourceEntity?.[STATE].options.onMove?.({
+    draggable: sourceEntity,
+    op,
+    event,
+  });
 }
 
 /**
@@ -370,7 +447,9 @@ export function moveDrag<Data>(
  * cached target would then drop on a stale droppable, or cancel outright
  * when the last resolution found none (e.g. the pointer sits over a
  * droppable whose layout settled under it while FLIP-style animation
- * transforms were still displacing its visual rect).
+ * transforms were still displacing its visual rect). A target first
+ * resolved here still receives `onEnter`/`over` (balanced by `onLeave`
+ * if `beforeDrop` then vetoes the drop).
  */
 export function stopDrag<Data>(
   dnd: Dnd<Data>,
@@ -396,114 +475,167 @@ export function stopDrag<Data>(
   let reason: 'drop' | 'cancel' =
     !opts.canceled && targetEntity && sourceEntity ? 'drop' : 'cancel';
 
-  if (sourceEntity) {
-    prevTarget?.[STATE].options.onLeave?.(sourceEntity, op);
-    opState.targetId = targetEntity?.id;
-
-    if (reason === 'drop') {
-      let prevented = false;
-      emit(dnd, {
-        type: 'beforeDrop',
-        op,
-        preventDefault: () => {
-          prevented = true;
-        },
-      });
-      if (prevented) {
-        reason = 'cancel';
+  try {
+    if (sourceEntity) {
+      if (prevTarget) {
+        prevTarget[STATE].options.onLeave?.({
+          droppable: prevTarget,
+          draggable: sourceEntity,
+          op,
+        });
       }
-    }
+      // A target first resolved here (never entered by a move) still gets
+      // its `onEnter`/`over`, so enter/leave stay balanced.
+      const enteredAtStop =
+        targetEntity && targetEntity !== prevTarget ? targetEntity : undefined;
+      if (enteredAtStop) {
+        enteredAtStop[STATE].options.onEnter?.({
+          droppable: enteredAtStop,
+          draggable: sourceEntity,
+          op,
+        });
+        emit(dnd, { type: 'over', op, targetId: enteredAtStop.id });
+      }
+      opState.targetId = targetEntity?.id;
 
-    if (reason === 'drop' && targetEntity) {
-      const data = sourceEntity[STATE].options.data?.() as
-        | DeepReadonly<Data>
-        | undefined;
-      sourceEntity[STATE].options.onBeforeDrop?.(data, sourceEntity, op);
-      emit(dnd, { type: 'drop', op, data });
-      flushSync(() => {
-        targetEntity[STATE].options.onDrop?.(
-          data as never,
-          sourceEntity as never,
-          op
-        );
-      });
+      if (reason === 'drop') {
+        let prevented = false;
+        emit(dnd, {
+          type: 'beforeDrop',
+          op,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+        if (prevented) {
+          reason = 'cancel';
+          // Balance the enter-at-stop above: the drop is off, so leave.
+          if (enteredAtStop) {
+            enteredAtStop[STATE].options.onLeave?.({
+              droppable: enteredAtStop,
+              draggable: sourceEntity,
+              op,
+            });
+          }
+        }
+      }
+
+      if (reason === 'drop' && targetEntity) {
+        const data = sourceEntity[STATE].options.data?.() as
+          | DeepReadonly<Data>
+          | undefined;
+        sourceEntity[STATE].options.onBeforeDrop?.({
+          data,
+          draggable: sourceEntity,
+          op,
+        });
+        emit(dnd, { type: 'drop', op, data });
+        flushSync(() => {
+          targetEntity[STATE].options.onDrop?.({
+            data: data as never,
+            droppable: targetEntity,
+            draggable: sourceEntity as never,
+            op,
+          });
+        });
+      } else {
+        emit(dnd, { type: 'cancel', op });
+      }
     } else {
       emit(dnd, { type: 'cancel', op });
     }
-  } else {
-    emit(dnd, { type: 'cancel', op });
+  } finally {
+    mutableMap(state.operations).delete(pointerId);
+    emit(dnd, { type: 'finish', op, reason });
   }
-
-  mutableMap(state.operations).delete(pointerId);
-  emit(dnd, { type: 'finish', op, reason });
 }
 
 // ── Targeting ──
 
 /**
  * Default targeting strategy: among registered, non-disabled droppables that
- * accept the source, picks the one whose detector gives the best (lowest)
- * score. Exported so custom `resolveTarget` options can compose with it.
+ * accept the source, picks by priority first (higher wins — the nesting
+ * knob), then by detector score (lower wins). Exported so custom
+ * `resolveTarget` options can compose with it.
  */
-function forEachCollision<Data>(
-  dnd: Dnd<Data>,
-  op: DragOperation<Data>,
-  visit: (droppable: Droppable<Data, Data>, score: number) => void
-): void {
-  const state = internals(dnd);
-  const draggable = state.draggables.get(op.sourceId);
-  if (!draggable) {
-    return;
+/**
+ * Eligibility + detector score for one droppable (`null` = ineligible or
+ * miss). The input's `point`/`shape` are the operation's live objects.
+ */
+function scoreDroppable<Data>(
+  draggable: Draggable<Data, Data>,
+  droppable: Droppable<Data, Data>,
+  input: CollisionInput
+): number | null {
+  const entityState = droppable[STATE];
+  if (entityState.options.disabled?.() || !entityState.element?.isConnected) {
+    return null;
   }
-  // One input object reused for every detector call in this resolution.
-  const opState = op[OP_STATE];
-  const input = { point: opState.current, shape: opState.shape };
-  for (const droppable of state.droppables.values()) {
-    const entityState = droppable[STATE];
-    if (entityState.options.disabled || !entityState.element?.isConnected) {
-      continue;
-    }
-    if (!(entityState.options.accepts?.(draggable) ?? true)) {
-      continue;
-    }
-    const rect = entityState.element.getBoundingClientRect();
-    const score = (entityState.options.detect ?? rectContains)(input, rect);
-    if (score !== null) {
-      visit(droppable, score);
-    }
+  if (!(entityState.options.accepts?.(draggable) ?? true)) {
+    return null;
   }
+  const rect = entityState.element.getBoundingClientRect();
+  return (entityState.options.detect ?? rectContains)(input, rect);
 }
 
 export function resolveTarget<Data>(
   dnd: Dnd<Data>,
   op: DragOperation<Data>
 ): Droppable<Data, Data> | undefined {
+  const state = internals(dnd);
+  const draggable = state.draggables.get(op.sourceId);
+  if (!draggable) {
+    return undefined;
+  }
+  const input = op[OP_STATE].detectorInput;
   let best: Droppable<Data, Data> | undefined;
   let bestScore = Infinity;
-  forEachCollision(dnd, op, (droppable, score) => {
-    if (score < bestScore) {
+  let bestPriority = -Infinity;
+  for (const droppable of state.droppables.values()) {
+    const score = scoreDroppable(draggable, droppable, input);
+    if (score === null) {
+      continue;
+    }
+    const priority = droppable[STATE].options.priority ?? 0;
+    if (
+      priority > bestPriority ||
+      (priority === bestPriority && score < bestScore)
+    ) {
       best = droppable;
       bestScore = score;
+      bestPriority = priority;
     }
-  });
+  }
   return best;
 }
 
 /**
  * Every droppable the default detector pipeline scores for this operation,
- * sorted ascending by score (best first, ties in registration order).
- * Uses detector scoring regardless of any custom `resolveTarget`;
- * `target(op)` remains the resolver's actual pick.
+ * ranked by priority (higher first), then score (lower first), ties in
+ * registration order. Uses detector scoring regardless of any custom
+ * `resolveTarget`; `targetOf(op)` remains the resolver's actual pick.
  */
 export function collisions<Data>(
   dnd: Dnd<Data>,
   op: DragOperation<Data>
 ): Collision<Data>[] {
+  const state = internals(dnd);
+  const draggable = state.draggables.get(op.sourceId);
   const result: Collision<Data>[] = [];
-  forEachCollision(dnd, op, (droppable, score) => {
-    result.push({ droppable, score });
-  });
-  result.sort((a, b) => a.score - b.score);
+  if (draggable) {
+    const input = op[OP_STATE].detectorInput;
+    for (const droppable of state.droppables.values()) {
+      const score = scoreDroppable(draggable, droppable, input);
+      if (score !== null) {
+        result.push({
+          droppable,
+          score,
+          priority: droppable[STATE].options.priority ?? 0,
+        });
+      }
+    }
+  }
+  result.sort((a, b) => b.priority - a.priority || a.score - b.score);
   return result;
 }
 
@@ -538,13 +670,13 @@ export function droppables<Data>(
   return internals(dnd).droppables;
 }
 
-export function source<Data>(
+export function sourceOf<Data>(
   op: DragOperation<Data>
 ): Draggable<Data, Data> | undefined {
   return internals(op[OP_DND]).draggables.get(op.sourceId);
 }
 
-export function target<Data>(
+export function targetOf<Data>(
   op: DragOperation<Data>
 ): Droppable<Data, Data> | undefined {
   const targetId = op[OP_STATE].targetId;
@@ -553,20 +685,20 @@ export function target<Data>(
     : undefined;
 }
 
-export function targetId<T>(op: DragOperation<T>): string | undefined {
+export function targetIdOf<T>(op: DragOperation<T>): string | undefined {
   return op[OP_STATE].targetId;
 }
 
 /**
  * The live current point of an operation, updated in place on every move.
  * Zero-allocation read for hot paths (plugins, render loops). The returned
- * object is shared — treat it as read-only; use `position()` for a snapshot.
+ * object is shared — treat it as read-only; use `positionOf()` for a snapshot.
  */
-export function currentPoint<T>(op: DragOperation<T>): Point {
+export function currentPointOf<T>(op: DragOperation<T>): Point {
   return op[OP_STATE].current;
 }
 
-export function position<T>(op: DragOperation<T>): PositionSnapshot {
+export function positionOf<T>(op: DragOperation<T>): PositionSnapshot {
   const opState = op[OP_STATE];
   return {
     current: { ...opState.current },
@@ -574,7 +706,7 @@ export function position<T>(op: DragOperation<T>): PositionSnapshot {
   };
 }
 
-export function delta<T>(op: DragOperation<T>): Point {
+export function deltaOf<T>(op: DragOperation<T>): Point {
   const opState = op[OP_STATE];
   return {
     x: opState.current.x - opState.initial.x,
@@ -582,15 +714,54 @@ export function delta<T>(op: DragOperation<T>): Point {
   };
 }
 
-export function shape<T>(op: DragOperation<T>): Shape {
+export function shapeOf<T>(op: DragOperation<T>): Shape {
   return { ...op[OP_STATE].shape };
 }
 
+/**
+ * Replaces an operation's shape snapshot in place. Sensors capture the
+ * shape at activation; call this when the dragged element's box changes
+ * mid-drag (resize, layout shift) so `rectIntersection`-style detectors
+ * and overshoot math stay honest.
+ */
+export function updateShape<T>(op: DragOperation<T>, shape: Shape): void {
+  const target = op[OP_STATE].shape;
+  target.left = shape.left;
+  target.top = shape.top;
+  target.width = shape.width;
+  target.height = shape.height;
+}
+
+/**
+ * Plain-data snapshot of a context (disposed flag, active operations with
+ * target/points, registered entity ids), for logging and tests — the
+ * opaque records themselves are deliberately uninspectable.
+ */
+export function inspectDnd<Data>(dnd: Dnd<Data>): DndSnapshot {
+  const state = internals(dnd);
+  return {
+    disposed: state.disposed,
+    status: state.operations.size > 0 ? 'dragging' : 'idle',
+    operations: [...state.operations.values()].map((op) => {
+      const opState = op[OP_STATE];
+      return {
+        pointerId: op.pointerId,
+        sourceId: op.sourceId,
+        targetId: opState.targetId,
+        current: { ...opState.current },
+        initial: { ...opState.initial },
+      };
+    }),
+    draggables: [...state.draggables.keys()],
+    droppables: [...state.droppables.keys()],
+  };
+}
+
 /** The `Dnd` owning an entity or an operation. */
-export function owner<Item, Data>(entity: Draggable<Item, Data>): Dnd<Data>;
-export function owner<Item, Data>(entity: Droppable<Item, Data>): Dnd<Data>;
-export function owner<Data>(op: DragOperation<Data>): Dnd<Data>;
-export function owner(
+export function ownerOf<Item, Data>(entity: Draggable<Item, Data>): Dnd<Data>;
+export function ownerOf<Item, Data>(entity: Droppable<Item, Data>): Dnd<Data>;
+export function ownerOf<Data>(op: DragOperation<Data>): Dnd<Data>;
+export function ownerOf(
   entity: Draggable<unknown> | Droppable<unknown> | DragOperation<unknown>
 ): Dnd<unknown> {
   const opDnd = (entity as DragOperation<unknown>)[OP_DND];

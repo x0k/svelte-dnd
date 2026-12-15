@@ -1,11 +1,11 @@
 import {
-  currentPoint,
-  position,
-  shape,
-  source,
+  currentPointOf,
+  positionOf,
+  shapeOf,
+  sourceOf,
   subscribe,
 } from '../dnd.svelte.ts';
-import { element } from '../entities.svelte.ts';
+import { elementOf } from '../entities.svelte.ts';
 import type { DndPlugin, Unsubscribe } from '../model.ts';
 
 export interface GhostPluginOptions {
@@ -31,16 +31,22 @@ export function ghost(options: GhostPluginOptions = {}): DndPlugin {
     >();
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
-      const el = element(source(op));
+      const el = elementOf(sourceOf(op));
       if (!el) {
         return;
       }
       const portal = options.portalTo?.() ?? document.body;
-      const opShape = shape(op);
-      const pos = position(op);
+      const opShape = shapeOf(op);
+      const pos = positionOf(op);
 
       const clone = el.cloneNode(true) as HTMLElement;
+      // Strip ids from the whole subtree, not just the root: duplicated
+      // descendant ids would break `aria-labelledby`/label references and
+      // `#id` selectors for the real (still-mounted) source element.
       clone.removeAttribute('id');
+      for (const descendant of clone.querySelectorAll('[id]')) {
+        descendant.removeAttribute('id');
+      }
       clone.setAttribute('aria-hidden', 'true');
       const style = clone.style;
       style.position = 'fixed';
@@ -63,7 +69,7 @@ export function ghost(options: GhostPluginOptions = {}): DndPlugin {
       const grabX = pos.initial.x - opShape.left;
       const grabY = pos.initial.y - opShape.top;
       const applyPosition = () => {
-        const current = currentPoint(op);
+        const current = currentPointOf(op);
         style.transform = `translate3d(${current.x - grabX}px, ${current.y - grabY}px, 0)`;
       };
       applyPosition();

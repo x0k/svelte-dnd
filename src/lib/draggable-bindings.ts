@@ -1,0 +1,73 @@
+import { draggables, subscribeRegistry } from './dnd.svelte.ts';
+import { elementOf } from './entities.svelte.ts';
+import type { Dnd, Draggable, Unsubscribe } from './model.ts';
+
+/**
+ * Shared per-draggable binding lifecycle for sensors: binds every currently
+ * registered draggable, follows registry add/remove, rebinds when a
+ * replacement node attaches, and cleans everything up on disposal.
+ * `bindOne` runs per element and may return a per-element cleanup.
+ *
+ * Internal helper (not re-exported from the barrel): it exists so sensor
+ * plugins don't each re-implement bind/unbind bookkeeping.
+ */
+export function withDraggableBindings<Data>(
+  dnd: Dnd<Data>,
+  bindOne: (
+    draggable: Draggable<unknown>,
+    element: HTMLElement
+  ) => (() => void) | void
+): Unsubscribe {
+  const cleanups = new Map<string, () => void>();
+  const boundEls = new Map<string, HTMLElement>();
+
+  function unbind(id: string): void {
+    const cleanup = cleanups.get(id);
+    if (!cleanup) {
+      return;
+    }
+    cleanups.delete(id);
+    boundEls.delete(id);
+    cleanup();
+  }
+
+  function bind(draggable: Draggable<unknown>): void {
+    const el = elementOf(draggable);
+    if (!el) {
+      return;
+    }
+    if (cleanups.has(draggable.id)) {
+      // Already bound: keep it only if still bound to the current element
+      // (a replacement node may have attached).
+      if (boundEls.get(draggable.id) === el) {
+        return;
+      }
+      unbind(draggable.id);
+    }
+    const cleanup = bindOne(draggable, el);
+    boundEls.set(draggable.id, el);
+    cleanups.set(draggable.id, cleanup ?? (() => {}));
+  }
+
+  for (const draggable of draggables(dnd).values()) {
+    bind(draggable);
+  }
+
+  const unsubscribeRegistry = subscribeRegistry(dnd, (event) => {
+    if (event.type !== 'draggable') {
+      return;
+    }
+    if (event.added) {
+      bind(event.entity);
+    } else {
+      unbind(event.entity.id);
+    }
+  });
+
+  return () => {
+    unsubscribeRegistry();
+    for (const id of [...cleanups.keys()]) {
+      unbind(id);
+    }
+  };
+}

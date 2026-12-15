@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDnd,
-  data,
+  payloadOf,
   drag,
   drop,
   isOver,
@@ -10,7 +10,7 @@ import {
   operation,
   startDrag,
   stopDrag,
-  targetId,
+  targetIdOf,
   type Draggable,
 } from './index.ts';
 import { createSortableList, createSortableLists } from './plugins/sortable.ts';
@@ -92,12 +92,12 @@ describe('sortable (single list)', () => {
     stopDrag(dnd, 3);
     expect(ids(items)).toEqual(['b', 'c', 'a']);
 
-    // Immutable replacement of an item object: data() must look up the
+    // Immutable replacement of an item object: payloadOf() must look up the
     // current object by id, not serve the first-seen captured one.
     items = items.map((item) =>
       item.id === 'a' ? { ...item, tag: 'new' } : item
     );
-    expect(data(draggablesById.get('a'))).toEqual(
+    expect(payloadOf(draggablesById.get('a'))).toEqual(
       expect.objectContaining({ id: 'a', tag: 'new' })
     );
 
@@ -159,9 +159,9 @@ describe('sortable (multi list)', () => {
     start(1, 'a');
     moveDrag(dnd, 1, { x: 210, y: 100 });
     // The list droppable deterministically wins inside the section
-    // (score -1), so isOver(list) covers items too — placement is
+    // (priority 1), so isOver(list) covers items too — placement is
     // unaffected because both funnels share the same place() math.
-    expect(targetId(operation(dnd)!)).toBe('sortable-list:right');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
     expect(isOver(listDroppables['right']!)).toBe(true);
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
@@ -176,7 +176,7 @@ describe('sortable (multi list)', () => {
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['empty'] ?? [])).toEqual([]);
 
-    // Dragging well out of every list: no target (even straight below
+    // Dragging well out of every list: no targetOf(even straight below
     // a list, still x-aligned — the past-the-end overshoot is bounded
     // to half the dragged shape's 50px height), no list highlighted,
     // and the live preview reverts to the snapshot while still
@@ -187,14 +187,14 @@ describe('sortable (multi list)', () => {
     moveDrag(dnd, 3, { x: 210, y: 100 });
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a', 'b']);
     moveDrag(dnd, 3, { x: 210, y: 500 });
-    expect(targetId(operation(dnd)!)).toBeUndefined();
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
     expect(isOver(listDroppables['right']!)).toBe(false);
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
     moveDrag(dnd, 3, { x: 210, y: 100 });
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a', 'b']);
     moveDrag(dnd, 3, { x: 900, y: 100 });
-    expect(targetId(operation(dnd)!)).toBeUndefined();
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
     stopDrag(dnd, 3);

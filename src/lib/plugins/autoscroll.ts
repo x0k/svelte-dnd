@@ -1,4 +1,4 @@
-import { currentPoint, operations, subscribe } from '../dnd.svelte.ts';
+import { currentPointOf, operations, subscribe } from '../dnd.svelte.ts';
 import type { DndPlugin, Point } from '../model.ts';
 
 export interface AutoscrollOptions {
@@ -32,6 +32,36 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
     let raf = 0;
     let lastTime = 0;
     let running = false;
+    // Scrollable ancestors per operation, keyed by the top element under
+    // the pointer: recomputing the chain (parent walk + `getComputedStyle`
+    // per ancestor) every frame is the expensive part, and while the
+    // pointer holds still at an edge the chain doesn't change. Rects are
+    // still read fresh each frame; the chain rebuilds when the element
+    // under the pointer changes.
+    const ancestorCache = new Map<
+      number,
+      { top: Element | null; scrollables: HTMLElement[] }
+    >();
+
+    function scrollablesAbove(
+      pointerId: number,
+      top: Element | null
+    ): HTMLElement[] {
+      const cached = ancestorCache.get(pointerId);
+      if (cached && cached.top === top) {
+        return cached.scrollables;
+      }
+      const scrollables: HTMLElement[] = [];
+      let node: Element | null = top;
+      while (node && node !== document.body) {
+        if (node instanceof HTMLElement && isScrollable(node)) {
+          scrollables.push(node);
+        }
+        node = node.parentElement;
+      }
+      ancestorCache.set(pointerId, { top, scrollables });
+      return scrollables;
+    }
 
     const offStart = subscribe(dnd, 'start', () => {
       if (!running) {
@@ -47,23 +77,26 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
 
     function scroll(
       el: HTMLElement,
-      rect: { left: number; top: number; right: number; bottom: number },
+      left: number,
+      top: number,
+      right: number,
+      bottom: number,
       dt: number,
       pointer: Point
     ): boolean {
       let dx = 0;
       let dy = 0;
 
-      if (pointer.y < rect.top + edgeZone) {
-        dy = -edgeFactor(pointer.y - rect.top) * maxSpeed * dt;
-      } else if (pointer.y > rect.bottom - edgeZone) {
-        dy = edgeFactor(rect.bottom - pointer.y) * maxSpeed * dt;
+      if (pointer.y < top + edgeZone) {
+        dy = -edgeFactor(pointer.y - top) * maxSpeed * dt;
+      } else if (pointer.y > bottom - edgeZone) {
+        dy = edgeFactor(bottom - pointer.y) * maxSpeed * dt;
       }
 
-      if (pointer.x < rect.left + edgeZone) {
-        dx = -edgeFactor(pointer.x - rect.left) * maxSpeed * dt;
-      } else if (pointer.x > rect.right - edgeZone) {
-        dx = edgeFactor(rect.right - pointer.x) * maxSpeed * dt;
+      if (pointer.x < left + edgeZone) {
+        dx = -edgeFactor(pointer.x - left) * maxSpeed * dt;
+      } else if (pointer.x > right - edgeZone) {
+        dx = edgeFactor(right - pointer.x) * maxSpeed * dt;
       }
 
       if (dx !== 0 || dy !== 0) {
@@ -81,29 +114,31 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
       let seen = false;
       for (const op of operations(dnd).values()) {
         seen = true;
-        // Live point, no snapshot copy per frame.
-        const pointer = currentPoint(op);
+        const pointer = currentPointOf(op);
         let scrolled = false;
-        let node = document.elementFromPoint(pointer.x, pointer.y);
-        while (node && node !== document.body) {
-          if (node instanceof HTMLElement && isScrollable(node)) {
-            scrolled =
-              scroll(node, node.getBoundingClientRect(), dt, pointer) ||
-              scrolled;
-          }
-          node = node.parentElement;
+        const top = document.elementFromPoint(pointer.x, pointer.y);
+        for (const node of scrollablesAbove(op.pointerId, top)) {
+          const rect = node.getBoundingClientRect();
+          scrolled =
+            scroll(
+              node,
+              rect.left,
+              rect.top,
+              rect.right,
+              rect.bottom,
+              dt,
+              pointer
+            ) || scrolled;
         }
         if (!scrolled) {
           const scrolling = document.scrollingElement;
           if (scrolling instanceof HTMLElement) {
             scroll(
               scrolling,
-              {
-                left: 0,
-                top: 0,
-                right: window.innerWidth,
-                bottom: window.innerHeight,
-              },
+              0,
+              0,
+              window.innerWidth,
+              window.innerHeight,
               dt,
               pointer
             );
@@ -113,6 +148,7 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
 
       if (!seen) {
         running = false;
+        ancestorCache.clear();
         return;
       }
       raf = requestAnimationFrame(tick);

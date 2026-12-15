@@ -1,18 +1,21 @@
+import type {
+  CollisionDetector,
+  CollisionInput,
+  Point,
+  Shape,
+} from './helpers/collision.ts';
+import type { DragModifier } from './helpers/modifiers.ts';
 import type { INTERNALS, OP_DND, OP_STATE, OWNER, STATE } from './internals.ts';
 
+export type {
+  CollisionDetector,
+  CollisionInput,
+  Point,
+  Shape,
+} from './helpers/collision.ts';
+export type { DragModifier } from './helpers/modifiers.ts';
+
 // ── Geometry ──
-
-export interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-export type Shape = {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-};
 
 export interface PositionSnapshot {
   current: Point;
@@ -62,103 +65,141 @@ export type DeepReadonly<T> = T extends (...args: never[]) => unknown
 
 // ── Collision detection ──
 
-export interface CollisionInput {
-  point: Point;
-  shape: Shape;
-}
-
-/** Returns a score (lower is better) or `null` when there is no hit. */
-export type CollisionDetector = (
-  input: CollisionInput,
-  rect: DOMRect
-) => number | null;
-
-/** One scored droppable from `collisions()`. */
+/**
+ * One scored droppable from `collisions()`. Ranking is by `priority`
+ * (higher first), then `score` (lower first), then registration order —
+ * the same order the default resolver picks its winner in.
+ */
 export interface Collision<Data = unknown> {
   droppable: Droppable<Data, Data>;
   score: number;
+  priority: number;
 }
 
 // ── Entities ──
 
-export interface DraggableOptions<Item> {
+/** Context handed to draggable hooks. */
+export interface DraggableHookContext<Item, Data> {
+  draggable: Draggable<Item, Data>;
+  op: DragOperation<Data>;
+}
+
+/** `DraggableHookContext` plus the pointer event that caused the move, if any. */
+export interface DraggableMoveContext<Item, Data> extends DraggableHookContext<
+  Item,
+  Data
+> {
+  event?: PointerEvent;
+}
+
+/** Drop-time context: the live payload as a read-only view, if the draggable provides one. */
+export interface DraggableBeforeDropContext<
+  Item,
+  Data,
+> extends DraggableHookContext<Item, Data> {
+  data: DeepReadonly<Item> | undefined;
+}
+
+/** Context handed to droppable hooks (`draggable` is the dragged source). */
+export interface DroppableHookContext<Item, Data> {
+  droppable: Droppable<Item, Data>;
+  draggable: Draggable<Item, Data>;
+  op: DragOperation<Data>;
+}
+
+/** `DroppableHookContext` plus the pointer event that caused the move, if any. */
+export interface DroppableMoveContext<Item, Data> extends DroppableHookContext<
+  Item,
+  Data
+> {
+  event?: PointerEvent;
+}
+
+/** Drop-time droppable context; `data` matches what the source provided (`undefined` when it provides none). */
+export interface DroppableDropContext<Item, Accepted, Data> {
+  data: DeepReadonly<Accepted> | undefined;
+  droppable: Droppable<Item, Data>;
+  draggable: Draggable<Accepted, Data>;
+  op: DragOperation<Data>;
+}
+
+export interface DraggableOptions<Item, Data = Item> {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
   /** Lazy payload provider, read at drop time and delivered as a `DeepReadonly` view. */
   data?: () => Item | undefined;
   /**
-   * Disabled state, read lazily on every check. For reactive control define
-   * a getter on your options object (`get disabled() { … }`) backed by your
-   * own state, or mutate this field on the retained options object.
+   * Disabled state as a lazy reader, evaluated on every check (symmetric
+   * with `data`): `disabled: () => item.locked` stays live without
+   * recreating the entity. A bare boolean is deliberately not accepted —
+   * it would silently freeze at creation time.
    */
-  disabled?: boolean;
+  disabled?: () => boolean;
   /** Per-draggable modifiers, applied after context-level ones. */
   modifiers?: DragModifier[];
   /** Called after the operation starts. Snapshot state here if needed. */
-  onStart?(draggable: Draggable<Item>, op: DragOperation): void;
+  onStart?(ctx: DraggableHookContext<Item, Data>): void;
   /** Called on every move of this drag, after target hooks. */
-  onMove?(
-    draggable: Draggable<Item>,
-    op: DragOperation,
-    event?: PointerEvent
-  ): void;
+  onMove?(ctx: DraggableMoveContext<Item, Data>): void;
   /**
    * Called on a successful drop, after `beforeDrop` prevention has passed
    * and before the target's `onDrop` runs — e.g. to unmount the source
-   * node from its old parent. `data` is the live payload as a read-only view.
+   * node from its old parent. `ctx.data` is the live payload as a read-only view.
    */
-  onBeforeDrop?(
-    data: DeepReadonly<Item> | undefined,
-    draggable: Draggable<Item>,
-    op: DragOperation
-  ): void;
+  onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data>): void;
 }
 
 /**
  * `Item` is the payload this droppable works with; `Accepted` narrows it
  * via `accepts` for `onDrop` (defaults to `Item`).
  */
-export interface DropHooks<Item, Accepted extends Item = Item> {
-  onEnter?(draggable: Draggable<Item>, op: DragOperation): void;
-  onMove?(
-    draggable: Draggable<Item>,
-    op: DragOperation,
-    event?: PointerEvent
-  ): void;
-  onLeave?(draggable: Draggable<Item>, op: DragOperation): void;
-  onDrop?(
-    data: DeepReadonly<Accepted>,
-    draggable: Draggable<Accepted>,
-    op: DragOperation
-  ): void;
+export interface DropHooks<Item, Accepted extends Item = Item, Data = Item> {
+  onEnter?(ctx: DroppableHookContext<Item, Data>): void;
+  onMove?(ctx: DroppableMoveContext<Item, Data>): void;
+  onLeave?(ctx: DroppableHookContext<Item, Data>): void;
+  onDrop?(ctx: DroppableDropContext<Item, Accepted, Data>): void;
 }
 
 export interface DroppableOptions<
   Item,
   Accepted extends Item = Item,
-> extends DropHooks<Item, Accepted> {
+  Data = Item,
+> extends DropHooks<Item, Accepted, Data> {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
-  accepts?(draggable: Draggable<Item>): draggable is Draggable<Accepted>;
+  accepts?(
+    draggable: Draggable<Item, Data>
+  ): draggable is Draggable<Accepted, Data>;
   /** Defaults to `rectContains`. A `null` score is a miss. */
   detect?: CollisionDetector;
+  /**
+   * Resolution priority (default `0`): higher wins before scores are
+   * compared. This is the nesting knob — give a container droppable a
+   * higher priority than the items inside it so it deterministically
+   * wins wherever both hit, instead of encoding that in detector scores.
+   */
+  priority?: number;
   /** Disabled state: see `DraggableOptions.disabled`. */
-  disabled?: boolean;
+  disabled?: () => boolean;
 }
 
 /**
- * Internal entity state. Options are kept by reference and read lazily, so
- * getters on a consumer-supplied options object stay live.
+ * Internal entity state. `options` is replaced wholesale when the entity
+ * is re-created with the same id, and read lazily between re-creations.
  */
-export interface DraggableEntityState<Item> {
+export interface DraggableEntityState<Item, Data = Item> {
   element: HTMLElement | undefined;
-  handle: HTMLElement | undefined;
-  options: DraggableOptions<Item>;
+  handles: ReadonlySet<HTMLElement>;
+  options: DraggableOptions<Item, Data>;
 }
 
-export interface DroppableEntityState<Item> {
+export interface DroppableEntityState<
+  Item,
+  Accepted extends Item = Item,
+  Data = Item,
+> {
   element: HTMLElement | undefined;
-  options: DroppableOptions<Item>;
+  options: DroppableOptions<Item, Accepted, Data>;
 }
 
 /**
@@ -166,34 +207,36 @@ export interface DroppableEntityState<Item> {
  * context's payload type. They are usually the same — `Item` differs only
  * when a draggable carries a narrower subtype than the context union.
  */
-export interface Draggable<Item = unknown, Data = unknown> {
+export interface Draggable<Item = unknown, Data = Item> {
   readonly id: string;
   readonly [OWNER]: Dnd<Data>;
-  readonly [STATE]: DraggableEntityState<Item>;
+  readonly [STATE]: DraggableEntityState<Item, Data>;
 }
 
 /**
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data` — see `Draggable`).
  */
-export interface Droppable<Item = unknown, Data = unknown> {
+export interface Droppable<Item = unknown, Data = Item> {
   readonly id: string;
   readonly [OWNER]: Dnd<Data>;
-  readonly [STATE]: DroppableEntityState<Item>;
+  readonly [STATE]: DroppableEntityState<Item, Item, Data>;
 }
 
 // ── Drag operation ──
 
 /**
  * Internal operation state, reached through getter functions. `current` is
- * a live point mutated in place on every move (no per-move allocation);
- * `position()`/`delta()` hand out copies.
+ * a live point mutated in place on every move; `positionOf()`/`deltaOf()`
+ * hand out copies.
  */
 export interface OperationState {
   targetId: string | undefined;
   current: { x: number; y: number };
   initial: { x: number; y: number };
   shape: Shape;
+  /** Reusable detector input; `point`/`shape` are the live objects above. */
+  detectorInput: CollisionInput;
 }
 
 export interface DragOperation<Data = unknown> {
@@ -225,13 +268,6 @@ export interface StopOperationOptions {
   event?: Event;
 }
 
-/**
- * Rewrites a move point before it is stored and collision-tested.
- * Modifiers run in order: context-level (`createDnd({ modifiers })`) first,
- * then the source draggable's own. `initial` is the activation point.
- */
-export type DragModifier = (point: Point, initial: Point) => Point;
-
 export interface TargetResolver<Data> {
   (dnd: Dnd<Data>, op: DragOperation<Data>): Droppable<Data, Data> | undefined;
 }
@@ -261,6 +297,16 @@ export type DndEventHandler<K extends DndEventType, Data> = (
 
 // ── Plugins ──
 
+/**
+ * A plugin: called once by `createDnd`, returns its cleanup.
+ *
+ * Contract: the factory must not throw after acquiring resources unless it
+ * cleans them up itself first (setup failure is fatal — earlier plugins are
+ * not rolled back), and the returned cleanup must be idempotent and must
+ * not throw. Disposal runs cleanups in plugin order without isolating
+ * failures: a throwing cleanup propagates out of `Symbol.dispose` and
+ * remaining cleanups may not run.
+ */
 export type DndPlugin<Data = unknown> = (dnd: Dnd<Data>) => Unsubscribe;
 
 // ── Context ──
@@ -287,6 +333,8 @@ export interface DndInternals<Data> {
   addDroppable(entity: Droppable<Data, Data>): void;
   removeDroppable(entity: Droppable<Data, Data>): void;
   subscribeRegistry(listener: RegistryListener<Data>): Unsubscribe;
+  /** Whether any handler is registered for `type`. */
+  has(type: DndEventType): boolean;
   emit<K extends DndEventType>(event: { type: K } & DndEventMap<Data>[K]): void;
   on<K extends DndEventType>(
     type: K,
@@ -301,4 +349,19 @@ export interface DndInternals<Data> {
 export interface Dnd<Data = unknown> {
   readonly [INTERNALS]: DndInternals<Data>;
   [Symbol.dispose]: () => void;
+}
+
+/** Plain-data snapshot of a context, for logging/tests (`inspectDnd`). */
+export interface DndSnapshot {
+  disposed: boolean;
+  status: DragStatus;
+  operations: {
+    pointerId: number;
+    sourceId: string;
+    targetId: string | undefined;
+    current: Point;
+    initial: Point;
+  }[];
+  draggables: string[];
+  droppables: string[];
 }

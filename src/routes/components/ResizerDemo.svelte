@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import { createDnd, createDraggable, delta, drag } from '../../lib/index.ts';
+  import {
+    createDnd,
+    createDraggable,
+    deltaOf,
+    drag,
+  } from '../../lib/index.ts';
   import { pointerSensor } from '../../lib/plugins/pointer-sensor.ts';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
@@ -20,8 +25,8 @@
     onStart() {
       startWidth = paneWidth;
     },
-    onMove(_draggable, op) {
-      paneWidth = clampWidth(startWidth + delta(op).x);
+    onMove({ op }) {
+      paneWidth = clampWidth(startWidth + deltaOf(op).x);
     },
   });
 
@@ -37,7 +42,7 @@
   <p class="mt-2 mb-4">
     No droppable and no ghost here — the draggable&rsquo;s <code>onMove</code>
     hook follows
-    <code>delta(op)</code>. Left pane width: <strong>{paneWidth}px</strong>
+    <code>deltaOf(op)</code>. Left pane width: <strong>{paneWidth}px</strong>
   </p>
 
   <div class="flex h-[180px] overflow-hidden rounded-lg border border-gray-300">

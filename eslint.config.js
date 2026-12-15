@@ -54,9 +54,30 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ['**/internals.ts', '**/internals.js'],
+              group: ['**/internals.*'],
               message:
                 'Plugins must use the public API only; fix the API instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Helpers are published leaf subpaths (`lib/collision`, `lib/list`,
+    // `lib/modifiers`): they must not depend on core modules — dependency
+    // direction is core → helpers, never the reverse. Shared types live
+    // in the helper layer and are imported/re-exported by core.
+    files: ['src/lib/helpers/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../**'],
+              message:
+                'Helpers are leaf modules confined to src/lib/helpers/ and must not depend on core. Define shared types in the helper layer instead.',
             },
           ],
         },

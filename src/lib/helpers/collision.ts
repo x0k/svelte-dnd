@@ -1,4 +1,30 @@
-import type { CollisionDetector, Point } from '../model.ts';
+// ── Geometry types ──
+//
+// These live in the leaf helper layer (not core `model.ts`) so helpers
+// never depend on core; `model.ts` imports and re-exports them from here.
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type Shape = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+export interface CollisionInput {
+  point: Point;
+  shape: Shape;
+}
+
+/** Returns a score (lower is better) or `null` when there is no hit. */
+export type CollisionDetector = (
+  input: CollisionInput,
+  rect: DOMRect
+) => number | null;
 
 /** Structural rect for geometry helpers; `DOMRect` satisfies it. */
 export interface RectLike {
@@ -48,9 +74,9 @@ export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
  * however far away the pointer is. Opt in explicitly per droppable.
  */
 export const closestCenter: CollisionDetector = ({ point }, rect) => {
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  return Math.hypot(point.x - cx, point.y - cy);
+  const dx = point.x - (rect.left + rect.width / 2);
+  const dy = point.y - (rect.top + rect.height / 2);
+  return Math.sqrt(dx * dx + dy * dy);
 };
 
 // ── Geometry helpers ──
@@ -68,11 +94,7 @@ export const closestCenter: CollisionDetector = ({ point }, rect) => {
 export function layoutRect(el: HTMLElement): DOMRect {
   let top = 0;
   let left = 0;
-  for (
-    let node: HTMLElement | null = el;
-    node;
-    node = node.offsetParent as HTMLElement | null
-  ) {
+  for (let node: HTMLElement | null = el; node;) {
     top += node.offsetTop;
     left += node.offsetLeft;
     const parent = node.offsetParent as HTMLElement | null;
@@ -80,6 +102,7 @@ export function layoutRect(el: HTMLElement): DOMRect {
       top += parent.clientTop - parent.scrollTop;
       left += parent.clientLeft - parent.scrollLeft;
     }
+    node = parent;
   }
   const scroller = document.scrollingElement;
   return new DOMRect(

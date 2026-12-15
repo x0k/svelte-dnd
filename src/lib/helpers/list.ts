@@ -15,7 +15,12 @@ function indexOfId<Item extends Identified>(
   items: readonly Item[],
   id: PropertyKey
 ): number {
-  return items.findIndex((entry) => entry.id === id);
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].id === id) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /** Whether `items[index]` already sits immediately before `beforeId`
@@ -30,12 +35,16 @@ function alreadyPlaced<Item extends Identified>(
     : index === items.length - 1;
 }
 
-function insertAt<Item extends Identified>(
-  items: readonly Item[],
+/**
+ * Inserts `item` into an already-copied array immediately before
+ * `beforeId` (appended when `beforeId` is undefined or not found in the
+ * copy). Mutates and returns the copy.
+ */
+function insertIntoCopy<Item extends Identified>(
+  rest: Item[],
   item: Item,
   beforeId: PropertyKey | undefined
 ): Item[] {
-  const rest = [...items];
   const targetIndex = beforeId !== undefined ? indexOfId(rest, beforeId) : -1;
   if (targetIndex === -1) {
     rest.push(item);
@@ -73,13 +82,15 @@ export function insertItem<Item extends Identified>(
   beforeId?: PropertyKey
 ): Item[] {
   const existing = indexOfId(items, item.id);
-  if (existing !== -1) {
-    if (alreadyPlaced(items, existing, beforeId)) {
-      return items as Item[];
-    }
-    return insertAt(removeItem(items, item.id), item, beforeId);
+  if (existing === -1) {
+    return insertIntoCopy([...items], item, beforeId);
   }
-  return insertAt(items, item, beforeId);
+  if (alreadyPlaced(items, existing, beforeId)) {
+    return items as Item[];
+  }
+  const rest = [...items];
+  rest.splice(existing, 1);
+  return insertIntoCopy(rest, item, beforeId);
 }
 
 /**
@@ -100,5 +111,7 @@ export function moveItem<Item extends Identified>(
   if (!item || alreadyPlaced(items, from, beforeId)) {
     return items as Item[];
   }
-  return insertAt(removeItem(items, id), item, beforeId);
+  const rest = [...items];
+  rest.splice(from, 1);
+  return insertIntoCopy(rest, item, beforeId);
 }

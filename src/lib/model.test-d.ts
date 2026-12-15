@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 
-import type { DeepReadonly } from './lib/model.ts';
+import type { DeepReadonly } from './model.ts';
 
 // Mirrors sjsf's DeepReadonly type tests
 // (svelte-jsonschema-form/packages/form/src/lib/types.test-d.ts).

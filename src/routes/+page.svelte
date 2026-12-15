@@ -1,6 +1,7 @@
 <script lang="ts">
   import BoardDemo from './components/BoardDemo.svelte';
   import ResizerDemo from './components/ResizerDemo.svelte';
+  import WrapperDemo from './components/WrapperDemo.svelte';
 </script>
 
 <main
@@ -13,4 +14,5 @@
 
   <BoardDemo />
   <ResizerDemo />
+  <WrapperDemo />
 </main>
