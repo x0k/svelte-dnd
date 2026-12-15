@@ -1,4 +1,5 @@
 import type { Attachment } from 'svelte/attachments';
+import { SvelteSet } from 'svelte/reactivity';
 
 import {
   registerDraggable,
@@ -27,7 +28,7 @@ class DraggableStateImpl<Item, Data> implements DraggableEntityState<
   Data
 > {
   element = $state.raw<HTMLElement | undefined>(undefined);
-  handles = $state.raw<ReadonlySet<HTMLElement>>(new Set());
+  handles = new SvelteSet<HTMLElement>();
 
   constructor(public options: DraggableOptions<Item, Data>) {}
 }
@@ -113,30 +114,31 @@ export function createDroppable<
 
 // ── Attachments ──
 
-/** Binds the element to a draggable and registers it with its context. */
-export function drag<Item>(
-  draggable: Draggable<Item>
-): Attachment<HTMLElement> {
-  return (node) => attachDraggable(draggable, node);
-}
-
-function attachDraggable(
-  draggable: Draggable<unknown>,
-  node: HTMLElement
-): () => void {
-  const state = draggable[STATE];
-  const dnd = draggable[OWNER];
-  state.element = node;
-  registerDraggable(dnd, draggable);
-  return () => {
-    // Only unregister if this node is still the current one: a replacement
-    // node may have attached (and registered) before this cleanup runs.
-    if (state.element === node) {
-      state.element = undefined;
-      unregisterDraggable(dnd, draggable);
-    }
+/**
+ * Attachment factory: binds the node, registers the entity, and unregisters
+ * on cleanup only if this node is still the current one (a replacement node
+ * may have attached before this cleanup runs).
+ */
+function createAttachment<D, E extends Draggable<D, D> | Droppable<D, D>>(
+  register: (dnd: Dnd<D>, entity: E) => void,
+  unregister: (dnd: Dnd<D>, entity: E) => void
+): (entity: E) => Attachment<HTMLElement> {
+  return (entity) => (node) => {
+    const state = entity[STATE];
+    const dnd = entity[OWNER];
+    state.element = node;
+    register(dnd, entity);
+    return () => {
+      if (state.element === node) {
+        state.element = undefined;
+        unregister(dnd, entity);
+      }
+    };
   };
 }
+
+/** Binds the element to a draggable and registers it with its context. */
+export const drag = createAttachment(registerDraggable, unregisterDraggable);
 
 /**
  * Binds a handle element (apply to several elements for several handles).
@@ -148,41 +150,16 @@ export function dragHandle<Item>(
   draggable: Draggable<Item>
 ): Attachment<HTMLElement> {
   return (node) => {
-    const state = draggable[STATE];
-    if (!state.handles.has(node)) {
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced immutably; the raw field tracks the replacement
-      state.handles = new Set(state.handles).add(node);
-    }
+    const state = draggable[STATE] as DraggableStateImpl<Item, Item>;
+    state.handles.add(node);
     return () => {
-      if (state.handles.has(node)) {
-        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced immutably; the raw field tracks the replacement
-        const next = new Set(state.handles);
-        next.delete(node);
-        state.handles = next;
-      }
+      state.handles.delete(node);
     };
   };
 }
 
 /** Binds the element to a droppable and registers it with its context. */
-export function drop<Item>(
-  droppable: Droppable<Item>
-): Attachment<HTMLElement> {
-  return (node) => {
-    const state = droppable[STATE];
-    const dnd = droppable[OWNER];
-    state.element = node;
-    registerDroppable(dnd, droppable);
-    return () => {
-      // Only unregister if this node is still the current one: a replacement
-      // node may have attached (and registered) before this cleanup runs.
-      if (state.element === node) {
-        state.element = undefined;
-        unregisterDroppable(dnd, droppable);
-      }
-    };
-  };
-}
+export const drop = createAttachment(registerDroppable, unregisterDroppable);
 
 // ── Accessors ──
 

@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { closestCenter } from './helpers/collision.ts';
@@ -241,8 +242,8 @@ describe('dnd', () => {
     const handleB = document.createElement('span');
     sourceEl.append(handleA, handleB);
     const detachA = dragHandle(draggable)(handleA) as () => void;
-    dragHandle(draggable)(handleB);
-    expect(handlesOf(draggable)).toEqual(new Set([handleA, handleB]));
+    const detachB = dragHandle(draggable)(handleB) as () => void;
+    expect([...handlesOf(draggable)]).toEqual([handleA, handleB]);
     expect(handleOf(draggable)).toBe(handleA);
 
     // Outside both handles: no drag.
@@ -259,11 +260,25 @@ describe('dnd', () => {
 
     // Detaching one handle leaves the other functional.
     detachA();
-    expect(handlesOf(draggable)).toEqual(new Set([handleB]));
+    expect([...handlesOf(draggable)]).toEqual([handleB]);
     fire(handleA, 'pointerdown', 10, 10);
     await moveWindow(80, 80);
     expect(status(dnd)).toBe('idle');
     fire(window, 'pointerup', 80, 80);
+
+    // Handle reads stay reactive across in-place set mutations.
+    const seenHandles: (HTMLElement | undefined)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seenHandles.push(handleOf(draggable));
+      });
+    });
+    await tick();
+    expect(seenHandles).toEqual([handleB]);
+    detachB();
+    await tick();
+    expect(seenHandles).toEqual([handleB, undefined]);
+    stop();
 
     dispose();
   });

@@ -58,12 +58,12 @@ class OperationStateImpl implements OperationState {
 
   constructor(point: Point, shape: Shape) {
     this.initial = { x: point.x, y: point.y };
-    this.shape = {
+    this.shape = $state({
       left: shape.left,
       top: shape.top,
       width: shape.width,
       height: shape.height,
-    };
+    });
     this.current = $state({ x: point.x, y: point.y });
     this.detectorInput = { point: this.current, shape: this.shape };
   }
