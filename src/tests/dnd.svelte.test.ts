@@ -41,6 +41,7 @@ import {
   updateShape,
 } from '#lib/index.js';
 import { restrictToAxis, snapToGrid } from '#lib/helpers/modifiers.js';
+import { autoscroll } from '#lib/plugins/autoscroll.js';
 import { ghost } from '#lib/plugins/ghost.js';
 import { keyboardSensor } from '#lib/plugins/keyboard-sensor.js';
 import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
@@ -1377,6 +1378,145 @@ describe('dnd', () => {
 
     stopDrag(dnd, 1, { canceled: true });
     dispose();
+  });
+
+  it('should keep isOver true while any concurrent operation targets the droppable', () => {
+    const { dnd, draggable, droppable, dispose } = setup();
+    const second = createDraggable(dnd, {
+      id: 'src2',
+      data: () => ({ value: 2 }),
+    });
+    const secondEl = document.createElement('div');
+    secondEl.style.cssText =
+      'position:absolute;left:0;top:60px;width:50px;height:50px;';
+    document.body.appendChild(secondEl);
+    const detachSecond = drag(second)(secondEl) as () => void;
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    });
+    startDrag(dnd, {
+      pointerId: 2,
+      sourceId: 'src2',
+      point: { x: 10, y: 60 },
+      shape,
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    moveDrag(dnd, 2, { x: 250, y: 250 });
+    expect(isDragged(draggable)).toBe(true);
+    expect(isDragged(second)).toBe(true);
+    expect(isOver(droppable)).toBe(true);
+
+    stopDrag(dnd, 1, { canceled: true });
+    // The second operation still targets the droppable (refcount).
+    expect(isOver(droppable)).toBe(true);
+    expect(isDragged(draggable)).toBe(false);
+    expect(isDragged(second)).toBe(true);
+
+    stopDrag(dnd, 2, { canceled: true });
+    expect(isOver(droppable)).toBe(false);
+    expect(isDragged(second)).toBe(false);
+
+    detachSecond();
+    secondEl.remove();
+    dispose();
+  });
+
+  it('should not score droppables that cannot beat the current best priority', () => {
+    const dnd = createDnd<Item>();
+    const sourceEl = document.createElement('div');
+    const containerEl = document.createElement('div');
+    const itemEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    const box =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    containerEl.style.cssText = box;
+    itemEl.style.cssText = box;
+    document.body.append(sourceEl, containerEl, itemEl);
+
+    const innerDetect = vi.fn(() => 0);
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const outer = createDroppable(dnd, { id: 'outer', priority: 1 });
+    const inner = createDroppable(dnd, {
+      id: 'inner',
+      priority: 0,
+      detect: innerDetect,
+    });
+    drag(draggable)(sourceEl);
+    // The higher-priority droppable registers (and is scored) first.
+    drop(outer)(containerEl);
+    drop(inner)(itemEl);
+
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(resolveTarget(dnd, op)).toBe(outer);
+    expect(innerDetect).not.toHaveBeenCalled();
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    containerEl.remove();
+    itemEl.remove();
+  });
+
+  it('should autoscroll only while the pointer is near an edge', async () => {
+    const dnd = createDnd<Item>({ plugins: [autoscroll()] });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.height = '1000px';
+    container.appendChild(content);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    content.appendChild(sourceEl);
+    document.body.appendChild(container);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 25, y: 25 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+
+    // Middle of the container: no scrolling.
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await sleep(250);
+    expect(container.scrollTop).toBe(0);
+
+    // Near the bottom edge: scrolling starts and continues on its own.
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    await sleep(400);
+    expect(container.scrollTop).toBeGreaterThan(0);
+
+    // Back to the middle: the loop stops, scrollTop settles.
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await sleep(250);
+    const settled = container.scrollTop;
+    await sleep(250);
+    expect(container.scrollTop).toBe(settled);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    container.remove();
   });
 
   it('should reject creation/subscription on a disposed context', () => {

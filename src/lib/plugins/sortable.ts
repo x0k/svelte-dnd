@@ -175,10 +175,12 @@ function createSortableCore<Item extends { readonly id: string }>(
     return rect;
   }
 
+  type Located = { listId: string; item: Item };
+
   function locate(
     itemId: string,
     lists: Record<string, readonly Item[]>
-  ): { listId: string; item: Item } | undefined {
+  ): Located | undefined {
     for (const listId in lists) {
       const items = lists[listId];
       if (!items) {
@@ -191,6 +193,34 @@ function createSortableCore<Item extends { readonly id: string }>(
       }
     }
     return undefined;
+  }
+
+  /** Single-pass version of locating two ids (the per-move hot path). */
+  function locatePair(
+    firstId: string,
+    secondId: string,
+    lists: Record<string, readonly Item[]>
+  ): [Located | undefined, Located | undefined] {
+    let first: Located | undefined;
+    let second: Located | undefined;
+    for (const listId in lists) {
+      const items = lists[listId];
+      if (!items) {
+        continue;
+      }
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.id === firstId) {
+          first = { listId, item };
+        } else if (item.id === secondId) {
+          second = { listId, item };
+        }
+        if (first && second) {
+          return [first, second];
+        }
+      }
+    }
+    return [first, second];
   }
 
   // Shared by `place()` calls and cleared per call; `place()` is fully
@@ -217,8 +247,11 @@ function createSortableCore<Item extends { readonly id: string }>(
     op: DragOperation<Item>
   ): void {
     const lists = readLists();
-    const hovered = locate(hoveredItemId, lists);
-    const draggedLocated = hovered ? undefined : locate(draggedId, lists);
+    const [hovered, draggedLocated] = locatePair(
+      hoveredItemId,
+      draggedId,
+      lists
+    );
     const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
       place(draggedId, targetListId, op, lists, draggedLocated);

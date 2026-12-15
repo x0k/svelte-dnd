@@ -336,6 +336,14 @@ export interface DndInternals<Data> {
   readonly draggables: ReadonlyMap<string, Draggable<Data, Data>>;
   readonly droppables: ReadonlyMap<string, Droppable<Data, Data>>;
   readonly operations: ReadonlyMap<number, DragOperation<Data>>;
+  /**
+   * Per-source active-operation counts backing `isDragged` (keyed reads,
+   * so templates subscribe to one key, not the whole operations map).
+   */
+  readonly draggedCounts: ReadonlyMap<string, number>;
+  /** Per-droppable targeting counts backing `isOver` (refcounted: several
+   * operations may target the same droppable). */
+  readonly targetCounts: ReadonlyMap<string, number>;
   readonly cleanups: Unsubscribe[];
   readonly modifiers: readonly DragModifier[];
   /** Factory memoization by id (entities of every `Item` shape, hence erased). */

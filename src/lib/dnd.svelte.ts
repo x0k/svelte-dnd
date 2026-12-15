@@ -103,6 +103,44 @@ function mutableMap<K, V>(map: ReadonlyMap<K, V>): Map<K, V> {
   return map as Map<K, V>;
 }
 
+/** Adjusts a per-key count by `delta`, deleting zeroed keys. */
+function bumpCount(
+  counts: ReadonlyMap<string, number>,
+  id: string,
+  delta: number
+): void {
+  const map = mutableMap(counts);
+  const next = (map.get(id) ?? 0) + delta;
+  if (next <= 0) {
+    map.delete(id);
+  } else {
+    map.set(id, next);
+  }
+}
+
+/**
+ * Moves an operation's target, keeping `targetCounts` balanced.
+ * `isOver` reads the counts, so this is the single place `targetId`
+ * changes after construction.
+ */
+function assignTarget<Data>(
+  state: DndInternals<Data>,
+  opState: OperationStateImpl,
+  nextId: string | undefined
+): void {
+  const prevId = opState.targetId;
+  if (prevId === nextId) {
+    return;
+  }
+  if (prevId !== undefined) {
+    bumpCount(state.targetCounts, prevId, -1);
+  }
+  if (nextId !== undefined) {
+    bumpCount(state.targetCounts, nextId, 1);
+  }
+  opState.targetId = nextId;
+}
+
 function emit<Data, K extends DndEventType>(
   dnd: Dnd<Data>,
   event: { type: K } & DndEventMap<Data>[K]
@@ -164,6 +202,8 @@ export function createDnd<Data>(
   const draggablesMap = new SvelteMap<string, Draggable<Data, Data>>();
   const droppablesMap = new SvelteMap<string, Droppable<Data, Data>>();
   const operationsMap = new SvelteMap<number, DragOperation<Data>>();
+  const draggedCountsMap = new SvelteMap<string, number>();
+  const targetCountsMap = new SvelteMap<string, number>();
   // Listener registries are plain collections on purpose: they are only
   // iterated during dispatch/attach, never read reactively.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
@@ -190,6 +230,8 @@ export function createDnd<Data>(
     draggables: draggablesMap,
     droppables: droppablesMap,
     operations: operationsMap,
+    draggedCounts: draggedCountsMap,
+    targetCounts: targetCountsMap,
     cleanups: [],
     modifiers,
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- identity cache, not reactive state
@@ -358,6 +400,7 @@ export function startDrag<Data>(
     return op;
   }
   mutableMap(state.operations).set(op.pointerId, op);
+  bumpCount(state.draggedCounts, op.sourceId, 1);
   emit(dnd, { type: 'start', op });
   const sourceEntity = state.draggables.get(op.sourceId);
   sourceEntity?.[STATE].options.onStart?.({ draggable: sourceEntity, op });
@@ -416,7 +459,7 @@ export function moveDrag<Data>(
     // Assign before `onEnter`/`over` so handlers observing the operation
     // (`targetOf(op)`, `isOver(droppable)`) see the new target. During
     // `onLeave` above the previous target is still current.
-    opState.targetId = nextId;
+    assignTarget(state, opState, nextId);
     if (sourceEntity && next) {
       next[STATE].options.onEnter?.({
         droppable: next,
@@ -515,7 +558,7 @@ export function stopDrag<Data>(
       // Assign before `onEnter`/`over` so handlers observing the operation
       // (`targetOf(op)`, `isOver(droppable)`) see the stop-resolved target;
       // during `onLeave` above the previous target is still current.
-      opState.targetId = targetEntity?.id;
+      assignTarget(state, opState, targetEntity?.id);
       // A target first resolved here (never entered by a move) still gets
       // its `onEnter`/`over`, so enter/leave stay balanced.
       const enteredAtStop =
@@ -580,8 +623,16 @@ export function stopDrag<Data>(
       emit(dnd, { type: 'cancel', op, event: opts.event });
     }
   } finally {
-    // Delete only if the registry still holds this operation: a reentrant
-    // `startDrag` may have replaced it under the same pointer id.
+    // Release this operation's identity counts before `finish`, mirroring
+    // deregistration (`isDragged`/`isOver` for it are false inside finish
+    // handlers). Counts decrement unconditionally — each registered start
+    // incremented exactly once — while the map delete happens only if the
+    // registry still holds this operation (a reentrant `startDrag` may
+    // have replaced it under the same pointer id).
+    bumpCount(state.draggedCounts, op.sourceId, -1);
+    if (opState.targetId !== undefined) {
+      bumpCount(state.targetCounts, opState.targetId, -1);
+    }
     if (mutableMap(state.operations).get(pointerId) === op) {
       mutableMap(state.operations).delete(pointerId);
     }
@@ -631,15 +682,18 @@ export function resolveTarget<Data>(
   let bestScore = Infinity;
   let bestPriority = -Infinity;
   for (const droppable of state.droppables.values()) {
+    const priority = droppable[STATE].options.priority ?? 0;
+    // Prune: a strictly lower priority than the current best can never
+    // win, whatever its score — skip eligibility, measurement and
+    // detection for it entirely.
+    if (priority < bestPriority) {
+      continue;
+    }
     const score = scoreDroppable(draggable, droppable, input);
     if (score === null) {
       continue;
     }
-    const priority = droppable[STATE].options.priority ?? 0;
-    if (
-      priority > bestPriority ||
-      (priority === bestPriority && score < bestScore)
-    ) {
+    if (priority > bestPriority || score < bestScore) {
       best = droppable;
       bestScore = score;
       bestPriority = priority;

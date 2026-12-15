@@ -22,7 +22,10 @@ function isScrollable(el: HTMLElement): boolean {
 /**
  * Autoscroll: while dragging, scrolls every scrollable ancestor of the
  * element under the pointer when it is near an edge. Falls back to the
- * document scrolling element when no ancestor is scrollable.
+ * document scrolling element when no ancestor is scrollable. The frame
+ * loop only runs while the pointer is in an edge zone — move events
+ * start it, and it stops scheduling itself once nothing scrolls — so
+ * idle drags away from edges cost nothing per frame.
  */
 export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
   const edgeZone = options.edgeZone ?? 40;
@@ -63,12 +66,50 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
       return scrollables;
     }
 
-    const offStart = subscribe(dnd, 'start', () => {
+    function startLoop(): void {
       if (!running) {
         running = true;
         lastTime = performance.now();
         raf = requestAnimationFrame(tick);
       }
+    }
+
+    // Start the loop only when a move lands in an edge zone (of a
+    // scrollable ancestor chain, or of the viewport for the document
+    // fallback). Once running, the loop is self-sustaining at a
+    // stationary edge pointer and stops itself when nothing scrolls.
+    const offMove = subscribe(dnd, 'move', ({ op }) => {
+      if (running) {
+        return;
+      }
+      const pointer = currentPointOf(op);
+      let nearEdge =
+        pointer.x < edgeZone ||
+        pointer.y < edgeZone ||
+        pointer.x > window.innerWidth - edgeZone ||
+        pointer.y > window.innerHeight - edgeZone;
+      if (!nearEdge) {
+        const top = document.elementFromPoint(pointer.x, pointer.y);
+        for (const node of scrollablesAbove(op.pointerId, top)) {
+          const rect = node.getBoundingClientRect();
+          if (
+            pointer.x < rect.left + edgeZone ||
+            pointer.x > rect.right - edgeZone ||
+            pointer.y < rect.top + edgeZone ||
+            pointer.y > rect.bottom - edgeZone
+          ) {
+            nearEdge = true;
+            break;
+          }
+        }
+      }
+      if (nearEdge) {
+        startLoop();
+      }
+    });
+
+    const offFinish = subscribe(dnd, 'finish', ({ op }) => {
+      ancestorCache.delete(op.pointerId);
     });
 
     function edgeFactor(distanceToEdge: number): number {
@@ -112,6 +153,7 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
       lastTime = now;
 
       let seen = false;
+      let anyScrolled = false;
       for (const op of operations(dnd).values()) {
         seen = true;
         const pointer = currentPointOf(op);
@@ -133,16 +175,20 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
         if (!scrolled) {
           const scrolling = document.scrollingElement;
           if (scrolling instanceof HTMLElement) {
-            scroll(
-              scrolling,
-              0,
-              0,
-              window.innerWidth,
-              window.innerHeight,
-              dt,
-              pointer
-            );
+            scrolled =
+              scroll(
+                scrolling,
+                0,
+                0,
+                window.innerWidth,
+                window.innerHeight,
+                dt,
+                pointer
+              ) || scrolled;
           }
+        }
+        if (scrolled) {
+          anyScrolled = true;
         }
       }
 
@@ -151,11 +197,18 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
         ancestorCache.clear();
         return;
       }
+      if (!anyScrolled) {
+        // No pointer is in an edge zone anymore: stop the loop. The next
+        // near-edge move restarts it via the `move` subscription above.
+        running = false;
+        return;
+      }
       raf = requestAnimationFrame(tick);
     }
 
     return () => {
-      offStart();
+      offMove();
+      offFinish();
       // `running` is false on the server (no drag ever starts there);
       // avoid touching browser-only globals during SSR disposal.
       if (running) {

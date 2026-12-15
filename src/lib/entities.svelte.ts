@@ -7,7 +7,7 @@ import {
   unregisterDraggable,
   unregisterDroppable,
 } from './dnd.svelte.ts';
-import { INTERNALS, OP_STATE, OWNER, STATE } from './internals.ts';
+import { INTERNALS, OWNER, STATE } from './internals.ts';
 import type {
   DeepReadonly,
   Dnd,
@@ -170,29 +170,11 @@ export const drop = createAttachment(registerDroppable, unregisterDroppable);
 // ── Accessors ──
 
 export function isDragged(draggable: Draggable<unknown>): boolean {
-  const operations = draggable[OWNER][INTERNALS].operations;
-  if (operations.size === 0) {
-    return false;
-  }
-  for (const op of operations.values()) {
-    if (op.sourceId === draggable.id) {
-      return true;
-    }
-  }
-  return false;
+  return (draggable[OWNER][INTERNALS].draggedCounts.get(draggable.id) ?? 0) > 0;
 }
 
 export function isOver(droppable: Droppable<unknown>): boolean {
-  const operations = droppable[OWNER][INTERNALS].operations;
-  if (operations.size === 0) {
-    return false;
-  }
-  for (const op of operations.values()) {
-    if (op[OP_STATE].targetId === droppable.id) {
-      return true;
-    }
-  }
-  return false;
+  return (droppable[OWNER][INTERNALS].targetCounts.get(droppable.id) ?? 0) > 0;
 }
 
 export function elementOf(
