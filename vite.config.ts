@@ -12,7 +12,12 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
 				experimental: { async: true }
 			},
-			adapter: adapter(),
+			adapter: adapter({
+				fallback: '404.html'
+			}),
+			paths: {
+				base: process.argv.includes('dev') ? '' : (process.env.BASE_PATH as `/${string}`)
+			},
 			experimental: { remoteFunctions: true }
 		})
 	],
