@@ -1,0 +1,84 @@
+# Patterns
+
+Component-style usage, consumer patterns, and behavior notes.
+
+## Component-style usage
+
+The function API composes into components without any library-provided components: a per-item component is the idiomatic shape, since the component instance _is_ the entity lifetime. For `SortableRow.svelte`:
+
+```svelte
+<script lang="ts">
+  import { drag, drop, isDragged } from '@x0k/svelte-dnd';
+  import type { SortableList } from '@x0k/svelte-dnd/sortable';
+
+  interface Item {
+    id: string;
+    label: string;
+    locked?: boolean;
+  }
+
+  let { sortable, item }: { sortable: SortableList<Item>; item: Item } = $props();
+  const entities = $derived(sortable.item(item));
+</script>
+
+<div
+  class:dragged={isDragged(entities.draggable)}
+  {@attach drag(entities.draggable)}
+  {@attach drop(entities.droppable)}
+>
+  {item.label}
+</div>
+```
+
+Parents just render `<SortableRow {sortable} {item} />` per item in a keyed `{#each}`. Monitors are plain subscriptions — inline one as an attachment, or scope it with `$effect`:
+
+```svelte
+<script lang="ts">
+  import { subscribe } from '@x0k/svelte-dnd';
+</script>
+
+<!-- Attachment form: subscribes on mount, unsubscribes on unmount -->
+<div
+  {@attach () =>
+    subscribe(dnd, 'move', ({ op }) => {
+      highlight(op);
+    })}
+>
+  …
+</div>
+```
+
+## Consumer patterns
+
+These mirror the motivating consumers (a tiling UI and a form-schema builder previously built on a class-based DnD core and on dnd-kit):
+
+- **Continuous drags without a drop** (split-pane resizers): a draggable with `onStart` / `onMove` hooks and no droppable; read `deltaOf(op)` or `positionOf(op)` in `onMove`. Use a context without the `ghost` plugin so nothing is cloned.
+
+  ```ts
+  import { createDraggable, deltaOf } from '@x0k/svelte-dnd';
+
+  let startWidth = 0;
+
+  const resizer = createDraggable(dnd, {
+    id: 'resizer',
+    onStart() {
+      startWidth = paneWidth;
+    },
+    onMove({ op }) {
+      paneWidth = clamp(startWidth + deltaOf(op).x);
+    },
+  });
+  ```
+
+- **Move semantics** (tabs, tree nodes): unmount/removal happens in the draggable's `onBeforeDrop`, after `beforeDrop` prevention and before the target's `onDrop`. Snapshot payloads in `onStart` and return them from `data: () => snapshot`.
+- **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onMove` from `positionOf(op).current` and `elementOf(target)`, store it in `$state`, branch on it in `onDrop`.
+- **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
+- **Type-filtered drops**: `createDroppable<Item, Accepted>(dnd, { accepts, onDrop })` narrows the payload type by predicate; `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
+
+## Behavior notes
+
+- Escape and contextmenu cancel **all** concurrent drags.
+- Drops are delivered synchronously (`flushSync`); `data` is a live `DeepReadonly<T>` view (identity preserved) — snapshot it yourself with `$state.snapshot` in a handler if you need a detached copy.
+- Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
+- Operations are keyed by `pointerId`; starting a drag for a pointer (or source) that already has one cancels the previous operation — one active drag per pointer and per source.
+- The `move` monitor and move hooks carry a pointer `event` only for pointer-driven moves; keyboard/programmatic moves carry none (read `currentPointOf(op)`). `drop` / `cancel` / `finish` payloads carry the stopping event when the sensor supplied one.

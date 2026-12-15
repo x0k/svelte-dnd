@@ -1,0 +1,106 @@
+# API reference
+
+Entry points, the context and entity functions, hooks and monitors.
+
+## Entry points
+
+The barrel (`@x0k/svelte-dnd`) is core-only. Everything else is a subpath, so custom-resolver contexts never bundle default targeting code, for example.
+
+| Subpath | Contents |
+| --- | --- |
+| `@x0k/svelte-dnd/targeting` | `resolveTarget` (default strategy), `collisions(dnd, op)` |
+| `@x0k/svelte-dnd/collision` | `rectContains`, `rectIntersection`, `closestCenter`, geometry helpers |
+| `@x0k/svelte-dnd/list` | Immutable `moveItem`, `insertItem`, `removeItem` |
+| `@x0k/svelte-dnd/modifiers` | `restrictToAxis('x' \| 'y')`, `snapToGrid(size)` |
+| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists` |
+| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor` |
+| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor` |
+| `@x0k/svelte-dnd/plugins/ghost` | `ghost` (drag clone) |
+| `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll` |
+| `@x0k/svelte-dnd/internals` | Symbol keys for advanced plugins (prefer the public API) |
+
+## API
+
+### Context
+
+```ts
+import { createDnd, status, subscribe } from '@x0k/svelte-dnd';
+import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+
+const dnd = createDnd<Item>({
+  resolveTarget,
+  plugins: [pointerSensor()],
+});
+
+// Monitor every finished drag:
+const off = subscribe(dnd, 'finish', ({ reason }) => log(reason));
+
+// Reactive status for templates / UI:
+if (status(dnd) === 'dragging') {
+  showSpinner();
+}
+```
+
+| Function | Description |
+| --- | --- |
+| `createDnd(options)` | Create a context. Options: `resolveTarget` (required), `plugins`, `modifiers`. |
+| `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
+| `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
+| `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |
+| `subscribe(dnd, type, handler)` | Monitor events: `beforeStart`, `start`, `move`, `over`, `beforeDrop`, `drop`, `cancel`, `finish`. |
+| `subscribeRegistry(dnd, listener)` | Attach/detach and draggable-handle changes (what sensors use). |
+| `startDrag` / `moveDrag` / `stopDrag` | Drive drags programmatically or from a custom sensor. |
+| `inspectDnd(dnd)` | Plain-data snapshot (status, operations, entity ids) for logging/tests. |
+| `ownerOf(entity \| op)` | The owning `Dnd`. |
+
+Event payloads carry the `DragOperation`; resolve geometry and entities with `sourceOf(op)` / `targetOf(op)`, `positionOf(op)` (snapshot), `currentPointOf(op)` (live, zero-allocation, for hot paths), `deltaOf(op)`, `shapeOf(op)` and `targetIdOf(op)`. Refresh a stale activation shape mid-drag with `updateShape(op, shape)`. `beforeStart.preventDefault()` vetoes a drag start; `beforeDrop.preventDefault()` downgrades a drop to a cancel.
+
+### Entities
+
+```ts
+import { createDraggable, createDroppable, payloadOf } from '@x0k/svelte-dnd';
+
+const draggable = createDraggable(dnd, {
+  id: item.id,
+  data: () => item,
+  disabled: () => item.locked,
+  onMove({ op }) {
+    highlight(op);
+  },
+});
+
+const droppable = createDroppable(dnd, {
+  id: 'zone',
+  accepts: (draggable) => payloadOf(draggable)?.kind === 'card',
+  onDrop({ data }) {
+    addToZone(data.id);
+  },
+});
+```
+
+| Function | Description |
+| --- | --- |
+| `createDraggable(dnd, options)` | Options: `id`, `data?`, `disabled?`, `modifiers?`, hooks below. |
+| `createDroppable(dnd, options)` | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?`, hooks below. |
+| `drag(entity)` / `drop(entity)` | Attachments binding an element to a role. |
+| `dragHandle(entity)` | Attachment binding a handle element (several allowed; may live outside the draggable's subtree). |
+| `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are live `DeepReadonly<T>` views. |
+| `isDragged(e)` / `isOver(e)` | Reactive predicates for templates. |
+| `isDisabled(e)` | Disabled state, read lazily from options. |
+| `accepts(droppable, draggable)` | Targeting eligibility right now (connected, enabled, `accepts` passes) — not the hit test. |
+
+Hooks receive one context object:
+
+- **Draggable:** `onStart({ draggable, op })`, `onMove({ draggable, op, event })`, `onBeforeDrop({ data, draggable, op })`
+- **Droppable:** `onEnter / onLeave({ droppable, draggable, op })`, `onMove({ droppable, draggable, op, event })`, `onDrop({ data, droppable, draggable, op })`
+
+`draggable` is always the dragged source; `data` is `undefined` when the source provides no payload.
+
+**Hooks vs monitor.** Hooks are per-entity behavior — they fire only for their entity and need no subscription management. The monitor (`subscribe`) is for global observation (plugins, logging, cleanup on `finish`) and the two global vetoes above.
+
+Within a move the order is monitor `move` → target `onLeave` / `onEnter` / `onMove` → source `onMove` (inside `onEnter`, the operation's target is already the new droppable; inside `onLeave` it is still the one being left).
+
+Within a stop: target `onLeave` → monitor `beforeDrop` → source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor `finish`.
+
+`finish` is guaranteed even if a hook throws — the error then propagates to the caller/sensor, and the `finish` reason reflects the actual outcome (`'drop'` only once drop delivery has begun). Reentrant `stopDrag` / `moveDrag` for an operation that is already stopping are ignored.

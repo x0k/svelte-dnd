@@ -1,0 +1,67 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import BoardDemo from './components/BoardDemo.svelte';
+  import DemoCard from './components/DemoCard.svelte';
+  import ResizerDemo from './components/ResizerDemo.svelte';
+
+  import boardDemoHtml from './components/BoardDemo.svelte?shiki';
+  import resizerDemoHtml from './components/ResizerDemo.svelte?shiki';
+</script>
+
+# Documentation
+
+A small, headless drag-and-drop engine for Svelte 5. No classes, no public state: every record is opaque, and its internals are reachable only through free functions. Behavior is composed from tree-shakeable plugins and subpath entry points, so you bundle only the sensor, collision and targeting code you use. Live demos are embedded near the top of this page.
+
+## Installation
+
+```sh
+npm install @x0k/svelte-dnd
+```
+
+Requires Svelte 5 (`^5.0.0` peer dependency).
+
+## Demos
+
+<DemoCard title="Two-column board" codeHtml={boardDemoHtml}>
+  <BoardDemo />
+</DemoCard>
+
+<DemoCard title="Continuous drag: split-pane resizer" codeHtml={resizerDemoHtml}>
+  <ResizerDemo />
+</DemoCard>
+
+## Core concepts
+
+### Opaque records
+
+`Dnd`, `Draggable`, `Droppable` and `DragOperation` expose no public properties or methods (identity fields `id`, `pointerId` and `sourceId` aside). All state lives under private symbols that are not re-exported from the entry point; the free-function API (see the <a href={resolve('/api')}>API reference</a>) is the only way in.
+
+Advanced plugin authors can deliberately import the symbol keys from `@x0k/svelte-dnd/internals`.
+
+### One payload type per context
+
+`createDnd<Data>()` — use a union or a base interface when different kinds of items travel through one context.
+
+### Free functions
+
+Sensors, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks.
+
+### Multi-pointer core
+
+Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `stopDrag` by `pointerId`.
+
+### Stable identity, lazy reads
+
+Factories are get-or-create by id per context: calling `createDraggable` again for the same item (e.g. `$derived(...)` in an `{#each}`) returns the stable instance and _replaces_ its stored options, so fresh hooks and `data` closures take effect immediately. `data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time:
+
+```ts
+import { createDraggable } from '@x0k/svelte-dnd';
+
+const draggable = createDraggable(dnd, {
+  id: item.id,
+  data: () => item,
+  disabled: () => item.locked,
+});
+```
+
+Entity identity caches live as long as the context (detaching is temporary during remounts/FLIP); scope contexts per surface instead of keeping one forever-global context over an unbounded id space.

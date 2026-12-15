@@ -27,7 +27,7 @@ test('docs navigation reaches the API reference and changelog pages', async ({
     .click();
   await expect(page).toHaveURL(/\/api$/);
   await expect(page).toHaveTitle(/API reference/);
-  await expect(page.locator('section#api')).toContainText(
+  await expect(page.locator('main')).toContainText(
     'createDraggable(dnd, options)'
   );
 

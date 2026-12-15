@@ -27,7 +27,7 @@ const shiki = createHighlighterCoreSync({
 // Dual light/dark themes: the emitted markup uses CSS variables
 // (--shiki-light / --shiki-dark), resolved by the .dark class in
 // layout.css, so code blocks follow the site theme.
-function highlight(code: string, lang: string): string {
+export function highlight(code: string, lang: string): string {
   return shiki.codeToHtml(code, {
     lang,
     themes: { light: 'github-light', dark: 'github-dark' },

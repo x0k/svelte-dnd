@@ -3,10 +3,17 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
-import { markedImport, shikiImport } from './vite-plugins.ts';
+import { mdsvex } from 'mdsvex';
+import { highlight, markedImport, shikiImport } from './vite-plugins.ts';
 
 export default defineConfig({
   plugins: [
+    mdsvex({
+      extensions: ['.svx'],
+      heading_ids: true,
+      highlight: (code, { lang, inline }) =>
+        inline ? null : highlight(code, lang || 'text'),
+    }),
     shikiImport(),
     markedImport(),
     tailwindcss(),

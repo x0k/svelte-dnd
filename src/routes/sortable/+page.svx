@@ -1,0 +1,53 @@
+# Sortable preset
+
+`@x0k/svelte-dnd/sortable` is a factory, rather than a plugin, covering the common list case:
+
+```ts
+import { createSortableList } from '@x0k/svelte-dnd/sortable';
+
+const sortable = createSortableList(dnd, {
+  items: () => items,
+  onItemsChange: (next) => {
+    items = next;
+  },
+});
+```
+
+```svelte
+<script lang="ts">
+  import { drag, drop, isDragged } from '@x0k/svelte-dnd';
+</script>
+
+{#each items as item (item.id)}
+  {@const entities = sortable.item(item)}
+  <div
+    class:dragged={isDragged(entities.draggable)}
+    {@attach drag(entities.draggable)}
+    {@attach drop(entities.droppable)}
+  >
+    {item.label}
+  </div>
+{/each}
+```
+
+Several lists: use `createSortableLists` instead — `sortable.list(listId)` returns a container droppable for a list's empty area and the overshoot just past its ends; attach it to the list container element:
+
+```ts
+import { createSortableLists } from '@x0k/svelte-dnd/sortable';
+
+const sortable = createSortableLists(dnd, {
+  lists: () => columns,
+  onListsChange: (next) => {
+    columns = next;
+  },
+});
+
+// Container droppable for a list's empty area and overshoot past its ends:
+const listDroppable = sortable.list('backlog');
+```
+
+`sortable.item(item)` returns the `{ draggable, droppable }` pair to attach in your `{#each}`. Placement is midpoint-precise and live by default (`live: false` for drop-only), measured from layout boxes, and a cancel restores the order snapshot taken at drag start (concurrent sortable drags are not supported).
+
+Dispose the sortable (`sortable[Symbol.dispose]()`) before the context.
+
+For hand-rolled lists, the immutable utilities `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)` and `removeItem(items, id)` from `@x0k/svelte-dnd/list` return a new array — or the original reference for a no-op.

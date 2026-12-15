@@ -1,0 +1,57 @@
+# Plugins & modifiers
+
+A plugin is `(dnd) => Unsubscribe`, receiving only the public function API. A factory must not throw after acquiring resources unless it cleans up first, and the returned cleanup must be idempotent and must not throw; disposal stops active operations, marks the context disposed, then runs cleanups in plugin order — plugins own their errors.
+
+```ts
+import { createDnd } from '@x0k/svelte-dnd';
+import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
+import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
+import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
+import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+
+const dnd = createDnd<Item>({
+  resolveTarget,
+  plugins: [
+    pointerSensor({ threshold: 4, delay: 0 }),
+    keyboardSensor({ step: 24 }),
+    ghost({ portalTo: () => portalEl, class: ['dragging'], zIndex: 9999 }),
+    autoscroll({ edgeZone: 40, maxSpeed: 600 }),
+  ],
+});
+```
+
+- **`pointerSensor({ threshold = 4, delay = 0, interactive? })`** — pointer events with activation threshold/delay (delay activates on a timer once crossed), drag handles (inside or outside the draggable's subtree), interactive-element ignoring, Escape / contextmenu cancel, and click suppression after a completed drop. Moves are coalesced to one collision pass per animation frame.
+- **`keyboardSensor({ step = 24, announce = true })`** — Space/Enter picks up, arrows move (Shift = ×4), Space/Enter drops, Escape cancels, with polite live-region announcements.
+- **`ghost({ portalTo?, class?, zIndex? })`** — fixed-position clone following the pointer, preserving the grab offset.
+- **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document).
+- **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')` and `snapToGrid(size)` from `@x0k/svelte-dnd/modifiers`.
+
+```ts
+import { createDnd, createDraggable } from '@x0k/svelte-dnd';
+import { restrictToAxis, snapToGrid } from '@x0k/svelte-dnd/modifiers';
+
+// Context-level: applies to every drag in this context.
+const dnd = createDnd<Item>({
+  resolveTarget,
+  modifiers: [snapToGrid(16)],
+});
+
+// Per-draggable: applied after the context-level modifiers.
+const resizer = createDraggable(dnd, {
+  id: 'resizer',
+  modifiers: [restrictToAxis('x')],
+});
+```
+
+A custom plugin is the same shape — a function receiving the context:
+
+```ts
+import { createDnd, subscribe, type DndPlugin } from '@x0k/svelte-dnd';
+import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+
+const logger: DndPlugin = (dnd) =>
+  subscribe(dnd, 'finish', ({ reason }) => log(reason));
+
+const dnd = createDnd<Item>({ resolveTarget, plugins: [logger] });
+```

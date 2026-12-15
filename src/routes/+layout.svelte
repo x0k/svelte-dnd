@@ -159,7 +159,9 @@
     </nav>
   </aside>
 
-  <main class="mx-auto w-full max-w-[700px]">
+  <main
+    class="prose prose-code:before:content-none prose-code:after:content-none dark:prose-invert mx-auto w-full max-w-[700px]"
+  >
     {@render children()}
   </main>
 </div>
