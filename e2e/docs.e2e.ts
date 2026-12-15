@@ -10,7 +10,7 @@ test('documentation home renders the demos and their source code', async ({
   ).toBeVisible();
   // Demo source is collapsed by default; expand a card to reveal it.
   await page.getByRole('button', { name: 'Show code' }).first().click();
-  await expect(page.locator('#demos')).toContainText('createSortableLists');
+  await expect(page.locator('main')).toContainText('createSortableLists');
   await expect(
     page.getByRole('heading', { name: 'Two-column board' })
   ).toBeVisible();
