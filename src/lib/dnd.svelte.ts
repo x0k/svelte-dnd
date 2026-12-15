@@ -1,10 +1,8 @@
 import { flushSync } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
-import { rectContains } from './helpers/collision.ts';
 import { INTERNALS, OP_DND, OP_STATE, OWNER, STATE } from './internals.ts';
 import type {
-  Collision,
   CollisionInput,
   DeepReadonly,
   Dnd,
@@ -34,16 +32,15 @@ import type {
 export interface CreateDndOptions<Data> {
   plugins?: DndPlugin<Data>[];
   /**
-   * Replaces the default targeting strategy wholesale: returning
-   * `undefined` means "no target". Compose with the exported
-   * `resolveTarget` function to filter or re-score its result.
+   * The targeting strategy, required: returning `undefined` means "no
+   * target". Pass the default `resolveTarget` from
+   * `svelte-dragdealer/targeting`, or a custom resolver (compose with
+   * the default there to filter or re-score its result).
    */
-  resolveTarget?: TargetResolver<Data>;
+  resolveTarget: TargetResolver<Data>;
   /** Context-level modifiers, applied to every move before collision. */
   modifiers?: DragModifier[];
 }
-
-export type DndOptions<Data> = CreateDndOptions<Data>;
 
 // ── Internal operation ──
 
@@ -195,9 +192,7 @@ export function unregisterDroppable<Data>(
  * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`) to
  * cancel active drags and run plugin cleanups.
  */
-export function createDnd<Data>(
-  options: CreateDndOptions<Data> = {}
-): Dnd<Data> {
+export function createDnd<Data>(options: CreateDndOptions<Data>): Dnd<Data> {
   const { plugins = EMPTY_PLUGINS, modifiers = EMPTY_MODIFIERS } = options;
   const draggablesMap = new SvelteMap<string, Draggable<Data, Data>>();
   const droppablesMap = new SvelteMap<string, Droppable<Data, Data>>();
@@ -312,9 +307,7 @@ export function createDnd<Data>(
       };
     },
     resolveTargetOption(dndInstance, op) {
-      return options.resolveTarget
-        ? options.resolveTarget(dndInstance, op)
-        : resolveTarget(dndInstance, op);
+      return options.resolveTarget(dndInstance, op);
     },
   };
 
@@ -336,10 +329,8 @@ export function createDnd<Data>(
   };
 
   for (const plugin of plugins) {
-    const cleanup = plugin(instance);
-    if (typeof cleanup === 'function') {
-      state.cleanups.push(cleanup);
-    }
+    // `DndPlugin` requires a cleanup return; no runtime guard.
+    state.cleanups.push(plugin(instance));
   }
 
   return instance;
@@ -638,98 +629,6 @@ export function stopDrag<Data>(
     }
     emit(dnd, { type: 'finish', op, reason: outcome, event: opts.event });
   }
-}
-
-// ── Targeting ──
-
-/**
- * Default targeting strategy: among registered, non-disabled droppables that
- * accept the source, picks by priority first (higher wins — the nesting
- * knob), then by detector score (lower wins). Exported so custom
- * `resolveTarget` options can compose with it.
- */
-/**
- * Eligibility + detector score for one droppable (`null` = ineligible or
- * miss). The input's `point`/`shape` are the operation's live objects.
- */
-function scoreDroppable<Data>(
-  draggable: Draggable<Data, Data>,
-  droppable: Droppable<Data, Data>,
-  input: CollisionInput
-): number | null {
-  const entityState = droppable[STATE];
-  if (entityState.options.disabled?.() || !entityState.element?.isConnected) {
-    return null;
-  }
-  if (!(entityState.options.accepts?.(draggable) ?? true)) {
-    return null;
-  }
-  const rect = entityState.element.getBoundingClientRect();
-  return (entityState.options.detect ?? rectContains)(input, rect);
-}
-
-export function resolveTarget<Data>(
-  dnd: Dnd<Data>,
-  op: DragOperation<Data>
-): Droppable<Data, Data> | undefined {
-  const state = internals(dnd);
-  const draggable = state.draggables.get(op.sourceId);
-  if (!draggable) {
-    return undefined;
-  }
-  const input = op[OP_STATE].detectorInput;
-  let best: Droppable<Data, Data> | undefined;
-  let bestScore = Infinity;
-  let bestPriority = -Infinity;
-  for (const droppable of state.droppables.values()) {
-    const priority = droppable[STATE].options.priority ?? 0;
-    // Prune: a strictly lower priority than the current best can never
-    // win, whatever its score — skip eligibility, measurement and
-    // detection for it entirely.
-    if (priority < bestPriority) {
-      continue;
-    }
-    const score = scoreDroppable(draggable, droppable, input);
-    if (score === null) {
-      continue;
-    }
-    if (priority > bestPriority || score < bestScore) {
-      best = droppable;
-      bestScore = score;
-      bestPriority = priority;
-    }
-  }
-  return best;
-}
-
-/**
- * Every droppable the default detector pipeline scores for this operation,
- * ranked by priority (higher first), then score (lower first), ties in
- * registration order. Uses detector scoring regardless of any custom
- * `resolveTarget`; `targetOf(op)` remains the resolver's actual pick.
- */
-export function collisions<Data>(
-  dnd: Dnd<Data>,
-  op: DragOperation<Data>
-): Collision<Data>[] {
-  const state = internals(dnd);
-  const draggable = state.draggables.get(op.sourceId);
-  const result: Collision<Data>[] = [];
-  if (draggable) {
-    const input = op[OP_STATE].detectorInput;
-    for (const droppable of state.droppables.values()) {
-      const score = scoreDroppable(draggable, droppable, input);
-      if (score !== null) {
-        result.push({
-          droppable,
-          score,
-          priority: droppable[STATE].options.priority ?? 0,
-        });
-      }
-    }
-  }
-  result.sort((a, b) => b.priority - a.priority || a.score - b.score);
-  return result;
 }
 
 // ── Accessors ──

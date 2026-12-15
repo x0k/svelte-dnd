@@ -4,6 +4,7 @@
   import { createDnd, subscribe } from '#lib/index.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
   import { createSortableList } from '#lib/plugins/sortable.js';
+  import { resolveTarget } from '#lib/targeting.js';
 
   import SortableRow from './SortableRow.svelte';
 
@@ -12,7 +13,10 @@
     label: string;
   }
 
-  const dnd = createDnd<Item>({ plugins: [pointerSensor()] });
+  const dnd = createDnd<Item>({
+    resolveTarget,
+    plugins: [pointerSensor()],
+  });
 
   let items = $state<Item[]>([
     { id: 'w-1', label: 'Wrapper Alpha' },

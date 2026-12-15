@@ -1,6 +1,5 @@
 export {
   createDnd,
-  collisions,
   currentPointOf,
   deltaOf,
   draggables,
@@ -10,7 +9,6 @@ export {
   operations,
   ownerOf,
   positionOf,
-  resolveTarget,
   shapeOf,
   sourceOf,
   startDrag,
@@ -23,7 +21,6 @@ export {
   targetIdOf,
   updateShape,
   type CreateDndOptions,
-  type DndOptions,
 } from './dnd.svelte.ts';
 export {
   accepts,
@@ -42,9 +39,10 @@ export {
 } from './entities.svelte.ts';
 // Auxiliary modules are intentionally not re-exported here: they are
 // published as package subpath entry points (see the `exports` map in
-// package.json) — collision detectors/geometry
-// (`svelte-dragdealer/collision`), list utilities
-// (`svelte-dragdealer/list`), modifiers
+// package.json) — the default targeting strategy
+// (`svelte-dragdealer/targeting`, passed to `createDnd({ resolveTarget })`),
+// collision detectors/geometry (`svelte-dragdealer/collision`), list
+// utilities (`svelte-dragdealer/list`), modifiers
 // (`svelte-dragdealer/modifiers`), and plugins
 // (`svelte-dragdealer/plugins/*`). This barrel stays core-only.
 export type {

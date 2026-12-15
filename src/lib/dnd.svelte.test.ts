@@ -1,10 +1,9 @@
 import { tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { closestCenter } from '#lib/helpers/collision.js';
+import { closestCenter } from './helpers/collision.ts';
 import {
   accepts,
-  collisions,
   createDnd,
   createDraggable,
   createDroppable,
@@ -28,7 +27,6 @@ import {
   operations,
   ownerOf,
   positionOf,
-  resolveTarget,
   shapeOf,
   sourceOf,
   startDrag,
@@ -39,12 +37,13 @@ import {
   targetOf,
   targetIdOf,
   updateShape,
-} from '#lib/index.js';
-import { restrictToAxis, snapToGrid } from '#lib/helpers/modifiers.js';
-import { autoscroll } from '#lib/plugins/autoscroll.js';
-import { ghost } from '#lib/plugins/ghost.js';
-import { keyboardSensor } from '#lib/plugins/keyboard-sensor.js';
-import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+} from './index.ts';
+import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
+import { collisions, resolveTarget } from './targeting.ts';
+import { autoscroll } from './plugins/autoscroll.ts';
+import { ghost } from './plugins/ghost.ts';
+import { keyboardSensor } from './plugins/keyboard-sensor.ts';
+import { pointerSensor } from './plugins/pointer-sensor.ts';
 import type {
   DeepReadonly,
   Dnd,
@@ -52,7 +51,7 @@ import type {
   Draggable,
   DndPlugin,
   DroppableOptions,
-} from '#lib/index.js';
+} from './index.ts';
 
 interface Item {
   value: number;
@@ -95,7 +94,7 @@ function setup(
   plugins: NonNullable<Parameters<typeof createDnd>[0]>['plugins'] = [],
   droppableOptions: Omit<DroppableOptions<Item, Item>, 'id'> = {}
 ) {
-  const dnd = createDnd<Item>({ plugins });
+  const dnd = createDnd<Item>({ resolveTarget, plugins });
   const sourceEl = document.createElement('div');
   const targetEl = document.createElement('div');
   sourceEl.style.cssText =
@@ -505,6 +504,7 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
+      resolveTarget,
       plugins: [pointerSensor(), ghost({ portalTo: () => portal })],
     });
     const sourceEl = document.createElement('div');
@@ -570,7 +570,10 @@ describe('dnd', () => {
       }
       return () => {};
     };
-    const dnd = createDnd({ plugins: [typedPlugin] });
+    const dnd = createDnd({
+      resolveTarget,
+      plugins: [typedPlugin],
+    });
     expectTypeOf(dnd).toEqualTypeOf<Dnd<Item>>();
 
     const el = document.createElement('div');
@@ -609,7 +612,7 @@ describe('dnd', () => {
   });
 
   it('should notify registry subscribers on registration', () => {
-    const dnd = createDnd();
+    const dnd = createDnd({ resolveTarget });
     const events: unknown[] = [];
     const off = subscribeRegistry(dnd, (event) => {
       if (event.type === 'draggable') {
@@ -680,7 +683,7 @@ describe('dnd', () => {
   });
 
   it('should expose entity reads for custom strategies', () => {
-    const dnd = createDnd();
+    const dnd = createDnd({ resolveTarget });
     const dpOptions: DroppableOptions<unknown> = { id: 'z' };
     const dp = createDroppable(dnd, dpOptions);
     const dg = createDraggable(dnd, { id: 'g' });
@@ -707,7 +710,7 @@ describe('dnd', () => {
   });
 
   it('should evaluate disabled readers lazily', () => {
-    const dnd = createDnd();
+    const dnd = createDnd({ resolveTarget });
     let flag = false;
     const dp = createDroppable(dnd, {
       id: 'lazy',
@@ -721,7 +724,7 @@ describe('dnd', () => {
   });
 
   it('should expose ranked collision lists', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sourceEl = document.createElement('div');
     const elA = document.createElement('div');
     const elB = document.createElement('div');
@@ -840,7 +843,7 @@ describe('dnd', () => {
   });
 
   it('should keep records opaque: no public props besides identity', () => {
-    const dnd = createDnd();
+    const dnd = createDnd({ resolveTarget });
     const draggable = createDraggable(dnd, { id: 'x' });
     const droppable = createDroppable(dnd, { id: 'y' });
 
@@ -862,7 +865,7 @@ describe('dnd', () => {
 
   it('should run draggable hooks in order, onBeforeDrop before onDrop', () => {
     const order: string[] = [];
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -922,7 +925,7 @@ describe('dnd', () => {
   });
 
   it('should re-resolve the target at stop time, not trust the last move', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sourceEl = document.createElement('div');
     const elA = document.createElement('div');
     const elB = document.createElement('div');
@@ -1068,6 +1071,7 @@ describe('dnd', () => {
 
   it('should restrict movement to one axis via context modifiers', async () => {
     const dnd = createDnd<Item>({
+      resolveTarget,
       plugins: [pointerSensor()],
       modifiers: [restrictToAxis('x')],
     });
@@ -1098,7 +1102,10 @@ describe('dnd', () => {
   });
 
   it('should apply per-draggable modifiers', async () => {
-    const dnd = createDnd<Item>({ plugins: [pointerSensor()] });
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [pointerSensor()],
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -1127,7 +1134,10 @@ describe('dnd', () => {
   });
 
   it('should snap move points to a grid via modifiers', () => {
-    const dnd = createDnd({ modifiers: [snapToGrid(100)] });
+    const dnd = createDnd({
+      resolveTarget,
+      modifiers: [snapToGrid(100)],
+    });
     const op = startDrag(dnd, {
       pointerId: 1,
       sourceId: 'x',
@@ -1219,7 +1229,10 @@ describe('dnd', () => {
   });
 
   it('should work with loop-recreated entities sharing a stable id', async () => {
-    const dnd = createDnd<Item>({ plugins: [pointerSensor()] });
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [pointerSensor()],
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -1284,7 +1297,7 @@ describe('dnd', () => {
   });
 
   it('should rank by priority before score (nested droppables)', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sourceEl = document.createElement('div');
     const containerEl = document.createElement('div');
     const itemEl = document.createElement('div');
@@ -1427,7 +1440,7 @@ describe('dnd', () => {
   });
 
   it('should not score droppables that cannot beat the current best priority', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sourceEl = document.createElement('div');
     const containerEl = document.createElement('div');
     const itemEl = document.createElement('div');
@@ -1469,7 +1482,10 @@ describe('dnd', () => {
   });
 
   it('should autoscroll only while the pointer is near an edge', async () => {
-    const dnd = createDnd<Item>({ plugins: [autoscroll()] });
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [autoscroll()],
+    });
     const container = document.createElement('div');
     container.style.cssText =
       'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
@@ -1520,7 +1536,7 @@ describe('dnd', () => {
   });
 
   it('should reject creation/subscription on a disposed context', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     dnd[Symbol.dispose]();
     expect(() => createDraggable(dnd, { id: 'x' })).toThrow(/disposed/);
     expect(() => createDroppable(dnd, { id: 'y' })).toThrow(/disposed/);
@@ -1802,7 +1818,10 @@ describe('dnd', () => {
   });
 
   it('should preserve an explicit negative tabindex on cleanup', () => {
-    const dnd = createDnd<Item>({ plugins: [keyboardSensor()] });
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [keyboardSensor()],
+    });
     const el = document.createElement('div');
     el.setAttribute('tabindex', '-1');
     document.body.appendChild(el);

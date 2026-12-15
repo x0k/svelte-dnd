@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { insertItem, moveItem, removeItem } from '#lib/helpers/list.js';
+import { insertItem, moveItem, removeItem } from './list.ts';
 
 const a = { id: 'a' };
 const b = { id: 'b' };

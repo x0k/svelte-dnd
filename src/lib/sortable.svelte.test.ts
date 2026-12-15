@@ -13,11 +13,9 @@ import {
   stopDrag,
   targetIdOf,
   type Draggable,
-} from '#lib/index.js';
-import {
-  createSortableList,
-  createSortableLists,
-} from '#lib/plugins/sortable.js';
+} from './index.ts';
+import { createSortableList, createSortableLists } from './plugins/sortable.ts';
+import { resolveTarget } from './targeting.ts';
 
 interface Item {
   id: string;
@@ -40,7 +38,7 @@ describe('sortable (single list)', () => {
   it('reorders live by midpoint and restores the snapshot on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {
@@ -119,7 +117,7 @@ describe('sortable (multi list)', () => {
       right: [{ id: 'c' }, { id: 'd' }],
       empty: [],
     };
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const sortable = createSortableLists(dnd, {
       lists: () => lists,
       onListsChange: (next) => {
@@ -215,7 +213,7 @@ describe('sortable (multi list)', () => {
 
 describe('sortable reserved droppable ids', () => {
   it('throws when a consumer droppable already uses a sortable-owned id', () => {
-    const dnd = createDnd<Item>();
+    const dnd = createDnd<Item>({ resolveTarget });
     const el = document.createElement('div');
     document.body.appendChild(el);
     const consumer = createDroppable(dnd, { id: 'sortable-item:a' });

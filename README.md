@@ -43,6 +43,7 @@ npm i svelte-dragdealer
   } from 'svelte-dragdealer';
   import { ghost } from 'svelte-dragdealer/plugins/ghost';
   import { pointerSensor } from 'svelte-dragdealer/plugins/pointer-sensor';
+  import { resolveTarget } from 'svelte-dragdealer/targeting';
 
   interface Item {
     id: string;
@@ -52,6 +53,7 @@ npm i svelte-dragdealer
   let portalEl: HTMLDivElement;
 
   const dnd = createDnd<Item>({
+    resolveTarget,
     plugins: [pointerSensor(), ghost({ portalTo: () => portalEl })],
   });
 
@@ -102,15 +104,13 @@ creating/subscribing on a disposed context throws rather than half-working.
 
 | Function                                                                     | Description                                                                                    |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `createDnd(options?)`                                                        | Creates a context. Options: `plugins`, `resolveTarget`, `modifiers`.                           |
+| `createDnd(options)`                                                         | Creates a context. Options: `resolveTarget` (required), `plugins`, `modifiers`.                |
 | `status(dnd)`                                                                | `'idle' \| 'dragging'` (reactive).                                                             |
 | `operations(dnd)` / `operation(dnd)`                                         | All / first active `DragOperation`.                                                            |
 | `draggables(dnd)` / `droppables(dnd)`                                        | Reactive registry views (`ReadonlyMap`).                                                       |
 | `subscribe(dnd, type, handler)`                                              | Monitor: `beforeStart`, `start`, `move`, `over`, `beforeDrop`, `drop`, `cancel`, `finish`.     |
 | `subscribeRegistry(dnd, listener)`                                           | Notified when entities attach/detach and when a draggable's handles change (what sensors use). |
 | `startDrag(dnd, init)` / `moveDrag(...)` / `stopDrag(dnd, pointerId, opts?)` | Actions for sensors and programmatic drags.                                                    |
-| `resolveTarget(dnd, op)`                                                     | Default targeting strategy; compose with it in custom resolvers.                               |
-| `collisions(dnd, op)`                                                        | Full ranked detector scores (priority, then score), not just the winner.                       |
 | `inspectDnd(dnd)`                                                            | Plain-data snapshot (status, operations, entity ids) for logging/tests.                        |
 | `ownerOf(entity \| op)`                                                      | The owning `Dnd`.                                                                              |
 
@@ -201,13 +201,21 @@ in flight), `midpoint(rect)`, and `insertionIndex(point, rects, axis?)`
 
 ### Custom targeting
 
-An installed `resolveTarget` fully owns targeting — returning `undefined`
-means "no target":
+Targeting is a required `createDnd` option: the installed `resolveTarget`
+fully owns it — returning `undefined` means "no target". The default
+strategy (priority first, then detector score) lives at
+`svelte-dragdealer/targeting`, next to `collisions(dnd, op)`, the full
+ranked detector scores; pass `resolveTarget` from there for default
+targeting (as in the quick start), or compose a custom resolver with it.
+Keeping the default in its own entry point means custom-resolver
+contexts never bundle its scoring code:
 
 ```ts
+import { resolveTarget } from 'svelte-dragdealer/targeting';
+
 const dnd = createDnd({
   resolveTarget: (dnd, op) => {
-    const candidate = resolveTarget(dnd, op); // built-in strategy
+    const candidate = resolveTarget(dnd, op); // default strategy
     return isForbidden(candidate) ? undefined : candidate;
   },
 });
@@ -238,7 +246,7 @@ public API above.
   completed drop (bounded, and cleared when the plugin is disposed).
   Moves are coalesced to one collision pass per animation frame.
 - **Modifiers** rewrite move points before collision (context-level via
-  `createDnd({ modifiers })`, then per-draggable via its `modifiers`
+  `createDnd({ resolveTarget, modifiers })`, then per-draggable via its `modifiers`
   option) — the operation-level transform pipeline monitor subscribers
   cannot provide from outside. Factories exported from
   `svelte-dragdealer/modifiers`: `restrictToAxis('x' | 'y')`,

@@ -8,6 +8,7 @@
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists } from '#lib/plugins/sortable.js';
+  import { resolveTarget } from '#lib/targeting.js';
 
   interface Item {
     id: string;
@@ -24,6 +25,7 @@
   let portalEl: HTMLDivElement | undefined;
 
   const dnd = createDnd<Item>({
+    resolveTarget,
     plugins: [
       pointerSensor(),
       ghost({ portalTo: () => portalEl }),

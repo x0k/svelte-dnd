@@ -7,10 +7,14 @@
     drop,
     isDragged,
     isOver,
-  } from '../lib/index.ts';
-  import { pointerSensor } from '../lib/plugins/pointer-sensor.ts';
+  } from '#lib/index.js';
+  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import { resolveTarget } from '#lib/targeting.js';
 
-  const dnd = createDnd({ plugins: [pointerSensor()] });
+  const dnd = createDnd({
+    resolveTarget,
+    plugins: [pointerSensor()],
+  });
   const draggable = createDraggable(dnd, {
     id: 'src',
     data: () => 'payload',

@@ -2,7 +2,8 @@ import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it } from 'vitest';
 
-import { createDnd, createDroppable, drop, elementOf } from '#lib/index.js';
+import { createDnd, createDroppable, drop, elementOf } from './index.ts';
+import { resolveTarget } from './targeting.ts';
 import ReactiveProbe from '../test-fixtures/ReactiveProbe.svelte';
 
 function fire(
@@ -48,7 +49,7 @@ describe('template reactivity', () => {
   });
 
   it('should track element attachment reactively', async () => {
-    const dnd = createDnd();
+    const dnd = createDnd({ resolveTarget });
     const droppable = createDroppable(dnd, { id: 'z' });
     const el = document.createElement('div');
     const seen: (HTMLElement | undefined)[] = [];

@@ -13,6 +13,7 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
+    "!dist/**/*.test-d.*",
     "!dist/**/*.spec.*"
   ],
   "type": "module",
@@ -44,6 +45,11 @@
       "types": "./dist/helpers/modifiers.d.ts",
       "svelte": "./dist/helpers/modifiers.js",
       "default": "./dist/helpers/modifiers.js"
+    },
+    "./targeting": {
+      "types": "./dist/targeting.d.ts",
+      "svelte": "./dist/targeting.js",
+      "default": "./dist/targeting.js"
     },
     "./internals": {
       "types": "./dist/internals.d.ts",
