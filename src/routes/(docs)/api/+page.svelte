@@ -144,7 +144,7 @@
           <td
             class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
             ><code class="font-mono text-[0.92em]"
-              >@x0k/svelte-dnd/plugins/sortable</code
+              >@x0k/svelte-dnd/sortable</code
             ></td
           >
           <td

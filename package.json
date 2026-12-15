@@ -61,6 +61,11 @@
       "svelte": "./dist/internals.js",
       "default": "./dist/internals.js"
     },
+    "./sortable": {
+      "types": "./dist/sortable.d.ts",
+      "svelte": "./dist/sortable.js",
+      "default": "./dist/sortable.js"
+    },
     "./plugins/*": {
       "types": "./dist/plugins/*.d.ts",
       "svelte": "./dist/plugins/*.js",

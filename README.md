@@ -28,7 +28,7 @@ Requires Svelte 5 (`^5.0.0` peer dependency):
   import { createDnd, drag, drop, isDragged } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
-  import { createSortableList } from '@x0k/svelte-dnd/plugins/sortable';
+  import { createSortableList } from '@x0k/svelte-dnd/sortable';
   import { resolveTarget } from '@x0k/svelte-dnd/targeting';
 
   interface Item {

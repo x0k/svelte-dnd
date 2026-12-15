@@ -43,8 +43,9 @@ export {
 // (`@x0k/svelte-dnd/targeting`, passed to `createDnd({ resolveTarget })`),
 // collision detectors/geometry (`@x0k/svelte-dnd/collision`), list
 // utilities (`@x0k/svelte-dnd/list`), modifiers
-// (`@x0k/svelte-dnd/modifiers`), and plugins
-// (`@x0k/svelte-dnd/plugins/*`). This barrel stays core-only.
+// (`@x0k/svelte-dnd/modifiers`), plugins
+// (`@x0k/svelte-dnd/plugins/*`), and the sortable preset
+// (`@x0k/svelte-dnd/sortable`). This barrel stays core-only.
 export type {
   Collision,
   CollisionDetector,

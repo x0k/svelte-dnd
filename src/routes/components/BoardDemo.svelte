@@ -7,7 +7,7 @@
   import { ghost } from '#lib/plugins/ghost.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
-  import { createSortableLists } from '#lib/plugins/sortable.js';
+  import { createSortableLists } from '#lib/sortable.js';
   import { resolveTarget } from '#lib/targeting.js';
 
   interface Item {

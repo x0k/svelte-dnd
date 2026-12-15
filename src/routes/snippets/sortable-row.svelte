@@ -1,6 +1,6 @@
 <script lang="ts">
   import { drag, drop, isDragged } from '#lib/index.js';
-  import type { SortableList } from '#lib/plugins/sortable.js';
+  import type { SortableList } from '#lib/sortable.js';
 
   interface Item {
     id: string;

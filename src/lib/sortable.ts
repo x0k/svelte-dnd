@@ -3,26 +3,26 @@ import {
   insertionIndex,
   layoutRect,
   rectContains,
-} from '../helpers/collision.ts';
+} from './helpers/collision.ts';
 import {
   currentPointOf,
   draggables,
   droppables,
   subscribe,
-} from '../dnd.svelte.ts';
+} from './dnd.svelte.ts';
 import {
   createDraggable,
   createDroppable,
   elementOf,
-} from '../entities.svelte.ts';
-import { insertItem, moveItem, removeItem } from '../helpers/list.ts';
+} from './entities.svelte.ts';
+import { insertItem, moveItem, removeItem } from './helpers/list.ts';
 import type {
   CollisionDetector,
   Dnd,
   DragOperation,
   Draggable,
   Droppable,
-} from '../model.ts';
+} from './model.ts';
 
 export interface SortableSingleOptions<Item> {
   /** Single-list mode: the current items, read on every move. */

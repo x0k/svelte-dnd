@@ -79,7 +79,7 @@
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >@x0k/svelte-dnd/plugins/sortable</code
+      >@x0k/svelte-dnd/sortable</code
     >
     is a factory, rather than a plugin, covering the common list case:
   </p>

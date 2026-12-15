@@ -50,7 +50,7 @@ export default defineConfig(
   {
     // Plugins (including the bundled ones) must rely on the public API
     // only — if a plugin needs internals, the public API has a gap.
-    files: ['src/lib/plugins/**/*.ts'],
+    files: ['src/lib/plugins/**/*.ts', 'src/lib/sortable.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

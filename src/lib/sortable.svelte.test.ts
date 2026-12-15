@@ -14,7 +14,7 @@ import {
   targetIdOf,
   type Draggable,
 } from './index.ts';
-import { createSortableList, createSortableLists } from './plugins/sortable.ts';
+import { createSortableList, createSortableLists } from './sortable.ts';
 import { resolveTarget } from './targeting.ts';
 
 interface Item {
