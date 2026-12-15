@@ -1,6 +1,11 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
-  webServer: { command: 'npm run build && npm run preview', port: 4173 },
+  webServer: {
+    command:
+      'pnpm run build && pnpm exec vite preview --port 4173 --strictPort',
+    port: 4173,
+    reuseExistingServer: !process.env.CI,
+  },
   testMatch: '**/*.e2e.{ts,js}',
 });

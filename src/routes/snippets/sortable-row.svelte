@@ -5,21 +5,16 @@
   interface Item {
     id: string;
     label: string;
+    locked?: boolean;
   }
 
-  // Component-per-item shape: the component instance is the entity's
-  // lifetime, and re-renders replace the entities' stored options.
   let { sortable, item }: { sortable: SortableList<Item>; item: Item } =
     $props();
-
   const entities = $derived(sortable.item(item));
 </script>
 
 <div
-  class={[
-    'mb-2 cursor-grab rounded-md border border-gray-200 bg-white px-[0.85rem] py-[0.65rem] select-none active:cursor-grabbing',
-    isDragged(entities.draggable) && 'opacity-35',
-  ]}
+  class:dragged={isDragged(entities.draggable)}
   {@attach drag(entities.draggable)}
   {@attach drop(entities.droppable)}
 >

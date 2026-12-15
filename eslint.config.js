@@ -8,6 +8,9 @@ import ts from 'typescript-eslint';
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
+  // Display-only code samples, highlighted via ?shiki imports; not
+  // part of the app or the library, so not linted/type-checked.
+  { ignores: ['src/routes/snippets/**'] },
   includeIgnoreFile(gitignorePath),
   js.configs.recommended,
   ts.configs.recommended,

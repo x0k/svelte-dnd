@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 
 test('dragging an item moves it to the other column', async ({ page }) => {
   await page.goto('/');
+  // The board sits below the documentation intro; bring it into the
+  // viewport so bounding-box mouse coordinates land on the items.
+  await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const first = page.locator('.column').first();
   const second = page.locator('.column').nth(1);
@@ -35,6 +38,7 @@ test('dropping over the bottom half of an item places the dragged item after it'
   page,
 }) => {
   await page.goto('/');
+  await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
   const first = columns.first();
@@ -82,6 +86,9 @@ test('dropping over the top half of an item reorders precisely within its column
   page,
 }) => {
   await page.goto('/');
+  // The board sits below the documentation intro; bring it into the
+  // viewport so bounding-box mouse coordinates land on the items.
+  await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const first = page.locator('.column').first();
   const alpha = first.locator('.item', { hasText: 'Alpha' });
@@ -123,6 +130,7 @@ test('cancelling a live board reorder with Escape restores both columns', async 
   page,
 }) => {
   await page.goto('/');
+  await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
   const first = columns.first();
@@ -166,6 +174,7 @@ test('dragging out of the columns reverts the preview and cancels on release', a
 }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await page.goto('/');
+  await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
   const first = columns.first();
@@ -206,8 +215,8 @@ test('dragging out of the columns reverts the preview and cancels on release', a
     }
   );
   await expect(first.locator('.item').nth(0)).toHaveText('Alpha');
-  await expect(first).not.toHaveClass(/border-blue-600/);
-  await expect(second).not.toHaveClass(/border-blue-600/);
+  await expect(first).not.toHaveClass(/border-neutral-800/);
+  await expect(second).not.toHaveClass(/border-neutral-800/);
 
   await page.mouse.up();
 

@@ -3,6 +3,10 @@
   "version": "0.0.1",
   "description": "A small, headless drag-and-drop engine for Svelte 5",
   "keywords": [
+    "dnd",
+    "drag-and-drop",
+    "headless",
+    "sortable",
     "svelte"
   ],
   "license": "MIT",
@@ -14,7 +18,8 @@
     "dist",
     "!dist/**/*.test.*",
     "!dist/**/*.test-d.*",
-    "!dist/**/*.spec.*"
+    "!dist/**/*.spec.*",
+    "!dist/assets/**"
   ],
   "type": "module",
   "sideEffects": false,
@@ -64,35 +69,50 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build && npm run prepack",
+    "build": "vite build",
+    "build:package": "svelte-kit sync && svelte-package && publint",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
-    "prepack": "svelte-kit sync && svelte-package && publint",
+    "prepack": "pnpm run build:package",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "lint": "oxfmt --check . && eslint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "test:unit": "vitest",
-    "test": "npm run test:unit -- --run && npm run test:e2e",
-    "test:e2e": "playwright test"
+    "test": "pnpm run test:unit -- --run && pnpm run test:e2e",
+    "test:e2e": "playwright test",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "pnpm run build:package && changeset publish",
+    "release:check": "node scripts/release/preflight.ts",
+    "release:bootstrap": "node scripts/release/bootstrap.ts",
+    "release:cleanup": "node scripts/release/bootstrap.ts --cleanup"
   },
   "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
+    "@shikijs/langs": "^4.6.1",
+    "@shikijs/themes": "^4.6.1",
     "@sveltejs/adapter-static": "next",
     "@sveltejs/kit": "next",
     "@sveltejs/package": "^2.5.8",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.5",
     "@vitest/browser-playwright": "^4.1.12",
     "eslint": "^10.17.0",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.15.0",
+    "marked": "^18.4.1",
+    "marked-alert": "^2.1.2",
     "oxfmt": "^0.82.0",
     "playwright": "^1.66.0",
     "publint": "^0.3.25",
+    "shiki": "^4.6.1",
     "svelte": "^5.61.0",
     "svelte-check": "^4.8.0",
     "tailwindcss": "^4.3.5",
@@ -104,5 +124,9 @@
   },
   "peerDependencies": {
     "svelte": "^5.0.0"
-  }
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "packageManager": "pnpm@12.9.0"
 }

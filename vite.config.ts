@@ -3,9 +3,12 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
+import { markedImport, shikiImport } from './vite-plugins.ts';
 
 export default defineConfig({
   plugins: [
+    shikiImport(),
+    markedImport(),
     tailwindcss(),
     sveltekit({
       compilerOptions: {
@@ -18,9 +21,11 @@ export default defineConfig({
         fallback: '404.html',
       }),
       paths: {
+        // GitHub Pages serves the demo from /<repo>; the pages workflow
+        // sets BASE_PATH=/svelte-dnd for the production build.
         base: process.argv.includes('dev')
           ? ''
-          : (process.env.BASE_PATH as `/${string}`),
+          : ((process.env.BASE_PATH ?? '') as `/${string}`),
       },
       experimental: { remoteFunctions: true },
     }),

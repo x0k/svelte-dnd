@@ -1,1 +1,58 @@
 @import 'tailwindcss';
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  :root.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+  }
+}
+
+/* Shiki dual-theme variables (see vite-plugins.ts). */
+.shiki {
+  background-color: var(--shiki-light-bg);
+  color: var(--shiki-light);
+}
+
+.shiki span {
+  color: var(--shiki-light);
+}
+
+.dark .shiki {
+  background-color: var(--shiki-dark-bg);
+  color: var(--shiki-dark);
+}
+
+.dark .shiki span {
+  color: var(--shiki-dark);
+}
+
+:focus-visible {
+  outline-color: var(--color-neutral-500);
+}
+
+::selection {
+  background-color: var(--color-neutral-300);
+}
+
+.dark ::selection {
+  background-color: var(--color-neutral-700);
+}
+
+/* Prose (changelog) links: neutral, no blue. */
+.prose a {
+  color: var(--color-neutral-800);
+}
+
+.dark .prose a {
+  color: var(--color-neutral-200);
+}

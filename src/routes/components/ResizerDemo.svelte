@@ -34,25 +34,23 @@
   });
 </script>
 
-<section class="mt-10" aria-labelledby="resizer-heading">
-  <h2 id="resizer-heading" class="text-2xl font-bold">
-    Continuous drag: split-pane resizer
-  </h2>
-  <p class="mt-2 mb-4">
-    No droppable and no ghost here — the draggable&rsquo;s <code>onMove</code>
-    hook follows
-    <code>deltaOf(op)</code>. Left pane width: <strong>{paneWidth}px</strong>
-  </p>
+<p class="mt-2 mb-4">
+  Left pane width: <strong>{paneWidth}px</strong>
+</p>
 
-  <div class="flex h-[180px] overflow-hidden rounded-lg border border-gray-300">
-    <div class="pane-left flex-none bg-blue-50 p-4" style:width="{paneWidth}px">
-      Left pane<br />{paneWidth}px
-    </div>
-    <div
-      class="resizer w-3 flex-none cursor-col-resize bg-gray-300 hover:bg-blue-300 active:bg-blue-600"
-      aria-hidden="true"
-      {@attach drag(resizer)}
-    ></div>
-    <div class="flex-1 bg-gray-50 p-4">Right pane</div>
+<div
+  class="flex h-[180px] overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
+>
+  <div
+    class="pane-left flex-none bg-neutral-100 p-4 dark:bg-neutral-800"
+    style:width="{paneWidth}px"
+  >
+    Left pane<br />{paneWidth}px
   </div>
-</section>
+  <div
+    class="resizer w-3 flex-none cursor-col-resize bg-neutral-300 hover:bg-neutral-400 active:bg-neutral-600 dark:bg-neutral-700 dark:hover:bg-neutral-600 dark:active:bg-neutral-500"
+    aria-hidden="true"
+    {@attach drag(resizer)}
+  ></div>
+  <div class="flex-1 bg-neutral-50 p-4 dark:bg-neutral-900">Right pane</div>
+</div>
