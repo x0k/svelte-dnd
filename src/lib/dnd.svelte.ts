@@ -207,8 +207,13 @@ export function createDnd<Data>(options: CreateDndOptions<Data>): Dnd<Data> {
   const dispatchHandlers = new Map<DndEventType, Set<(event: never) => void>>();
 
   function notify(event: RegistryEvent<Data>): void {
-    for (const listener of registryListeners) {
-      listener(event);
+    // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
+    // listeners added during this notification do not hear it, and
+    // listeners removed during it are skipped even if not yet called.
+    for (const listener of [...registryListeners]) {
+      if (registryListeners.has(listener)) {
+        listener(event);
+      }
     }
   }
 
@@ -287,10 +292,14 @@ export function createDnd<Data>(options: CreateDndOptions<Data>): Dnd<Data> {
       if (!handlers) {
         return;
       }
-      // Live iteration (no snapshot copy): Set iteration tolerates
-      // handlers subscribing/unsubscribing during dispatch.
-      for (const handler of handlers) {
-        handler(event as never);
+      // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
+      // handlers added during this dispatch do not hear it, and
+      // handlers removed during it are skipped even if not yet called.
+      // The membership check keeps removal effective despite the copy.
+      for (const handler of [...handlers]) {
+        if (handlers.has(handler)) {
+          handler(event as never);
+        }
       }
     },
     on(type, handler) {
@@ -346,7 +355,10 @@ export function createDnd<Data>(options: CreateDndOptions<Data>): Dnd<Data> {
  * another pointer — cancels the previous operation first (one active drag
  * per pointer and per source). A `beforeStart`
  * subscriber calling `preventDefault()` vetoes the start: the operation is
- * never registered (the returned op is inert).
+ * never registered (the returned op is inert). `start` subscribers and
+ * the source's `onStart` run synchronously and must not throw (see the
+ * `DndPlugin` contract): a throw propagates with the operation already
+ * registered — recover via `stopDrag`.
  */
 export function startDrag<Data>(
   dnd: Dnd<Data>,

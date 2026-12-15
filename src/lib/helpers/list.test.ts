@@ -58,6 +58,35 @@ describe('list moves', () => {
     expect(moveItem(numeric, 0, 1)).toBe(numeric);
   });
 
+  // Ported from pragmatic-drag-and-drop's reorder suite ("moving relative
+  // to self should do nothing") and dnd-kit's move edge cases.
+  it('moving or inserting an item before itself is a no-op', () => {
+    expect(moveItem(items, 'b', 'b')).toBe(items);
+    expect(moveItem(items, 'd', 'd')).toBe(items);
+    expect(insertItem(items, b, 'b')).toBe(items);
+    const single = [a];
+    expect(insertItem(single, a)).toBe(single);
+    expect(moveItem(single, 'a', 'a')).toBe(single);
+  });
+
+  it('moveItem moves backward by one and insertItem appends for unknown targets', () => {
+    expect(moveItem(items, 'c', 'b')).toEqual([a, c, b, d]);
+    expect(moveItem(items, 'b', 'a')).toEqual([b, a, c, d]);
+    const x = { id: 'x' };
+    expect(insertItem(items, x, 'missing')).toEqual([a, b, c, d, x]);
+    expect(insertItem(items, x, 'a')).toEqual([x, a, b, c, d]);
+    expect(items).toEqual([a, b, c, d]);
+  });
+
+  it('handles empty and single-element arrays', () => {
+    const empty: { id: string }[] = [];
+    expect(moveItem(empty, 'a')).toBe(empty);
+    expect(removeItem(empty, 'a')).toBe(empty);
+    expect(insertItem(empty, a)).toEqual([a]);
+    expect(removeItem([a], 'a')).toEqual([]);
+    expect(moveItem([a], 'a')).toEqual([a]);
+  });
+
   it('removeItem removes by id and is a no-op for missing ids', () => {
     expect(removeItem(items, 'b')).toEqual([a, c, d]);
     expect(removeItem(items, 'missing')).toBe(items);

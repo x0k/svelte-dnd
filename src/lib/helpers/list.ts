@@ -30,6 +30,12 @@ function alreadyPlaced<Item extends Identified>(
   index: number,
   beforeId: PropertyKey | undefined
 ): boolean {
+  // Moving an item relative to itself is a no-op (pragmatic-drag-and-drop
+  // reorder semantics): without this check the item would be removed and
+  // then appended, since its id is no longer found in the copy.
+  if (beforeId !== undefined && items[index]?.id === beforeId) {
+    return true;
+  }
   return beforeId !== undefined
     ? items[index + 1]?.id === beforeId
     : index === items.length - 1;

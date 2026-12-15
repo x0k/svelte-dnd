@@ -27,10 +27,11 @@ const DEFAULT_INTERACTIVE = [
   'option',
   'a[href]',
   'label',
-  '[contenteditable]',
+  '[contenteditable]:not([contenteditable="false"])',
 ];
 
-const INPUT_SELECTOR = 'input,textarea,select,option,[contenteditable]';
+const INPUT_SELECTOR =
+  'input,textarea,select,option,[contenteditable]:not([contenteditable="false"])';
 
 /**
  * Pointer sensor: binds `pointerdown` on every registered draggable element
@@ -48,6 +49,11 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
 
   return (dnd): Unsubscribe => {
     const activePointers = new Map<string, number>();
+    // Pointer ids with a pending/active gesture on *any* draggable: a
+    // pointerdown that bubbles through nested draggables must start only
+    // the innermost one (pragmatic-drag-and-drop nested draggables),
+    // while distinct pointers may still drag concurrently.
+    const activePointerIds = new Set<number>();
     const activeDrags = new Set<() => void>();
     let suppressClickHandler: ((event: Event) => void) | undefined;
     let suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -121,6 +127,11 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         return;
       }
 
+      if (activePointerIds.has(e.pointerId)) {
+        return;
+      }
+      activePointerIds.add(e.pointerId);
+
       e.preventDefault();
 
       try {
@@ -163,6 +174,7 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         if (activePointers.get(draggable.id) === pointerId) {
           activePointers.delete(draggable.id);
         }
+        activePointerIds.delete(pointerId);
       };
       activeDrags.add(cleanup);
 
@@ -269,9 +281,15 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       };
 
       const finish = (canceled: boolean, event?: Event) => {
-        // A move that arrived before release/cancel still counts: flush it
-        // (it may activate) before stopping, mirroring event order.
-        flushPendingMove();
+        // A move that arrived before pointerup still counts: flush it
+        // (it may activate) before stopping, mirroring event order. On
+        // cancel the frame-queued move is discarded instead (dnd-kit
+        // sensor-lifecycle): a pointercancel abandons the gesture, and
+        // an Escape/contextmenu keypress must not activate a drag the
+        // user is trying to abort.
+        if (!canceled) {
+          flushPendingMove();
+        }
         const wasStarted = started;
         cleanup();
         if (wasStarted) {

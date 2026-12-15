@@ -1,7 +1,11 @@
 import { tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { closestCenter } from './helpers/collision.ts';
+import {
+  closestCenter,
+  layoutRect,
+  rectIntersection,
+} from './helpers/collision.ts';
 import {
   accepts,
   createDnd,
@@ -1894,5 +1898,1711 @@ describe('dnd', () => {
     stopDrag(dnd, 7, { canceled: true });
     expect(inspectDnd(dnd).status).toBe('idle');
     dispose();
+  });
+
+  // ── Ported from dnd-kit’s abstract/collision suites and
+  //    pragmatic-drag-and-drop’s event-ordering, monitor and
+  //    changes-during-a-drag suites. Semantics that deliberately differ
+  //    in this library (lazy-at-drop payloads, composable modifiers,
+  //    single-target stops) are pinned as-is instead of ported verbatim.
+
+  it('should call monitors in subscription order and move resubscriptions last', () => {
+    const { dnd, dispose } = setup();
+    const order: string[] = [];
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+    const run = (pointerId: number) => {
+      startDrag(dnd, {
+        pointerId,
+        sourceId: 'src',
+        point: { x: 10, y: 10 },
+        shape,
+      });
+      stopDrag(dnd, pointerId, { canceled: true });
+    };
+    const offA = subscribe(dnd, 'start', () => order.push('a'));
+    const offB = subscribe(dnd, 'start', () => order.push('b'));
+    const offC = subscribe(dnd, 'start', () => order.push('c'));
+
+    run(1);
+    expect(order).toEqual(['a', 'b', 'c']);
+
+    // Resubscribing moves a handler to the back of the order…
+    offB();
+    offB(); // …and double-unsubscribing is a harmless no-op.
+    const offB2 = subscribe(dnd, 'start', () => order.push('b'));
+    order.length = 0;
+    run(2);
+    expect(order).toEqual(['a', 'c', 'b']);
+
+    expect(() => {
+      offB();
+      offB2();
+    }).not.toThrow();
+    order.length = 0;
+    run(3);
+    expect(order).toEqual(['a', 'c']);
+
+    offA();
+    offC();
+    dispose();
+  });
+
+  it('should not call monitors added or removed during dispatch for that event', () => {
+    const { dnd, dispose } = setup();
+    const calls: string[] = [];
+    let offB: () => void = () => {};
+    let mutated = false;
+    const offC = subscribe(dnd, 'move', () => calls.push('c'));
+    offC();
+    const offA = subscribe(dnd, 'move', () => {
+      calls.push('a');
+      if (!mutated) {
+        mutated = true;
+        // Removing B mid-dispatch: B must not hear this event. Adding C
+        // mid-dispatch: C must not hear this event either.
+        offB();
+        subscribe(dnd, 'move', () => calls.push('late'));
+      }
+    });
+    offB = subscribe(dnd, 'move', () => calls.push('b'));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 20, y: 20 });
+    expect(calls).toEqual(['a']);
+    calls.length = 0;
+    moveDrag(dnd, 1, { x: 30, y: 30 });
+    expect(calls).toEqual(['a', 'late']);
+
+    stopDrag(dnd, 1, { canceled: true });
+    offA();
+    dispose();
+  });
+
+  it('should notify the registry for droppables and for handle changes', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const events: unknown[] = [];
+    const off = subscribeRegistry(dnd, (event) => events.push(event));
+    const el = document.createElement('div');
+    const handle = document.createElement('span');
+    document.body.append(el);
+    el.appendChild(handle);
+
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    const detachDrop = drop(droppable)(el) as () => void;
+    detachDrop();
+
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const detachHandle = dragHandle(draggable)(handle) as () => void;
+    detachHandle();
+
+    expect(events).toEqual([
+      { type: 'droppable', entity: droppable, added: true },
+      { type: 'droppable', entity: droppable, added: false },
+      { type: 'handles', entity: draggable },
+      { type: 'handles', entity: draggable },
+    ]);
+
+    off();
+    dnd[Symbol.dispose]();
+    el.remove();
+  });
+
+  it('should cancel the previous drag when the same pointer starts a new source', () => {
+    const { dnd, dispose } = setup();
+    const secondEl = document.createElement('div');
+    secondEl.style.cssText =
+      'position:absolute;left:0;top:60px;width:50px;height:50px;';
+    document.body.appendChild(secondEl);
+    const detachSecond = drag(createDraggable(dnd, { id: 'src2' }))(
+      secondEl
+    ) as () => void;
+    const finishes: string[] = [];
+    subscribe(dnd, 'finish', ({ op, reason }) =>
+      finishes.push(`${op.pointerId}:${op.sourceId}:${reason}`)
+    );
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    });
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src2',
+      point: { x: 10, y: 70 },
+      shape,
+    });
+
+    expect(finishes).toEqual(['1:src:cancel']);
+    expect(operations(dnd).size).toBe(1);
+    expect(operation(dnd)?.sourceId).toBe('src2');
+
+    stopDrag(dnd, 1, { canceled: true });
+    detachSecond();
+    secondEl.remove();
+    dispose();
+  });
+
+  it('should ignore moves and stops for unknown pointers and double stops', () => {
+    const { dnd, dispose } = setup();
+    let finishes = 0;
+    subscribe(dnd, 'finish', () => finishes++);
+
+    expect(() => moveDrag(dnd, 999, { x: 1, y: 1 })).not.toThrow();
+    expect(() => stopDrag(dnd, 999)).not.toThrow();
+    expect(finishes).toBe(0);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    stopDrag(dnd, 1, { canceled: true });
+    stopDrag(dnd, 1, { canceled: true });
+    expect(finishes).toBe(1);
+
+    dispose();
+  });
+
+  it('should allow consecutive drags with fully reset state between them', () => {
+    let drops = 0;
+    const { dnd, draggable, droppable, dispose } = setup([], {
+      onDrop: () => drops++,
+    });
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    for (const pointerId of [1, 2, 3]) {
+      startDrag(dnd, {
+        pointerId,
+        sourceId: 'src',
+        point: { x: 10, y: 10 },
+        shape,
+      });
+      moveDrag(dnd, pointerId, { x: 250, y: 250 });
+      expect(isDragged(draggable)).toBe(true);
+      expect(isOver(droppable)).toBe(true);
+      stopDrag(dnd, pointerId);
+      expect(status(dnd)).toBe('idle');
+      expect(isDragged(draggable)).toBe(false);
+      expect(isOver(droppable)).toBe(false);
+    }
+    expect(drops).toBe(3);
+
+    dispose();
+  });
+
+  it('should read drop data lazily at drop time, preserving identity', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
+    let calls = 0;
+    let payload: Item = { value: 1 };
+    const dropped: unknown[] = [];
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => {
+        calls++;
+        return payload;
+      },
+    });
+    const droppable = createDroppable(dnd, {
+      id: 'dst',
+      onDrop: ({ data }) => dropped.push(data),
+    });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+    expect(payloadOf(draggable)).toBe(payload);
+    calls = 0;
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    // Moves never collect the payload: it is read once, at drop.
+    expect(calls).toBe(0);
+    payload = { value: 99 };
+    stopDrag(dnd, 1);
+    expect(calls).toBe(1);
+    // The live object itself, not a clone.
+    expect(dropped).toEqual([payload]);
+    expect(dropped[0]).toBe(payload);
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should deliver undefined data when the source provides none', () => {
+    let dropped: unknown = 'sentinel';
+    const { dnd, dispose } = setup([], {
+      onDrop: ({ data }) => {
+        dropped = data;
+      },
+    });
+    // Replace the setup draggable's options with a data-less source.
+    createDraggable(dnd, { id: 'src' });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1);
+    expect(dropped).toBeUndefined();
+
+    dispose();
+  });
+
+  it('should fire enter/leave/over only on target changes across A → B → none → A', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const els: Record<string, HTMLDivElement> = {};
+    for (const [id, left] of [
+      ['a', 200],
+      ['b', 400],
+    ] as const) {
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;left:${left}px;top:200px;width:100px;height:100px;`;
+      document.body.appendChild(el);
+      els[id] = el;
+    }
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.appendChild(sourceEl);
+
+    const sequence: string[] = [];
+    const overs: (string | undefined)[] = [];
+    subscribe(dnd, 'over', ({ targetId }) => overs.push(targetId));
+    const draggable = createDraggable(dnd, { id: 'src' });
+    drag(draggable)(sourceEl);
+    for (const id of ['a', 'b'] as const) {
+      drop(
+        createDroppable(dnd, {
+          id,
+          onEnter: () => sequence.push(`enter:${id}`),
+          onLeave: () => sequence.push(`leave:${id}`),
+        })
+      )(els[id]!);
+    }
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    // Still inside A: no second enter, no second over.
+    moveDrag(dnd, 1, { x: 260, y: 260 });
+    moveDrag(dnd, 1, { x: 450, y: 250 });
+    moveDrag(dnd, 1, { x: 900, y: 900 });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1, { canceled: true });
+
+    // The final leave:a comes from the stop itself, which leaves the
+    // still-current target before finishing.
+    expect(sequence).toEqual([
+      'enter:a',
+      'leave:a',
+      'enter:b',
+      'leave:b',
+      'enter:a',
+      'leave:a',
+    ]);
+    expect(overs).toEqual(['a', 'b', undefined, 'a']);
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    els['a']!.remove();
+    els['b']!.remove();
+  });
+
+  it('should ignore a reentrant moveDrag while a drop is being delivered', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const make = (id: string, left: number) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;left:${left}px;top:200px;width:100px;height:100px;`;
+      document.body.appendChild(el);
+      return el;
+    };
+    const sourceEl = make('src', 0);
+    sourceEl.style.top = '0px';
+    const elA = make('a', 200);
+    const elB = make('b', 400);
+    let entersB = 0;
+    let finishes = 0;
+    subscribe(dnd, 'finish', () => finishes++);
+
+    const draggable = createDraggable(dnd, { id: 'src' });
+    drag(draggable)(sourceEl);
+    drop(
+      createDroppable(dnd, {
+        id: 'a',
+        onDrop: () => {
+          // Movement during delivery (stop in flight) is rejected: the
+          // outer stop owns this operation.
+          moveDrag(dnd, 1, { x: 450, y: 250 });
+        },
+      })
+    )(elA);
+    drop(
+      createDroppable(dnd, {
+        id: 'b',
+        onEnter: () => entersB++,
+      })
+    )(elB);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1);
+
+    expect(entersB).toBe(0);
+    expect(finishes).toBe(1);
+    expect(status(dnd)).toBe('idle');
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    elA.remove();
+    elB.remove();
+  });
+
+  it('should run plugin setups and cleanups in order, exactly once', () => {
+    const order: string[] = [];
+    const plugin =
+      (name: string): DndPlugin<Item> =>
+      () => {
+        order.push(`init:${name}`);
+        return () => order.push(`cleanup:${name}`);
+      };
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [plugin('a'), plugin('b'), plugin('c')],
+    });
+    expect(order).toEqual(['init:a', 'init:b', 'init:c']);
+
+    dnd[Symbol.dispose]();
+    expect(order).toEqual([
+      'init:a',
+      'init:b',
+      'init:c',
+      'cleanup:a',
+      'cleanup:b',
+      'cleanup:c',
+    ]);
+
+    // Disposal is idempotent: cleanups never re-run.
+    dnd[Symbol.dispose]();
+    expect(order.filter((entry) => entry.startsWith('cleanup'))).toHaveLength(
+      3
+    );
+  });
+
+  it('should not register a drag when a beforeStart handler throws', () => {
+    // `beforeStart` is emitted before registration, so a throw there
+    // propagates with nothing to clean up. (Throws from `start`/`onStart`
+    // handlers are a contract violation — see the `DndPlugin` contract in
+    // model.ts: handlers must not throw, and the library does not catch
+    // consumer errors or compensate for them.)
+    const { dnd, dispose } = setup();
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+    const init = {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    };
+    let starts = 0;
+    const offStart = subscribe(dnd, 'start', () => starts++);
+
+    const offBefore = subscribe(dnd, 'beforeStart', () => {
+      throw new Error('before boom');
+    });
+    expect(() => startDrag(dnd, init)).toThrow('before boom');
+    expect(starts).toBe(0);
+    expect(operations(dnd).size).toBe(0);
+    offBefore();
+
+    const op = startDrag(dnd, init);
+    expect(operations(dnd).get(1)).toBe(op);
+    stopDrag(dnd, 1, { canceled: true });
+
+    offStart();
+    dispose();
+  });
+
+  it('should apply options replaced mid-drag on the next move', () => {
+    const { dnd, draggable, dispose } = setup();
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 60, y: 60 });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 60, y: 60 });
+
+    // Re-creating the draggable (the loop re-render path) replaces its
+    // options in place: the new modifiers govern the very next move.
+    const recreated = createDraggable(dnd, {
+      id: 'src',
+      modifiers: [restrictToAxis('x')],
+    });
+    expect(recreated).toBe(draggable);
+    moveDrag(dnd, 1, { x: 250, y: 500 });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 250, y: 10 });
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
+  it('should drop on the remaining collision when the winner is removed mid-drag', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
+    const drops: string[] = [];
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    const detachA = drop(
+      createDroppable(dnd, { id: 'a', onDrop: () => drops.push('a') })
+    )(targetEl) as () => void;
+    drop(createDroppable(dnd, { id: 'b', onDrop: () => drops.push('b') }))(
+      targetEl
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    // Identical rects and scores: the first registered wins the tie.
+    expect(targetIdOf(operation(dnd)!)).toBe('a');
+
+    detachA();
+    stopDrag(dnd, 1);
+    expect(drops).toEqual(['b']);
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should drop on a droppable registered mid-drag under a stationary pointer', () => {
+    const { dnd, dispose } = setup();
+    let dropped = false;
+    const lateEl = document.createElement('div');
+    lateEl.style.cssText =
+      'position:absolute;left:550px;top:550px;width:100px;height:100px;';
+    document.body.appendChild(lateEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 600, y: 600 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+
+    const late = createDroppable(dnd, {
+      id: 'late',
+      onDrop: () => {
+        dropped = true;
+      },
+    });
+    drop(late)(lateEl);
+
+    stopDrag(dnd, 1);
+    expect(dropped).toBe(true);
+
+    dispose();
+    lateEl.remove();
+  });
+
+  it('should clear and restore the target as a droppable is disabled and re-enabled mid-drag', () => {
+    let disabled = false;
+    let drops = 0;
+    const { dnd, droppable, dispose } = setup([], {
+      disabled: () => disabled,
+      onDrop: () => drops++,
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(isOver(droppable)).toBe(true);
+
+    disabled = true;
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(isOver(droppable)).toBe(false);
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+
+    // Re-enabling with the pointer stationary: the stop-time
+    // re-resolution picks the droppable up again and drops on it.
+    disabled = false;
+    stopDrag(dnd, 1);
+    expect(drops).toBe(1);
+
+    dispose();
+  });
+
+  it('should honor accepts against the actual source and its mid-drag replacement', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const otherEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    otherEl.style.cssText =
+      'position:absolute;left:0;top:60px;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, otherEl, targetEl);
+
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'other' }))(otherEl);
+    const onlySrc = createDroppable(dnd, {
+      id: 'dst',
+      accepts: (candidate): candidate is Draggable<Item> =>
+        candidate.id === 'src',
+    });
+    drop(onlySrc)(targetEl);
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'other',
+      point: { x: 10, y: 70 },
+      shape,
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(collisions(dnd, operation(dnd)!)).toEqual([]);
+    stopDrag(dnd, 1, { canceled: true });
+
+    // Replacing the droppable's options mid-drag flips eligibility for
+    // the live operation without any re-registration.
+    startDrag(dnd, {
+      pointerId: 2,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    });
+    moveDrag(dnd, 2, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+    const replaced = createDroppable(dnd, {
+      id: 'dst',
+      accepts: (_candidate): _candidate is Draggable<Item> => false,
+    });
+    expect(replaced).toBe(onlySrc);
+    expect(collisions(dnd, operation(dnd)!)).toEqual([]);
+    let finishReason: string | undefined;
+    subscribe(dnd, 'finish', ({ reason }) => {
+      finishReason = reason;
+    });
+    stopDrag(dnd, 2);
+    expect(finishReason).toBe('cancel');
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    otherEl.remove();
+    targetEl.remove();
+  });
+
+  it('should re-rank collisions when priority or detector options are replaced mid-drag', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    const dropA = createDroppable(dnd, { id: 'a', detect: () => 10 });
+    const dropB = createDroppable(dnd, { id: 'b', detect: () => 5 });
+    drop(dropA)(targetEl);
+    drop(dropB)(targetEl);
+
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['b', 'a']);
+
+    // Priority is read live on every pass: bumping a's priority in place
+    // re-ranks the stationary pointer's collisions immediately.
+    expect(
+      createDroppable(dnd, { id: 'a', priority: 5, detect: () => 10 })
+    ).toBe(dropA);
+    expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['a', 'b']);
+
+    // A detector replaced with a permanent miss removes the collision.
+    createDroppable(dnd, { id: 'b', priority: 9, detect: () => null });
+    expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['a']);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should cancel (not drop) when the source is removed mid-drag', () => {
+    let drops = 0;
+    let finishReason: string | undefined;
+    const { dnd, droppable, detachSource, dispose } = setup([], {
+      onDrop: () => drops++,
+    });
+    subscribe(dnd, 'finish', ({ reason }) => {
+      finishReason = reason;
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(isOver(droppable)).toBe(true);
+
+    detachSource();
+    moveDrag(dnd, 1, { x: 260, y: 260 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(isOver(droppable)).toBe(false);
+
+    stopDrag(dnd, 1);
+    expect(drops).toBe(0);
+    expect(finishReason).toBe('cancel');
+
+    dispose();
+  });
+
+  it('should target an element that is both the draggable and the droppable', () => {
+    // Ported from dnd-kit's drag-event-order suite: a self-droppable
+    // source still receives start before over.
+    const dnd = createDnd<Item>({ resolveTarget });
+    const el = document.createElement('div');
+    el.style.cssText = 'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.appendChild(el);
+    const order: string[] = [];
+    subscribe(dnd, 'start', () => order.push('start'));
+    subscribe(dnd, 'over', () => order.push('over'));
+
+    drag(createDraggable(dnd, { id: 'self' }))(el);
+    drop(
+      createDroppable(dnd, { id: 'self', onDrop: () => order.push('drop') })
+    )(el);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'self',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 20, y: 20 });
+    stopDrag(dnd, 1);
+
+    expect(order).toEqual(['start', 'over', 'drop']);
+
+    dnd[Symbol.dispose]();
+    el.remove();
+  });
+
+  it('should break score ties by registration order', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drop(createDroppable(dnd, { id: 'first' }))(targetEl);
+    drop(createDroppable(dnd, { id: 'second' }))(targetEl);
+
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(resolveTarget(dnd, op)?.id).toBe('first');
+    expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual([
+      'first',
+      'second',
+    ]);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should target by closestCenter from arbitrarily far away', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const nearEl = document.createElement('div');
+    const farEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    nearEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    farEl.style.cssText =
+      'position:absolute;left:600px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, nearEl, farEl);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drop(createDroppable(dnd, { id: 'near', detect: closestCenter }))(nearEl);
+    drop(createDroppable(dnd, { id: 'far', detect: closestCenter }))(farEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    // The pointer is inside neither rect, yet closestCenter never misses.
+    moveDrag(dnd, 1, { x: 600, y: 400 });
+    expect(targetIdOf(operation(dnd)!)).toBe('far');
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    expect(targetIdOf(operation(dnd)!)).toBe('near');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    nearEl.remove();
+    farEl.remove();
+  });
+
+  it('should target by rectIntersection when the shape overlaps but the pointer is outside', () => {
+    const dnd = createDnd<Item>({ resolveTarget });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drop(createDroppable(dnd, { id: 'dst', detect: rectIntersection }))(
+      targetEl
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 0, y: 0 },
+      shape: { left: 250, top: 250, width: 40, height: 40 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 10 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should exclude droppables whose element is disconnected, then include them again', () => {
+    const { dnd, targetEl, dispose } = setup();
+    targetEl.remove();
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(collisions(dnd, operation(dnd)!)).toEqual([]);
+
+    document.body.appendChild(targetEl);
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
+  it('should measure layoutRect from the layout box, ignoring transforms', () => {
+    // Ported from dnd-kit's collision-geometry/animation-measurement
+    // suites: in-flight transforms must not skew hit geometry.
+    const parent = document.createElement('div');
+    parent.style.cssText =
+      'position:absolute;left:200px;top:100px;width:300px;height:300px;transform:translate(50px, 60px);';
+    const child = document.createElement('div');
+    child.style.cssText =
+      'position:absolute;left:10px;top:20px;width:50px;height:40px;transform:translate(100px, 100px);';
+    parent.appendChild(child);
+    document.body.appendChild(parent);
+
+    const layout = layoutRect(child);
+    expect(layout.left).toBe(210);
+    expect(layout.top).toBe(120);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(40);
+    // The visual rect really is displaced — layoutRect is not just an
+    // alias for getBoundingClientRect here.
+    expect(child.getBoundingClientRect().left).toBe(360);
+
+    parent.remove();
+  });
+
+  // ── Ported from dnd-kit's pointer/keyboard sensor suites,
+  //    pragmatic-drag-and-drop's drag-handle/event-ordering suites, and
+  //    @hello-pangea/dnd's mouse/keyboard sensor integration suites.
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it('should cancel a drag on pointercancel', async () => {
+    let reason: string | undefined;
+    let drops = 0;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()], {
+      onDrop: () => drops++,
+    });
+    subscribe(dnd, 'finish', ({ reason: r }) => {
+      reason = r;
+    });
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(250, 250);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointercancel', 250, 250);
+    expect(status(dnd)).toBe('idle');
+    expect(reason).toBe('cancel');
+    expect(drops).toBe(0);
+
+    dispose();
+  });
+
+  it('should discard a frame-queued move when the pointer is cancelled', async () => {
+    // dnd-kit sensor-lifecycle: pointercancel discards a move still
+    // waiting for its animation frame instead of activating from it.
+    let starts = 0;
+    let finishes = 0;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    subscribe(dnd, 'start', () => starts++);
+    subscribe(dnd, 'finish', () => finishes++);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    // Queue a move past the threshold, then cancel before the frame.
+    fire(window, 'pointermove', 250, 250);
+    fire(window, 'pointercancel', 250, 250);
+    await nextFrame();
+
+    expect(starts).toBe(0);
+    expect(finishes).toBe(0);
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should flush a frame-queued move on pointerup before dropping', async () => {
+    // dnd-kit sensor-lifecycle: pointerup timing the frame delivers the
+    // last queued move exactly once, so the drop lands where the pointer
+    // actually was released.
+    let dropped: unknown;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()], {
+      onDrop: ({ data }) => {
+        dropped = data;
+      },
+    });
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(60, 60);
+    expect(status(dnd)).toBe('dragging');
+
+    fire(window, 'pointermove', 250, 250);
+    fire(window, 'pointerup', 250, 250);
+
+    expect(dropped).toEqual({ value: 42 });
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should coalesce pointer moves to the latest one per frame', async () => {
+    let moves = 0;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    subscribe(dnd, 'move', () => moves++);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    fire(window, 'pointermove', 100, 100);
+    fire(window, 'pointermove', 200, 200);
+    fire(window, 'pointermove', 250, 250);
+    // Nothing is applied until the frame runs.
+    expect(status(dnd)).toBe('idle');
+    expect(moves).toBe(0);
+
+    await nextFrame();
+    expect(status(dnd)).toBe('dragging');
+    expect(moves).toBe(1);
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 250, y: 250 });
+
+    fire(window, 'pointerup', 250, 250);
+    dispose();
+  });
+
+  it('should cancel a drag on contextmenu and prevent its default', async () => {
+    let reason: string | undefined;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    subscribe(dnd, 'finish', ({ reason: r }) => {
+      reason = r;
+    });
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(60, 60);
+    expect(status(dnd)).toBe('dragging');
+
+    const menu = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+    expect(reason).toBe('cancel');
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should ignore non-primary pointers and non-left buttons', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const down = (init: PointerEventInit) =>
+      sourceEl.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, ...init })
+      );
+
+    down({
+      button: 2,
+      isPrimary: true,
+      pointerId: 5,
+      clientX: 10,
+      clientY: 10,
+    });
+    await moveWindow(80, 80, 5);
+    expect(status(dnd)).toBe('idle');
+
+    down({
+      button: 0,
+      isPrimary: false,
+      pointerId: 6,
+      clientX: 10,
+      clientY: 10,
+    });
+    await moveWindow(80, 80, 6);
+    expect(status(dnd)).toBe('idle');
+
+    // A normal primary left-button press still works afterwards.
+    fire(sourceEl, 'pointerdown', 10, 10, 1);
+    await moveWindow(80, 80, 1);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80, 1);
+
+    dispose();
+  });
+
+  it('should ignore moves and releases from other pointers', async () => {
+    // Ported from dnd-kit's pointer-sensor suite (another pointer active
+    // during the drag): only the owning pointer drives the operation.
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+
+    fire(sourceEl, 'pointerdown', 10, 10, 1);
+    fire(sourceEl, 'pointerdown', 10, 10, 2);
+    await moveWindow(250, 250, 2);
+    expect(status(dnd)).toBe('idle');
+
+    await moveWindow(60, 60, 1);
+    expect(status(dnd)).toBe('dragging');
+    await moveWindow(250, 250, 2);
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 60, y: 60 });
+
+    fire(window, 'pointerup', 250, 250, 2);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointercancel', 250, 250, 2);
+    expect(status(dnd)).toBe('dragging');
+
+    fire(window, 'pointerup', 60, 60, 1);
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should allow multiple false starts below the threshold', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor({ threshold: 8 })]);
+
+    for (let i = 0; i < 2; i++) {
+      fire(sourceEl, 'pointerdown', 10, 10);
+      await moveWindow(14, 14);
+      expect(status(dnd)).toBe('idle');
+      fire(window, 'pointerup', 14, 14);
+      expect(status(dnd)).toBe('idle');
+    }
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+
+    dispose();
+  });
+
+  it('should cancel a pending delay activation on pointerup', async () => {
+    let starts = 0;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor({ delay: 80 })]);
+    subscribe(dnd, 'start', () => starts++);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(250, 250);
+    fire(window, 'pointerup', 250, 250);
+
+    await sleep(160);
+    expect(starts).toBe(0);
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should cancel a pending delay activation on disposal', async () => {
+    let starts = 0;
+    const { dnd, sourceEl, dispose } = setup([pointerSensor({ delay: 80 })]);
+    subscribe(dnd, 'start', () => starts++);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(250, 250);
+    dispose();
+
+    await sleep(160);
+    expect(starts).toBe(0);
+  });
+
+  it('should honor custom interactive selectors', async () => {
+    const makeButton = () => {
+      const button = document.createElement('button');
+      button.textContent = 'inside';
+      return button;
+    };
+
+    // Empty list: even buttons may start a drag.
+    const open = setup([pointerSensor({ interactive: [] })]);
+    const openButton = makeButton();
+    open.sourceEl.appendChild(openButton);
+    fire(openButton, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(open.dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    open.dispose();
+    openButton.remove();
+
+    // Custom selector: only `.no-drag` is exempt; buttons drag again.
+    const custom = setup([pointerSensor({ interactive: ['.no-drag'] })]);
+    const blocked = document.createElement('span');
+    blocked.className = 'no-drag';
+    custom.sourceEl.appendChild(blocked);
+    fire(blocked, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(custom.dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+
+    const button = makeButton();
+    custom.sourceEl.appendChild(button);
+    fire(button, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(custom.dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    custom.dispose();
+    blocked.remove();
+    button.remove();
+  });
+
+  it('should start from an interactive handle and block presses nested in interactive elements', async () => {
+    const { dnd, draggable, sourceEl, dispose } = setup([pointerSensor()]);
+
+    // A <button> used as the drag handle drags despite being interactive:
+    // the interactive check only applies when no handle exists.
+    const handleButton = document.createElement('button');
+    sourceEl.appendChild(handleButton);
+    dragHandle(draggable)(handleButton);
+    fire(handleButton, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    handleButton.remove();
+
+    // A press on a descendant of an interactive element is blocked too.
+    const wrapper = document.createElement('button');
+    const inner = document.createElement('span');
+    wrapper.appendChild(inner);
+    sourceEl.appendChild(wrapper);
+    fire(inner, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+
+    dispose();
+    wrapper.remove();
+  });
+
+  it('should block inputs and editable content, but allow contenteditable="false" and SVG children', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const attempt = async (target: Element) => {
+      fire(target, 'pointerdown', 10, 10);
+      await moveWindow(80, 80);
+      const dragging = status(dnd) === 'dragging';
+      fire(window, 'pointerup', 80, 80);
+      return dragging;
+    };
+
+    const input = document.createElement('input');
+    sourceEl.appendChild(input);
+    expect(await attempt(input)).toBe(false);
+
+    const editable = document.createElement('span');
+    editable.setAttribute('contenteditable', 'true');
+    sourceEl.appendChild(editable);
+    expect(await attempt(editable)).toBe(false);
+
+    // hello-pangea: contenteditable="false" is not editable and must
+    // not block the drag.
+    const inert = document.createElement('span');
+    inert.setAttribute('contenteditable', 'false');
+    sourceEl.appendChild(inert);
+    expect(await attempt(inert)).toBe(true);
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.appendChild(path);
+    sourceEl.appendChild(svg);
+    expect(await attempt(path)).toBe(true);
+
+    dispose();
+    input.remove();
+    editable.remove();
+    inert.remove();
+    svg.remove();
+  });
+
+  it('should let only the inner draggable start when draggables are nested', async () => {
+    // Ported from pragmatic-drag-and-drop nested draggables and
+    // hello-pangea nested handles: one pointerdown, one winning drag.
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [pointerSensor()],
+    });
+    const outerEl = document.createElement('div');
+    outerEl.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;';
+    const innerEl = document.createElement('div');
+    innerEl.style.cssText =
+      'position:absolute;left:10px;top:10px;width:50px;height:50px;';
+    outerEl.appendChild(innerEl);
+    document.body.appendChild(outerEl);
+    const outer = createDraggable(dnd, { id: 'outer' });
+    const inner = createDraggable(dnd, { id: 'inner' });
+    drag(outer)(outerEl);
+    drag(inner)(innerEl);
+
+    fire(innerEl, 'pointerdown', 20, 20, 1);
+    await moveWindow(160, 160, 1);
+    expect(operations(dnd).size).toBe(1);
+    expect(operation(dnd)?.sourceId).toBe('inner');
+    expect(isDragged(inner)).toBe(true);
+    expect(isDragged(outer)).toBe(false);
+    fire(window, 'pointerup', 160, 160, 1);
+
+    // Pressing the outer element outside the inner still drags the outer.
+    fire(outerEl, 'pointerdown', 150, 150, 1);
+    await moveWindow(190, 190, 1);
+    expect(operation(dnd)?.sourceId).toBe('outer');
+    fire(window, 'pointerup', 190, 190, 1);
+
+    dnd[Symbol.dispose]();
+    outerEl.remove();
+  });
+
+  it('should restore touch-action on the draggable element after detach', async () => {
+    const { sourceEl, detachSource, dispose } = setup([pointerSensor()]);
+    expect(sourceEl.style.touchAction).toBe('none');
+    detachSource();
+    expect(sourceEl.style.touchAction).toBe('');
+    dispose();
+  });
+
+  it('should move a keyboard drag in all four directions, ×4 with Shift', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 20 })]);
+
+    fireKey(sourceEl, ' ');
+    const point = () => currentPointOf(operation(dnd)!);
+    // Pickup point is the centre of the 50px source at (0, 0).
+    expect(point()).toEqual({ x: 25, y: 25 });
+
+    fireKey(sourceEl, 'ArrowRight');
+    expect(point()).toEqual({ x: 45, y: 25 });
+    fireKey(sourceEl, 'ArrowDown', { shiftKey: true });
+    expect(point()).toEqual({ x: 45, y: 105 });
+    fireKey(sourceEl, 'ArrowLeft');
+    expect(point()).toEqual({ x: 25, y: 105 });
+    fireKey(sourceEl, 'ArrowUp', { shiftKey: true });
+    expect(point()).toEqual({ x: 25, y: 25 });
+
+    fireKey(sourceEl, 'Escape');
+    dispose();
+  });
+
+  it('should ignore repeated pick/drop keys but honor repeated arrows', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
+
+    // A held pick key (repeat) cannot pick up…
+    fireKey(sourceEl, ' ', { repeat: true });
+    expect(status(dnd)).toBe('idle');
+
+    fireKey(sourceEl, ' ');
+    expect(status(dnd)).toBe('dragging');
+    // …nor drop mid-drag, while held arrows keep moving (key repeat is
+    // how a real keyboard travels).
+    fireKey(sourceEl, ' ', { repeat: true });
+    expect(status(dnd)).toBe('dragging');
+    fireKey(sourceEl, 'ArrowRight', { repeat: true });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 125, y: 25 });
+    fireKey(sourceEl, 'ArrowDown', { repeat: true });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 125, y: 125 });
+
+    fireKey(sourceEl, ' ');
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should announce pickup, over, no-target and drop through a polite live region', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
+
+    fireKey(sourceEl, ' ');
+    const region = document.querySelector('[aria-live]');
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region?.getAttribute('aria-atomic')).toBe('true');
+    expect(region?.textContent).toContain('Picked up');
+
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowDown');
+    expect(region?.textContent).toBe('Over dst');
+
+    fireKey(sourceEl, 'ArrowRight');
+    expect(region?.textContent).toBe('No target');
+
+    fireKey(sourceEl, 'ArrowLeft');
+    expect(region?.textContent).toBe('Over dst');
+
+    fireKey(sourceEl, ' ');
+    expect(region?.textContent).toBe('Dropped');
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should create no live region when announcements are disabled', () => {
+    const { sourceEl, dispose } = setup([keyboardSensor({ announce: false })]);
+    fireKey(sourceEl, ' ');
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
+    fireKey(sourceEl, 'Escape');
+    dispose();
+  });
+
+  it('should not pick up a disabled draggable with the keyboard, but pick up from a child', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const disabledEl = document.createElement('div');
+    disabledEl.style.cssText =
+      'position:absolute;left:300px;top:0;width:50px;height:50px;';
+    document.body.appendChild(disabledEl);
+    drag(createDraggable(dnd, { id: 'disabled-src', disabled: () => true }))(
+      disabledEl
+    );
+
+    fireKey(disabledEl, ' ');
+    expect(status(dnd)).toBe('idle');
+
+    const child = document.createElement('span');
+    sourceEl.appendChild(child);
+    fireKey(child, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(sourceEl, 'Escape');
+
+    dispose();
+    disabledEl.remove();
+  });
+
+  it('should preventDefault the pickup, movement and drop keys during a keyboard drag', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const key = (target: Element, value: string) => {
+      const event = new KeyboardEvent('keydown', {
+        key: value,
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    // Pickup prevents the default (page scroll / button activation).
+    expect(key(sourceEl, ' ').defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('dragging');
+
+    // Arrows are captured at the window and prevented…
+    expect(key(sourceEl, 'ArrowDown').defaultPrevented).toBe(true);
+    // …as is the drop key.
+    expect(key(sourceEl, 'Enter').defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('idle');
+
+    // And Escape is prevented while cancelling.
+    key(sourceEl, ' ');
+    expect(key(document.body, 'Escape').defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should fall back to document.body for the ghost and position it at the grab offset', async () => {
+    const { sourceEl, dispose } = setup([
+      pointerSensor(),
+      ghost({ portalTo: () => null, zIndex: 1234 }),
+    ]);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(30, 30);
+    const clone = [...document.body.children].find(
+      (el) => el.getAttribute('aria-hidden') === 'true'
+    ) as HTMLElement | undefined;
+    expect(clone).toBeDefined();
+    expect(clone!.style.position).toBe('fixed');
+    expect(clone!.style.pointerEvents).toBe('none');
+    expect(clone!.style.zIndex).toBe('1234');
+
+    // Grabbed at (30, 30) on activation: moving to (80, 90) translates
+    // the clone by exactly the pointer delta from activation.
+    await moveWindow(80, 90);
+    // (The browser serializes the unitless `0` as `0px` on read-back.)
+    expect(clone!.style.transform).toBe('translate3d(50px, 60px, 0px)');
+
+    fire(window, 'pointerup', 80, 90);
+    expect(clone!.isConnected).toBe(false);
+
+    dispose();
+  });
+
+  it('should remove the ghost clone when the drag is cancelled', async () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    const { sourceEl, dispose } = setup([
+      pointerSensor(),
+      ghost({ portalTo: () => portal }),
+    ]);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(60, 60);
+    expect(portal.children).toHaveLength(1);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(portal.children).toHaveLength(0);
+
+    dispose();
+    portal.remove();
+  });
+
+  it('should track concurrent ghost clones independently per pointer', async () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    const secondEl = document.createElement('div');
+    secondEl.style.cssText =
+      'position:absolute;left:400px;top:400px;width:50px;height:50px;';
+    document.body.appendChild(secondEl);
+
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor(),
+      ghost({ portalTo: () => portal }),
+    ]);
+    drag(createDraggable(dnd, { id: 'other' }))(secondEl);
+
+    fire(sourceEl, 'pointerdown', 10, 10, 1);
+    fire(secondEl, 'pointerdown', 410, 410, 2);
+    await moveWindow(60, 60, 1);
+    await moveWindow(460, 460, 2);
+    expect(portal.children).toHaveLength(2);
+
+    fire(window, 'pointerup', 60, 60, 1);
+    expect(portal.children).toHaveLength(1);
+    fire(window, 'pointerup', 460, 460, 2);
+    expect(portal.children).toHaveLength(0);
+
+    dispose();
+    portal.remove();
+    secondEl.remove();
+  });
+
+  it('should ignore a programmatic drag whose source has no element for the ghost', () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [ghost({ portalTo: () => portal })],
+    });
+    // Created but never attached: there is nothing to clone.
+    createDraggable(dnd, { id: 'src' });
+
+    expect(() =>
+      startDrag(dnd, {
+        pointerId: 1,
+        sourceId: 'src',
+        point: { x: 0, y: 0 },
+        shape: { left: 0, top: 0, width: 10, height: 10 },
+      })
+    ).not.toThrow();
+    expect(portal.children).toHaveLength(0);
+    expect(() => stopDrag(dnd, 1, { canceled: true })).not.toThrow();
+
+    dnd[Symbol.dispose]();
+    portal.remove();
+  });
+
+  const setupAutoscroll = (
+    containerCss: string,
+    contentCss: string,
+    options?: Parameters<typeof autoscroll>[0]
+  ) => {
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [autoscroll(options)],
+    });
+    const container = document.createElement('div');
+    container.style.cssText = containerCss;
+    const content = document.createElement('div');
+    content.style.cssText = contentCss;
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 25, y: 25 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    return {
+      dnd,
+      container,
+      cleanup: () => {
+        stopDrag(dnd, 1, { canceled: true });
+        dnd[Symbol.dispose]();
+        container.remove();
+      },
+    };
+  };
+
+  it('should autoscroll upward near the top edge', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;'
+    );
+    container.scrollTop = 300;
+
+    moveDrag(dnd, 1, { x: 100, y: 5 });
+    await sleep(250);
+    expect(container.scrollTop).toBeLessThan(300);
+
+    cleanup();
+  });
+
+  it('should autoscroll horizontally near the right edge', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;'
+    );
+
+    moveDrag(dnd, 1, { x: 195, y: 100 });
+    await sleep(250);
+    expect(container.scrollLeft).toBeGreaterThan(0);
+
+    cleanup();
+  });
+
+  it('should autoscroll from the middle with a large custom edge zone', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      { edgeZone: 150 }
+    );
+    container.scrollTop = 300;
+
+    // (100, 100) is mid-container but within 150px of the top edge, so
+    // the enlarged zone scrolls it upward — with the default 40px zone
+    // the same point is inert (see the first autoscroll test).
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await sleep(250);
+    expect(container.scrollTop).toBeLessThan(300);
+
+    cleanup();
+  });
+
+  it('should stop autoscrolling once the operation finishes', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;'
+    );
+
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    await sleep(250);
+    expect(container.scrollTop).toBeGreaterThan(0);
+
+    stopDrag(dnd, 1, { canceled: true });
+    const settled = container.scrollTop;
+    await sleep(250);
+    expect(container.scrollTop).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should not scroll containers that cannot scroll', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:50px;'
+    );
+
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    await sleep(250);
+    expect(container.scrollTop).toBe(0);
+
+    cleanup();
+  });
+
+  it('should autoscroll the window when no scrollable ancestor is near an edge', async () => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    document.body.appendChild(spacer);
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      plugins: [autoscroll()],
+    });
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.appendChild(sourceEl);
+    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 25, y: 25 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 100, y: window.innerHeight - 5 });
+    await sleep(350);
+    expect(window.scrollY).toBeGreaterThan(0);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    spacer.remove();
+    sourceEl.remove();
+    window.scrollTo(0, 0);
+  });
+
+  it('should compose context modifiers before per-draggable ones on every drag', () => {
+    // Ported from dnd-kit's manager-modifiers suite, adapted to this
+    // library's composition semantics: context-level modifiers run
+    // first, then the source's own — on every drag, for every source,
+    // and they survive drag stops (nothing is destroyed per operation).
+    const dnd = createDnd<Item>({
+      resolveTarget,
+      modifiers: [(point) => ({ x: point.x + 10, y: point.y })],
+    });
+    const makeEl = (top: number) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;left:0;top:${top}px;width:50px;height:50px;`;
+      document.body.appendChild(el);
+      return el;
+    };
+    const elA = makeEl(0);
+    const elB = makeEl(60);
+    const detachA = drag(
+      createDraggable(dnd, {
+        id: 'a',
+        modifiers: [(point) => ({ x: point.x * 2, y: point.y * 2 })],
+      })
+    )(elA) as () => void;
+    const detachB = drag(createDraggable(dnd, { id: 'b' }))(elB) as () => void;
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    // Drag 1 (source a): (100, 100) → context +10x → (110, 100) →
+    // per-draggable ×2 → (220, 200). The reverse order would give
+    // x=210, so the x value pins the composition order.
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'a',
+      point: { x: 0, y: 0 },
+      shape,
+    });
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 220, y: 200 });
+    stopDrag(dnd, 1, { canceled: true });
+
+    // Drag 2 (source b, no own modifiers): the context modifier still
+    // applies — it was not consumed or destroyed by the first drag.
+    startDrag(dnd, {
+      pointerId: 2,
+      sourceId: 'b',
+      point: { x: 0, y: 0 },
+      shape,
+    });
+    moveDrag(dnd, 2, { x: 100, y: 100 });
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 110, y: 100 });
+    stopDrag(dnd, 2, { canceled: true });
+
+    detachA();
+    detachB();
+    dnd[Symbol.dispose]();
+    elA.remove();
+    elB.remove();
   });
 });

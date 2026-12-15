@@ -320,6 +320,14 @@ export type DndEventHandler<K extends DndEventType, Data> = (
  * the context disposed and runs cleanups in plugin order without isolating
  * failures: a throwing hook or cleanup propagates out of `Symbol.dispose`
  * and remaining stop/cleanup work may not run. Plugins own their errors.
+ *
+ * The same applies to every callback the library invokes synchronously —
+ * `subscribe` handlers and entity hooks (`onStart`, `onMove`, `onEnter`,
+ * `onDrop`, …) must not throw. The library never catches consumer errors:
+ * a throw propagates to the caller of `startDrag`/`moveDrag`/`stopDrag`
+ * (for `startDrag`, the operation is already registered at that point, so
+ * recover with `stopDrag` or disposal). Error handling for consumer code
+ * is the consumer's contract, not embedded compensation in the library.
  */
 export type DndPlugin<Data = unknown> = (dnd: Dnd<Data>) => Unsubscribe;
 
