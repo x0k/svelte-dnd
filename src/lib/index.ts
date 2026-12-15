@@ -1,1 +1,76 @@
-// Reexport your entry components here
+export {
+  createDnd,
+  collisions,
+  currentPoint,
+  delta,
+  draggables,
+  droppables,
+  moveDrag,
+  operation,
+  operations,
+  owner,
+  position,
+  resolveTarget,
+  shape,
+  source,
+  startDrag,
+  status,
+  stopDrag,
+  subscribe,
+  subscribeRegistry,
+  target,
+  targetId,
+  type CreateDndOptions,
+  type DndOptions,
+} from './dnd.svelte.ts';
+export {
+  accepts,
+  createDraggable,
+  createDroppable,
+  data,
+  drag,
+  dragHandle,
+  drop,
+  element,
+  handle,
+  isDisabled,
+  isDragged,
+  isOver,
+} from './entities.svelte.ts';
+// Auxiliary modules are intentionally not re-exported here: they are
+// published as package subpath entry points (see the `exports` map in
+// package.json) — collision detectors/geometry
+// (`svelte-dragdealer/lib/collision`), list utilities
+// (`svelte-dragdealer/lib/list`), modifiers
+// (`svelte-dragdealer/lib/modifiers`), and plugins
+// (`svelte-dragdealer/plugins/*`). This barrel stays core-only.
+export type {
+  Collision,
+  CollisionDetector,
+  CollisionInput,
+  DeepReadonly,
+  DragModifier,
+  Dnd,
+  DndEvent,
+  DndEventHandler,
+  DndEventMap,
+  DndEventType,
+  DndPlugin,
+  DragOperation,
+  DragStatus,
+  Draggable,
+  DraggableOptions,
+  Droppable,
+  DroppableOptions,
+  DropHooks,
+  Point,
+  PositionSnapshot,
+  RegistryEvent,
+  RegistryListener,
+  Shape,
+  StartOperationInit,
+  StopOperationOptions,
+  StopReason,
+  TargetResolver,
+  Unsubscribe,
+} from './model.ts';

@@ -1,3 +1,16 @@
-<h1>Welcome to your library project</h1>
-<p>Create your package using @sveltejs/package and preview/showcase your work with SvelteKit</p>
-<p>Visit <a href="https://svelte.dev/docs/kit">svelte.dev/docs/kit</a> to read the documentation</p>
+<script lang="ts">
+  import BoardDemo from './components/BoardDemo.svelte';
+  import ResizerDemo from './components/ResizerDemo.svelte';
+</script>
+
+<main
+  class="mx-auto max-w-[960px] px-4 pt-8 pb-12 font-sans leading-normal text-gray-900"
+>
+  <h1 class="mb-1 text-4xl font-bold">svelte-dragdealer</h1>
+  <p class="mb-0 text-gray-600">
+    Drag items between the two columns. Then drag the resizer bar below.
+  </p>
+
+  <BoardDemo />
+  <ResizerDemo />
+</main>
