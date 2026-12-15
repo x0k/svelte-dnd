@@ -4,12 +4,22 @@
   import favicon from '#lib/assets/favicon.svg';
   import './layout.css';
 
-  const TITLE = '@x0k/svelte-dnd';
+  const TITLES: Record<string, string> = {
+    '/': '@x0k/svelte-dnd',
+    '/api': 'API reference · @x0k/svelte-dnd',
+    '/plugins': 'Plugins & modifiers · @x0k/svelte-dnd',
+    '/sortable': 'Sortable · @x0k/svelte-dnd',
+    '/collision-targeting': 'Collision & targeting · @x0k/svelte-dnd',
+    '/patterns': 'Patterns · @x0k/svelte-dnd',
+    '/changelog': 'Changelog · @x0k/svelte-dnd',
+  };
+
+  const title = $derived(TITLES[page.route.id ?? '/'] ?? '@x0k/svelte-dnd');
 
   const links = [
     { href: '/', label: 'Overview' },
     { href: '/api', label: 'API reference' },
-    { href: '/plugins', label: 'Plugins' },
+    { href: '/plugins', label: 'Plugins & modifiers' },
     { href: '/sortable', label: 'Sortable' },
     { href: '/collision-targeting', label: 'Collision & targeting' },
     { href: '/patterns', label: 'Patterns' },
@@ -38,7 +48,7 @@
 
 <svelte:head>
   <link rel="icon" href={favicon} />
-  <title>{TITLE}</title>
+  <title>{title}</title>
   <script
     data-goatcounter="https://svelte-dnd.counter.x0k.dev/count"
     async

@@ -6,7 +6,7 @@
   import pluginsExampleHtml from '../snippets/plugins-example.ts?shiki';
 </script>
 
-<h1 class="mb-4 text-3xl font-bold">Plugins</h1>
+<h1 class="mb-4 text-3xl font-bold">Plugins &amp; modifiers</h1>
 <section id="plugins" class="scroll-mt-24">
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     A plugin is <code
