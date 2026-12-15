@@ -92,6 +92,20 @@
           <td
             class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
             ><code class="font-mono text-[0.92em]"
+              >@x0k/svelte-dnd/sortable</code
+            ></td
+          >
+          <td
+            class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
+          >
+            <code class="font-mono text-[0.92em]">createSortableList</code>,
+            <code class="font-mono text-[0.92em]">createSortableLists</code>
+          </td>
+        </tr>
+        <tr>
+          <td
+            class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
+            ><code class="font-mono text-[0.92em]"
               >@x0k/svelte-dnd/plugins/pointer-sensor</code
             ></td
           >
@@ -138,20 +152,6 @@
             class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
           >
             <code class="font-mono text-[0.92em]">autoscroll</code>
-          </td>
-        </tr>
-        <tr>
-          <td
-            class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
-            ><code class="font-mono text-[0.92em]"
-              >@x0k/svelte-dnd/sortable</code
-            ></td
-          >
-          <td
-            class="border border-neutral-200 px-3 py-2 align-top dark:border-neutral-800"
-          >
-            <code class="font-mono text-[0.92em]">createSortableList</code>,
-            <code class="font-mono text-[0.92em]">createSortableLists</code>
           </td>
         </tr>
         <tr>

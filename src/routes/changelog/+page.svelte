@@ -1,7 +1,7 @@
 <script lang="ts">
   // Rendered at dev/build time by the ?marked Vite plugin
   // (see vite-plugins.ts); CHANGELOG.md is Changesets-generated.
-  import changelogHtml from '../../../../CHANGELOG.md?marked';
+  import changelogHtml from '../../../CHANGELOG.md?marked';
 </script>
 
 <h1 class="mb-3 text-3xl font-bold">Changelog</h1>

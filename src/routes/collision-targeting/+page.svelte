@@ -1,7 +1,7 @@
 <script lang="ts">
-  import CodeBlock from '../../components/CodeBlock.svelte';
+  import CodeBlock from '../components/CodeBlock.svelte';
 
-  import targetingWrapHtml from '../../snippets/targeting-wrap.ts?shiki';
+  import targetingWrapHtml from '../snippets/targeting-wrap.ts?shiki';
 </script>
 
 <h1 class="mb-4 text-3xl font-bold">Collision detection and targeting</h1>

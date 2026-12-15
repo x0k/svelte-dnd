@@ -1,11 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import BoardDemo from '../components/BoardDemo.svelte';
-  import DemoCard from '../components/DemoCard.svelte';
-  import ResizerDemo from '../components/ResizerDemo.svelte';
+  import BoardDemo from './components/BoardDemo.svelte';
+  import DemoCard from './components/DemoCard.svelte';
+  import ResizerDemo from './components/ResizerDemo.svelte';
 
-  import boardDemoHtml from '../components/BoardDemo.svelte?shiki';
-  import resizerDemoHtml from '../components/ResizerDemo.svelte?shiki';
+  import boardDemoHtml from './components/BoardDemo.svelte?shiki';
+  import resizerDemoHtml from './components/ResizerDemo.svelte?shiki';
 </script>
 
 <div
@@ -83,7 +83,7 @@
       the entry point; the free-function API (see the
       <a
         class="font-medium text-neutral-800 underline underline-offset-2 hover:text-black dark:text-neutral-200 dark:hover:text-white"
-        href={resolve('/(docs)/api')}>API reference</a
+        href={resolve('/api')}>API reference</a
       >) is the only way in.
     </p>
     <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">

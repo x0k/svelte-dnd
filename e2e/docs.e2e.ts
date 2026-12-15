@@ -30,6 +30,10 @@ test('docs navigation reaches the API reference and changelog pages', async ({
     'createDraggable(dnd, options)'
   );
 
+  await page.locator('aside').getByRole('link', { name: 'Sortable' }).click();
+  await expect(page).toHaveURL(/\/sortable$/);
+  await expect(page.locator('main')).toContainText('createSortableList');
+
   await page.locator('aside').getByRole('link', { name: 'Changelog' }).click();
   await expect(page).toHaveURL(/\/changelog$/);
   await expect(page.locator('main')).toContainText('0.0.1');

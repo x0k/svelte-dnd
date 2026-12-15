@@ -1,7 +1,7 @@
 <script lang="ts">
-  import CodeBlock from '../../components/CodeBlock.svelte';
+  import CodeBlock from '../components/CodeBlock.svelte';
 
-  import sortableRowHtml from '../../snippets/sortable-row.svelte?shiki';
+  import sortableRowHtml from '../snippets/sortable-row.svelte?shiki';
 </script>
 
 <h1 class="mb-3 text-3xl font-bold">Patterns</h1>

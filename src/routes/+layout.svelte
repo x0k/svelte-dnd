@@ -1,9 +1,24 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import favicon from '#lib/assets/favicon.svg';
   import './layout.css';
 
   const TITLE = '@x0k/svelte-dnd';
+
+  const links = [
+    { href: '/', label: 'Overview' },
+    { href: '/api', label: 'API reference' },
+    { href: '/plugins', label: 'Plugins' },
+    { href: '/sortable', label: 'Sortable' },
+    { href: '/collision-targeting', label: 'Collision & targeting' },
+    { href: '/patterns', label: 'Patterns' },
+    { href: '/changelog', label: 'Changelog' },
+  ] as const;
+
+  function isActive(href: (typeof links)[number]['href']): boolean {
+    return page.route.id === href;
+  }
 
   // The inline script in app.html applies the persisted/system theme
   // to <html> before first paint; mirror it here for the toggle icon.
@@ -38,7 +53,7 @@
     class="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-4 px-4"
   >
     <a
-      href={resolve('/(docs)')}
+      href={resolve('/')}
       class="shrink-0 font-semibold text-neutral-900 dark:text-neutral-100"
     >
       @x0k/svelte-dnd
@@ -111,4 +126,30 @@
   </div>
 </header>
 
-{@render children()}
+<div class="relative mx-auto w-full max-w-[1200px] px-4 py-10">
+  <aside class="mb-8 xl:absolute xl:inset-y-0 xl:left-4 xl:mb-0 xl:w-[200px]">
+    <nav
+      aria-label="Documentation"
+      class="flex gap-1 overflow-x-auto xl:sticky xl:top-20 xl:flex-col xl:overflow-visible"
+    >
+      {#each links as link (link.href)}
+        <a
+          href={resolve(link.href)}
+          aria-current={isActive(link.href) ? 'page' : undefined}
+          class={[
+            'rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors',
+            isActive(link.href)
+              ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100'
+              : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-100',
+          ]}
+        >
+          {link.label}
+        </a>
+      {/each}
+    </nav>
+  </aside>
+
+  <main class="mx-auto w-full max-w-[700px]">
+    {@render children()}
+  </main>
+</div>
