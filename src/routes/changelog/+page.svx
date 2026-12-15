@@ -1,0 +1,9 @@
+<script lang="ts">
+  import ChangelogContent from '../../../CHANGELOG.md';
+</script>
+
+# Changelog
+
+Releases of `@x0k/svelte-dnd`, generated from `CHANGELOG.md` by Changesets.
+
+<ChangelogContent />

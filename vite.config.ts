@@ -4,18 +4,16 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { mdsvex } from 'mdsvex';
-import { highlight, markedImport, shikiImport } from './vite-plugins.ts';
+import { highlight } from './vite-plugins.ts';
 
 export default defineConfig({
   plugins: [
     mdsvex({
-      extensions: ['.svx'],
+      extensions: ['.md', '.svx'],
       heading_ids: true,
       highlight: (code, { lang, inline }) =>
         inline ? null : highlight(code, lang || 'text'),
     }),
-    shikiImport(),
-    markedImport(),
     tailwindcss(),
     sveltekit({
       compilerOptions: {
