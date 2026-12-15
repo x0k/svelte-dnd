@@ -2,15 +2,25 @@ import type {
   CollisionDetector,
   CollisionInput,
   Point,
+  Rect,
   Shape,
 } from './helpers/collision.ts';
 import type { DragModifier } from './helpers/modifiers.ts';
-import type { INTERNALS, OP_DND, OP_STATE, OWNER, STATE } from './internals.ts';
+import type {
+  INTERNALS,
+  OP_DND,
+  OP_STATE,
+  OWNER,
+  PLATFORM,
+  STATE,
+} from './internals.ts';
 
 export type {
   CollisionDetector,
   CollisionInput,
   Point,
+  Rect,
+  RectLike,
   Shape,
 } from './helpers/collision.ts';
 export type { DragModifier } from './helpers/modifiers.ts';
@@ -70,60 +80,427 @@ export type DeepReadonly<T> = T extends (...args: never[]) => unknown
  * (higher first), then `score` (lower first), then registration order —
  * the same order the default resolver picks its winner in.
  */
-export interface Collision<Data = unknown> {
-  droppable: Droppable<Data, Data>;
+export interface Collision<
+  Data = unknown,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
+  droppable: Droppable<Data, Data, Plat>;
   score: number;
   priority: number;
+}
+
+// ── Platform ──
+
+/**
+ * Measures an element's rect. This is the geometry port a platform
+ * adapter implements; the DOM adapter is `rectOf` in the
+ * `platforms/dom` subpath.
+ */
+export type RectOf<El> = (element: El) => Rect;
+
+/**
+ * Whether an element is currently attached to the tree the platform
+ * measures in, such that `rectOf` on it is meaningful. Targeting
+ * eligibility requires it: an element can outlive its attachment
+ * (e.g. removed from the DOM without the attachment cleanup running),
+ * and measuring it then yields invalid geometry (a disconnected DOM
+ * element measures as a zero rect at the origin). This is required
+ * platform knowledge — only the platform knows what "attached" means
+ * in its tree — so every platform declares it; a platform with no
+ * detached state returns `true` unconditionally (for it, having an
+ * element *is* being attached). The DOM adapter is `isAttached`
+ * (`Node.isConnected`) in the `platforms/dom` subpath.
+ */
+export type IsAttached<El> = (element: El) => boolean;
+
+/**
+ * Opaque native event forwarded from a sensor to `moveDrag`/`stopDrag`
+ * and on to subscribers/hooks as `event`. For the DOM platform this is
+ * the original `PointerEvent`/`KeyboardEvent`/`MouseEvent`; a custom
+ * platform forwards whatever its native events are. Consumers that
+ * know their platform can cast it back; the library itself never
+ * inspects it.
+ */
+export type NativeEvent = unknown;
+
+/**
+ * Normalized pointer gesture handed to platform `onPointer*`
+ * subscribers: the small portable subset sensors need (identity,
+ * button, primary flag, viewport point, target element), plus the
+ * opaque {@linkcode NativeEvent}. Deliberately not the platform's own
+ * event type, so sensors can stay platform-independent.
+ */
+export interface PointerGesture<El> {
+  pointerId: number;
+  /** Mouse button that caused the gesture (`0` = primary). */
+  button: number;
+  isPrimary: boolean;
+  /** Pointer position in viewport coordinates. */
+  point: Point;
+  /** Platform element the event targeted, if any. */
+  target: El | null;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  nativeEvent: NativeEvent;
+}
+
+/** Normalized key gesture handed to platform `onKey*` subscribers. */
+export interface KeyGesture {
+  key: string;
+  shiftKey: boolean;
+  repeat: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  nativeEvent: NativeEvent;
+}
+
+/** Normalized activation gesture (`click`/`contextmenu` subscriptions). */
+export interface ActivationGesture {
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  nativeEvent: NativeEvent;
+}
+
+/** Options for global (non-element) subscriptions. */
+export interface ListenOptions {
+  /** Listen in the capture phase instead of the bubble phase. */
+  capture?: boolean;
+}
+
+/**
+ * A polite live-region announcer (see `AnnouncerCapabilities`): the
+ * platform owns the region element and its styling; the plugin owns
+ * the messages and the lifecycle (`announce` lazily, `dispose` once).
+ */
+export interface Announcer {
+  announce(message: string): void;
+  dispose(): void;
+}
+
+/**
+ * The element type a platform measures, derived from its `rectOf`
+ * parameter. This is how `createDnd` infers `El` from the supplied
+ * platform instead of requiring it as an explicit type argument: for
+ * the DOM platform it is `HTMLElement`.
+ */
+export type PlatformElement<Plat> = Plat extends {
+  rectOf: (element: infer El) => unknown;
+}
+  ? El
+  : unknown;
+
+/**
+ * A default targeting strategy that works for any payload type: what
+ * a platform carries as its `resolveTarget` capability (the generic
+ * `resolveTarget` from `@x0k/svelte-dnd/targeting`, specialized to
+ * the platform type), and what a `TargetResolver<Data, Plat>`
+ * position accepts (payload and platform types are inferred from
+ * the context). The element type is derived from the platform
+ * (`PlatformElement<Plat>`), so it is not a separate parameter.
+ */
+export type GenericResolveTarget<Plat extends AnyPlatform = AnyPlatform> = <
+  Data,
+>(
+  dnd: Dnd<Data, Plat>,
+  op: DragOperation<Data, Plat>
+) => Droppable<Data, Data, Plat> | undefined;
+
+/**
+ * The platform port a context depends on: how to measure elements in
+ * the target environment. The engine itself is platform-free — pass a
+ * platform adapter at `createDnd({ platform, … })`. There is no
+ * built-in default: the DOM platform functions live in the
+ * `platforms/dom` subpath (star-import as the whole platform
+ * object, or cherry-pick per plugin requirements) and are opted
+ * into explicitly.
+ *
+ * This is the minimal core port (measurement + default targeting).
+ * Additional capabilities are grouped into shared capability
+ * interfaces further below (`ScrollCapabilities`,
+ * `PointerInputCapabilities`, `KeyInputCapabilities`,
+ * `ElementCapabilities`, `FeedbackCapabilities`,
+ * `AnnouncerCapabilities`, `LayoutCapabilities` — one common place
+ * for the method keys, so plugins that need the same operation share
+ * the same name and signature). Each plugin composes the platform
+ * requirement it needs as its platform type intersected with the
+ * groups it needs (e.g. autoscroll's `AutoscrollPlatform<Plat>` is
+ * `Plat & ScrollCapabilities<PlatformElement<Plat>>`, sortable's
+ * `LayoutPlatform<Plat>` likewise): the plugins array forms the end
+ * platform type, which the user provides to `createDnd`. Platform
+ * adapters (see `platforms/dom`) satisfy those requirements
+ * structurally, without importing plugin types.
+ */
+/**
+ * A platform for some (unspecified) element type. Used as the
+ * constraint on `Plat` type parameters whose element type is derived
+ * from the concrete platform (`PlatformElement<Plat>`) rather than
+ * spelled out alongside it: `any` here means "some element type",
+ * not unchecked access — concrete platforms are still checked
+ * structurally, and capability requirements (`AutoscrollPlatform<Plat>`,
+ * `LayoutPlatform<Plat>`, …) are intersections over the concrete
+ * platform type, keeping the precise element relation.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- "some element type" placeholder, see above
+export type AnyPlatform = Platform<any>;
+
+export interface Platform<El> {
+  rectOf: RectOf<El>;
+  /** See {@linkcode IsAttached}. Required, like `rectOf`. */
+  isAttached: IsAttached<El>;
+  /**
+   * The platform's targeting strategy (the generic `resolveTarget`
+   * specialized to this platform type), used by `createDnd` as its resolver.
+   * Measured with this platform's `rectOf`, so it always agrees with
+   * `collisions()`/`accepts()`. To customize targeting, supply a
+   * platform object whose `resolveTarget` wraps or replaces this;
+   * to change the measurement itself, patch `rectOf` on the platform
+   * object before passing it to `createDnd`.
+   */
+  resolveTarget: GenericResolveTarget<Platform<El>>;
+}
+
+// ── Platform capability groups ──
+//
+// Every non-core capability a plugin can require, as named function
+// types (one per platform method key) bundled into grouped
+// capability interfaces. Plugins import the groups they need and
+// extend them (with `Platform`) into their platform subtype, so two
+// plugins needing e.g. `rectOf` or `onKeyDown` always agree on the
+// key name and signature, and the DOM adapter implements each key
+// once.
+
+export type LayoutRectOf<El> = (element: El) => Rect;
+export type ElementFromPoint<El> = (point: Point) => El | null;
+export type ScrollableAncestorsOf<El> = (element: El) => El[];
+export type ScrollBy<El> = (element: El, dx: number, dy: number) => void;
+export type ViewportRect = () => Rect;
+export type ScrollingElement<El> = () => El | null;
+
+export type OnPointerDown<El> = (
+  element: El,
+  handler: (gesture: PointerGesture<El>) => void
+) => Unsubscribe;
+export type OnPointerMove<El> = (
+  handler: (gesture: PointerGesture<El>) => void
+) => Unsubscribe;
+export type OnPointerUp<El> = (
+  handler: (gesture: PointerGesture<El>) => void
+) => Unsubscribe;
+export type OnPointerCancel<El> = (
+  handler: (gesture: PointerGesture<El>) => void
+) => Unsubscribe;
+export type OnContextMenu = (
+  handler: (gesture: ActivationGesture) => void
+) => Unsubscribe;
+export type OnClick = (
+  handler: (gesture: ActivationGesture) => void,
+  options?: ListenOptions
+) => Unsubscribe;
+
+/**
+ * Key subscription, shared by the pointer sensor (global Escape
+ * handling) and the keyboard sensor (element pickup + global capture
+ * while a drag is active): subscribe on an element, or globally
+ * (optionally in the capture phase).
+ */
+export interface OnKeyDown<El> {
+  (element: El, handler: (gesture: KeyGesture) => void): Unsubscribe;
+  (
+    handler: (gesture: KeyGesture) => void,
+    options?: ListenOptions
+  ): Unsubscribe;
+}
+
+export interface OnKeyUp<El> {
+  (element: El, handler: (gesture: KeyGesture) => void): Unsubscribe;
+  (
+    handler: (gesture: KeyGesture) => void,
+    options?: ListenOptions
+  ): Unsubscribe;
+}
+
+/** The nearest ancestor-or-self of `element` matching `selector`, or `null`. */
+export type Closest<El> = (element: El, selector: string) => El | null;
+export type Contains<El> = (ancestor: El, element: El) => boolean;
+export type CapturePointer<El> = (element: El, pointerId: number) => void;
+export type ReleasePointerCapture<El> = (
+  element: El,
+  pointerId: number
+) => void;
+export type TouchActionOf<El> = (element: El) => string;
+export type SetTouchAction<El> = (element: El, value: string) => void;
+
+export type AttributeOf<El> = (element: El, name: string) => string | null;
+export type SetAttribute<El> = (
+  element: El,
+  name: string,
+  value: string
+) => void;
+export type RemoveAttribute<El> = (element: El, name: string) => void;
+export type TextContentOf<El> = (element: El) => string | null;
+export type TabIndexOf<El> = (element: El) => number;
+export type FocusElement<El> = (element: El) => void;
+
+export type CloneElement<El> = (element: El) => El;
+export type DescendantsWithAttribute<El> = (element: El, name: string) => El[];
+export type AddClasses<El> = (element: El, classes: readonly string[]) => void;
+export type SetStyles<El> = (
+  element: El,
+  styles: Readonly<Record<string, string>>
+) => void;
+export type AppendChild<El> = (parent: El, child: El) => void;
+export type RootElement<El> = () => El | null;
+export type RemoveElement<El> = (element: El) => void;
+
+export type CreateAnnouncer = () => Announcer;
+
+/** Transform-free layout measurement (sortable). */
+export interface LayoutCapabilities<El> {
+  layoutRectOf: LayoutRectOf<El>;
+}
+
+/** Scrolling primitives (autoscroll). */
+export interface ScrollCapabilities<El> {
+  /** The topmost element at a point, or `null`. */
+  elementFromPoint: ElementFromPoint<El>;
+  /** Scrollable ancestors of `element` (including itself), nearest first. */
+  scrollableAncestorsOf: ScrollableAncestorsOf<El>;
+  /** Scrolls the element by the given delta. */
+  scrollBy: ScrollBy<El>;
+  /** The viewport rect (the fallback scrolling bounds). */
+  viewportRect: ViewportRect;
+  /** The root scrolling element (the fallback scroller), or `null`. */
+  scrollingElement: ScrollingElement<El>;
+}
+
+/** Pointer input: element/global pointer subscriptions plus the tree,
+ * capture and touch-action operations the pointer sensor needs. Key
+ * subscriptions are `KeyInputCapabilities` (shared with the keyboard
+ * sensor). */
+export interface PointerInputCapabilities<El> {
+  onPointerDown: OnPointerDown<El>;
+  onPointerMove: OnPointerMove<El>;
+  onPointerUp: OnPointerUp<El>;
+  onPointerCancel: OnPointerCancel<El>;
+  onContextMenu: OnContextMenu;
+  onClick: OnClick;
+  closest: Closest<El>;
+  contains: Contains<El>;
+  capturePointer: CapturePointer<El>;
+  releasePointerCapture: ReleasePointerCapture<El>;
+  touchActionOf: TouchActionOf<El>;
+  setTouchAction: SetTouchAction<El>;
+}
+
+/** Key input: element/global key subscriptions (keyboard sensor pickup
+ * and mid-drag keys; pointer sensor Escape cancel). */
+export interface KeyInputCapabilities<El> {
+  onKeyDown: OnKeyDown<El>;
+  onKeyUp: OnKeyUp<El>;
+}
+
+/** Element state: attributes, text, tabindex and focus (keyboard
+ * sensor labels/tabindex/focus return; ghost clone id-stripping and
+ * `aria-hidden`). */
+export interface ElementCapabilities<El> {
+  attributeOf: AttributeOf<El>;
+  setAttribute: SetAttribute<El>;
+  removeAttribute: RemoveAttribute<El>;
+  textContentOf: TextContentOf<El>;
+  tabIndexOf: TabIndexOf<El>;
+  focusElement: FocusElement<El>;
+}
+
+/** Visual feedback: cloning an element subtree and presenting/moving/
+ * removing the clone (ghost). */
+export interface FeedbackCapabilities<El> {
+  cloneElement: CloneElement<El>;
+  /** Descendants of `element` carrying attribute `name` (excluding itself). */
+  descendantsWithAttribute: DescendantsWithAttribute<El>;
+  addClasses: AddClasses<El>;
+  setStyles: SetStyles<El>;
+  appendChild: AppendChild<El>;
+  /** The platform root element clones are appended to by default, or `null`. */
+  rootElement: RootElement<El>;
+  removeElement: RemoveElement<El>;
+}
+
+/** Screen-reader announcements through a polite live region (keyboard sensor). */
+export interface AnnouncerCapabilities {
+  createAnnouncer: CreateAnnouncer;
 }
 
 // ── Entities ──
 
 /** Context handed to draggable hooks. */
-export interface DraggableHookContext<Item, Data> {
-  draggable: Draggable<Item, Data>;
-  op: DragOperation<Data>;
+export interface DraggableHookContext<
+  Item,
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
+  draggable: Draggable<Item, Data, Plat>;
+  op: DragOperation<Data, Plat>;
 }
 
-/** `DraggableHookContext` plus the pointer event that caused the move, if any. */
-export interface DraggableMoveContext<Item, Data> extends DraggableHookContext<
+/** `DraggableHookContext` plus the native pointer event that caused the move, if any. */
+export interface DraggableMoveContext<
   Item,
-  Data
-> {
-  event?: PointerEvent;
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> extends DraggableHookContext<Item, Data, Plat> {
+  event?: NativeEvent;
 }
 
 /** Drop-time context: the live payload as a read-only view, if the draggable provides one. */
 export interface DraggableBeforeDropContext<
   Item,
   Data,
-> extends DraggableHookContext<Item, Data> {
+  Plat extends AnyPlatform = AnyPlatform,
+> extends DraggableHookContext<Item, Data, Plat> {
   data: DeepReadonly<Item> | undefined;
 }
 
 /** Context handed to droppable hooks (`draggable` is the dragged source). */
-export interface DroppableHookContext<Item, Data> {
-  droppable: Droppable<Item, Data>;
-  draggable: Draggable<Item, Data>;
-  op: DragOperation<Data>;
+export interface DroppableHookContext<
+  Item,
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
+  droppable: Droppable<Item, Data, Plat>;
+  draggable: Draggable<Item, Data, Plat>;
+  op: DragOperation<Data, Plat>;
 }
 
-/** `DroppableHookContext` plus the pointer event that caused the move, if any. */
-export interface DroppableMoveContext<Item, Data> extends DroppableHookContext<
+/** `DroppableHookContext` plus the native pointer event that caused the move, if any. */
+export interface DroppableMoveContext<
   Item,
-  Data
-> {
-  event?: PointerEvent;
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> extends DroppableHookContext<Item, Data, Plat> {
+  event?: NativeEvent;
 }
 
 /** Drop-time droppable context; `data` matches what the source provided (`undefined` when it provides none). */
-export interface DroppableDropContext<Item, Accepted, Data> {
+export interface DroppableDropContext<
+  Item,
+  Accepted,
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
   data: DeepReadonly<Accepted> | undefined;
-  droppable: Droppable<Item, Data>;
-  draggable: Draggable<Accepted, Data>;
-  op: DragOperation<Data>;
+  droppable: Droppable<Item, Data, Plat>;
+  draggable: Draggable<Accepted, Data, Plat>;
+  op: DragOperation<Data, Plat>;
 }
 
-export interface DraggableOptions<Item, Data = Item> {
+export interface DraggableOptions<
+  Item,
+  Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
   /** Lazy payload provider, read at drop time and delivered as a `DeepReadonly` view. */
@@ -138,38 +515,44 @@ export interface DraggableOptions<Item, Data = Item> {
   /** Per-draggable modifiers, applied after context-level ones. */
   modifiers?: DragModifier[];
   /** Called after the operation starts. Snapshot state here if needed. */
-  onStart?(ctx: DraggableHookContext<Item, Data>): void;
+  onStart?(ctx: DraggableHookContext<Item, Data, Plat>): void;
   /** Called on every move of this drag, after target hooks. */
-  onMove?(ctx: DraggableMoveContext<Item, Data>): void;
+  onMove?(ctx: DraggableMoveContext<Item, Data, Plat>): void;
   /**
    * Called on a successful drop, after `beforeDrop` prevention has passed
    * and before the target's `onDrop` runs — e.g. to unmount the source
    * node from its old parent. `ctx.data` is the live payload as a read-only view.
    */
-  onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data>): void;
+  onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
 }
 
 /**
  * `Item` is the payload this droppable works with; `Accepted` narrows it
  * via `accepts` for `onDrop` (defaults to `Item`).
  */
-export interface DropHooks<Item, Accepted extends Item = Item, Data = Item> {
-  onEnter?(ctx: DroppableHookContext<Item, Data>): void;
-  onMove?(ctx: DroppableMoveContext<Item, Data>): void;
-  onLeave?(ctx: DroppableHookContext<Item, Data>): void;
-  onDrop?(ctx: DroppableDropContext<Item, Accepted, Data>): void;
+export interface DropHooks<
+  Item,
+  Accepted extends Item = Item,
+  Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
+  onEnter?(ctx: DroppableHookContext<Item, Data, Plat>): void;
+  onMove?(ctx: DroppableMoveContext<Item, Data, Plat>): void;
+  onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
+  onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
 
 export interface DroppableOptions<
   Item,
   Accepted extends Item = Item,
   Data = Item,
-> extends DropHooks<Item, Accepted, Data> {
+  Plat extends AnyPlatform = AnyPlatform,
+> extends DropHooks<Item, Accepted, Data, Plat> {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
   accepts?(
-    draggable: Draggable<Item, Data>
-  ): draggable is Draggable<Accepted, Data>;
+    draggable: Draggable<Item, Data, Plat>
+  ): draggable is Draggable<Accepted, Data, Plat>;
   /** Defaults to `rectContains`. A `null` score is a miss. */
   detect?: CollisionDetector;
   /**
@@ -187,40 +570,54 @@ export interface DroppableOptions<
  * Internal entity state. `options` is replaced wholesale when the entity
  * is re-created with the same id, and read lazily between re-creations.
  */
-export interface DraggableEntityState<Item, Data = Item> {
-  element: HTMLElement | undefined;
-  handles: ReadonlySet<HTMLElement>;
-  options: DraggableOptions<Item, Data>;
+export interface DraggableEntityState<
+  Item,
+  Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
+  element: PlatformElement<Plat> | undefined;
+  handles: ReadonlySet<PlatformElement<Plat>>;
+  options: DraggableOptions<Item, Data, Plat>;
 }
 
 export interface DroppableEntityState<
   Item,
   Accepted extends Item = Item,
   Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
 > {
-  element: HTMLElement | undefined;
-  options: DroppableOptions<Item, Accepted, Data>;
+  element: PlatformElement<Plat> | undefined;
+  options: DroppableOptions<Item, Accepted, Data, Plat>;
 }
 
 /**
  * A draggable entity. `Item` is its payload type; `Data` is the owning
  * context's payload type. They are usually the same — `Item` differs only
  * when a draggable carries a narrower subtype than the context union.
+ * `El` is the context's element type (the platform's node type).
  */
-export interface Draggable<Item = unknown, Data = Item> {
+export interface Draggable<
+  Item = unknown,
+  Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
   readonly id: string;
-  readonly [OWNER]: Dnd<Data>;
-  readonly [STATE]: DraggableEntityState<Item, Data>;
+  readonly [OWNER]: Dnd<Data, Plat>;
+  readonly [STATE]: DraggableEntityState<Item, Data, Plat>;
 }
 
 /**
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data` — see `Draggable`).
  */
-export interface Droppable<Item = unknown, Data = Item> {
+export interface Droppable<
+  Item = unknown,
+  Data = Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
   readonly id: string;
-  readonly [OWNER]: Dnd<Data>;
-  readonly [STATE]: DroppableEntityState<Item, Item, Data>;
+  readonly [OWNER]: Dnd<Data, Plat>;
+  readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
 }
 
 // ── Drag operation ──
@@ -241,22 +638,27 @@ export interface OperationState {
   detectorInput: CollisionInput;
 }
 
-export interface DragOperation<Data = unknown> {
+export interface DragOperation<
+  Data = unknown,
+  Plat extends AnyPlatform = AnyPlatform,
+> {
   readonly pointerId: number;
   readonly sourceId: string;
-  readonly [OP_DND]: Dnd<Data>;
+  readonly [OP_DND]: Dnd<Data, Plat>;
   readonly [OP_STATE]: OperationState;
 }
 
 // ── Registry ──
 
-export type RegistryEvent<Data> =
-  | { type: 'draggable'; entity: Draggable<Data, Data>; added: boolean }
-  | { type: 'droppable'; entity: Droppable<Data, Data>; added: boolean }
+export type RegistryEvent<Data, Plat extends AnyPlatform = AnyPlatform> =
+  | { type: 'draggable'; entity: Draggable<Data, Data, Plat>; added: boolean }
+  | { type: 'droppable'; entity: Droppable<Data, Data, Plat>; added: boolean }
   /** A draggable's handle set changed (a `dragHandle` attached/detached). */
-  | { type: 'handles'; entity: Draggable<Data, Data> };
+  | { type: 'handles'; entity: Draggable<Data, Data, Plat> };
 
-export type RegistryListener<Data> = (event: RegistryEvent<Data>) => void;
+export type RegistryListener<Data, Plat extends AnyPlatform = AnyPlatform> = (
+  event: RegistryEvent<Data, Plat>
+) => void;
 
 // ── Actions ──
 
@@ -270,42 +672,54 @@ export interface StartOperationInit {
 export interface StopOperationOptions {
   canceled?: boolean;
   /**
-   * The event that caused the stop (e.g. `pointerup`, Escape), forwarded
+   * The native event that caused the stop (e.g. `pointerup`, Escape), forwarded
    * to `drop`/`cancel`/`finish` monitor payloads when present.
    */
-  event?: Event;
+  event?: NativeEvent;
 }
 
-export interface TargetResolver<Data> {
-  (dnd: Dnd<Data>, op: DragOperation<Data>): Droppable<Data, Data> | undefined;
+export interface TargetResolver<Data, Plat extends AnyPlatform = AnyPlatform> {
+  (
+    dnd: Dnd<Data, Plat>,
+    op: DragOperation<Data, Plat>
+  ): Droppable<Data, Data, Plat> | undefined;
 }
 
 // ── Events ──
 
-export interface DndEventMap<Data> {
-  beforeStart: { op: DragOperation<Data>; preventDefault(): void };
-  start: { op: DragOperation<Data> };
-  move: { op: DragOperation<Data>; event?: PointerEvent };
-  over: { op: DragOperation<Data>; targetId: string | undefined };
-  beforeDrop: { op: DragOperation<Data>; preventDefault(): void };
+export interface DndEventMap<Data, Plat extends AnyPlatform = AnyPlatform> {
+  beforeStart: { op: DragOperation<Data, Plat>; preventDefault(): void };
+  start: { op: DragOperation<Data, Plat> };
+  move: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  over: { op: DragOperation<Data, Plat>; targetId: string | undefined };
+  beforeDrop: { op: DragOperation<Data, Plat>; preventDefault(): void };
   drop: {
-    op: DragOperation<Data>;
+    op: DragOperation<Data, Plat>;
     data: DeepReadonly<Data> | undefined;
-    event?: Event;
+    event?: NativeEvent;
   };
-  cancel: { op: DragOperation<Data>; event?: Event };
-  finish: { op: DragOperation<Data>; reason: StopReason; event?: Event };
+  cancel: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  finish: {
+    op: DragOperation<Data, Plat>;
+    reason: StopReason;
+    event?: NativeEvent;
+  };
 }
 
-export type DndEventType = keyof DndEventMap<unknown>;
+export type DndEventType = keyof DndEventMap<unknown, AnyPlatform>;
 
-export type DndEvent<Data> = {
-  [K in keyof DndEventMap<Data>]: { type: K } & DndEventMap<Data>[K];
+export type DndEvent<Data, Plat extends AnyPlatform = AnyPlatform> = {
+  [K in keyof DndEventMap<Data, Plat>]: { type: K } & DndEventMap<
+    Data,
+    Plat
+  >[K];
 }[DndEventType];
 
-export type DndEventHandler<K extends DndEventType, Data> = (
-  event: { type: K } & DndEventMap<Data>[K]
-) => void;
+export type DndEventHandler<
+  K extends DndEventType,
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+> = (event: { type: K } & DndEventMap<Data, Plat>[K]) => void;
 
 // ── Plugins ──
 
@@ -329,7 +743,29 @@ export type DndEventHandler<K extends DndEventType, Data> = (
  * recover with `stopDrag` or disposal). Error handling for consumer code
  * is the consumer's contract, not embedded compensation in the library.
  */
-export type DndPlugin<Data = unknown> = (dnd: Dnd<Data>) => Unsubscribe;
+/**
+ * A plugin. `Plat` is the platform capability this plugin requires —
+ * plugins carry their platform dependencies in their type, so the
+ * plugins array collectively forms the end platform type the user
+ * provides to `createDnd` (e.g. autoscroll requires an
+ * `AutoscrollPlatform<Plat>`). The element type needs no separate
+ * parameter: it is derived from the platform
+ * (`PlatformElement<Plat>`).
+ *
+ * A plugin factory may instead return a *generic* plugin —
+ * `<Data, Plat extends AnyPlatform>(dnd: Dnd<Data, Req<Plat>>) =>
+ * Unsubscribe`, where `Req<Plat>` is the factory's platform
+ * requirement for a platform of type `Plat` (the built-in
+ * sensors/autoscroll/ghost do; see e.g. `PointerSensorPlugin`). A
+ * generic plugin instantiates at the `createDnd` plugins position,
+ * so the instance can be created and stored before any context (or
+ * platform) exists, instead of the factory needing the context's
+ * types up front.
+ */
+export type DndPlugin<
+  Data = unknown,
+  Plat extends AnyPlatform = AnyPlatform,
+> = (dnd: Dnd<Data, Plat>) => Unsubscribe;
 
 // ── Context ──
 
@@ -340,10 +776,10 @@ export type DndPlugin<Data = unknown> = (dnd: Dnd<Data>) => Unsubscribe;
  * (bivariant) — together this keeps `Dnd<Data>` assignable to
  * `Dnd<unknown>`, which the getter functions' signatures rely on.
  */
-export interface DndInternals<Data> {
-  readonly draggables: ReadonlyMap<string, Draggable<Data, Data>>;
-  readonly droppables: ReadonlyMap<string, Droppable<Data, Data>>;
-  readonly operations: ReadonlyMap<number, DragOperation<Data>>;
+export interface DndInternals<Data, Plat extends AnyPlatform = AnyPlatform> {
+  readonly draggables: ReadonlyMap<string, Draggable<Data, Data, Plat>>;
+  readonly droppables: ReadonlyMap<string, Droppable<Data, Data, Plat>>;
+  readonly operations: ReadonlyMap<number, DragOperation<Data, Plat>>;
   /**
    * Per-source active-operation counts backing `isDragged` (keyed reads,
    * so templates subscribe to one key, not the whole operations map).
@@ -355,31 +791,35 @@ export interface DndInternals<Data> {
   readonly cleanups: Unsubscribe[];
   readonly modifiers: readonly DragModifier[];
   /** Factory memoization by id (entities of every `Item` shape, hence erased). */
-  readonly draggableCache: Map<string, Draggable<unknown, unknown>>;
-  readonly droppableCache: Map<string, Droppable<unknown, unknown>>;
+  readonly draggableCache: Map<string, Draggable<unknown, unknown, Plat>>;
+  readonly droppableCache: Map<string, Droppable<unknown, unknown, Plat>>;
   disposed: boolean;
-  addDraggable(entity: Draggable<Data, Data>): void;
-  removeDraggable(entity: Draggable<Data, Data>): void;
-  addDroppable(entity: Droppable<Data, Data>): void;
-  removeDroppable(entity: Droppable<Data, Data>): void;
+  addDraggable(entity: Draggable<Data, Data, Plat>): void;
+  removeDraggable(entity: Draggable<Data, Data, Plat>): void;
+  addDroppable(entity: Droppable<Data, Data, Plat>): void;
+  removeDroppable(entity: Droppable<Data, Data, Plat>): void;
   /** Notifies registry listeners that a draggable's handles changed. */
-  notifyHandlesChanged(entity: Draggable<Data, Data>): void;
-  subscribeRegistry(listener: RegistryListener<Data>): Unsubscribe;
+  notifyHandlesChanged(entity: Draggable<Data, Data, Plat>): void;
+  subscribeRegistry(listener: RegistryListener<Data, Plat>): Unsubscribe;
   /** Whether any handler is registered for `type`. */
   has(type: DndEventType): boolean;
-  emit<K extends DndEventType>(event: { type: K } & DndEventMap<Data>[K]): void;
+  emit<K extends DndEventType>(
+    event: { type: K } & DndEventMap<Data, Plat>[K]
+  ): void;
   on<K extends DndEventType>(
     type: K,
-    handler: DndEventHandler<K, Data>
+    handler: DndEventHandler<K, Data, Plat>
   ): Unsubscribe;
   resolveTargetOption(
-    dnd: Dnd<Data>,
-    op: DragOperation<Data>
-  ): Droppable<Data, Data> | undefined;
+    dnd: Dnd<Data, Plat>,
+    op: DragOperation<Data, Plat>
+  ): Droppable<Data, Data, Plat> | undefined;
 }
 
-export interface Dnd<Data = unknown> {
-  readonly [INTERNALS]: DndInternals<Data>;
+export interface Dnd<Data = unknown, Plat extends AnyPlatform = AnyPlatform> {
+  /** The platform supplied at `createDnd` (injected config, not state). */
+  readonly [PLATFORM]: Plat;
+  readonly [INTERNALS]: DndInternals<Data, Plat>;
   [Symbol.dispose]: () => void;
 }
 

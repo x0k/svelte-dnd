@@ -21,15 +21,15 @@ pnpm add @x0k/svelte-dnd
 # or: npm install @x0k/svelte-dnd
 ```
 
-Requires Svelte 5 (`^5.0.0` peer dependency):
+Requires Svelte 5:
 
 ```svelte
 <script lang="ts">
-  import { createDnd, drag, drop, isDragged } from '@x0k/svelte-dnd';
+  import { createDnd, drag, drop, isDragged, itemType } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList } from '@x0k/svelte-dnd/sortable';
-  import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+  import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
   interface Item {
     id: string;
@@ -38,8 +38,9 @@ Requires Svelte 5 (`^5.0.0` peer dependency):
 
   let portalEl: HTMLDivElement | undefined;
 
-  const dnd = createDnd<Item>({
-    resolveTarget,
+  const dnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
     plugins: [pointerSensor(), ghost({ portalTo: () => portalEl })],
   });
 

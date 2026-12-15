@@ -9,6 +9,7 @@ The barrel (`@x0k/svelte-dnd`) is core-only. Everything else is a subpath, so cu
 | Subpath | Contents |
 | --- | --- |
 | `@x0k/svelte-dnd/targeting` | `resolveTarget` (default strategy), `collisions(dnd, op)` |
+| `@x0k/svelte-dnd/platforms/dom` | DOM platform capability functions for every capability group (`rectOf`, `isAttached`, `resolveTarget`, layout/scroll queries, pointer/key/click subscriptions, element attributes, clone feedback, `createAnnouncer`) — star-import as the platform object, or cherry-pick per plugin requirements |
 | `@x0k/svelte-dnd/collision` | `rectContains`, `rectIntersection`, `closestCenter`, geometry helpers |
 | `@x0k/svelte-dnd/list` | Immutable `moveItem`, `insertItem`, `removeItem` |
 | `@x0k/svelte-dnd/modifiers` | `restrictToAxis('x' \| 'y')`, `snapToGrid(size)` |
@@ -24,12 +25,13 @@ The barrel (`@x0k/svelte-dnd`) is core-only. Everything else is a subpath, so cu
 ### Context
 
 ```ts
-import { createDnd, status, subscribe } from '@x0k/svelte-dnd';
+import { createDnd, itemType, status, subscribe } from '@x0k/svelte-dnd';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-const dnd = createDnd<Item>({
-  resolveTarget,
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
   plugins: [pointerSensor()],
 });
 
@@ -44,7 +46,7 @@ if (status(dnd) === 'dragging') {
 
 | Function | Description |
 | --- | --- |
-| `createDnd(options)` | Create a context. Options: `resolveTarget` (required), `plugins`, `modifiers`. |
+| `createDnd(options)` | Create a context. Options: `platform` (required — see `Platform`; its `resolveTarget` capability is the targeting strategy), `plugins`, `modifiers`. |
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
 | `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |
@@ -88,7 +90,7 @@ const droppable = createDroppable(dnd, {
 | `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are live `DeepReadonly<T>` views. |
 | `isDragged(e)` / `isOver(e)` | Reactive predicates for templates. |
 | `isDisabled(e)` | Disabled state, read lazily from options. |
-| `accepts(droppable, draggable)` | Targeting eligibility right now (connected, enabled, `accepts` passes) — not the hit test. |
+| `accepts(droppable, draggable)` | Targeting eligibility right now (attached per the platform's `isAttached`, enabled, `accepts` passes) — not the hit test. |
 
 Hooks receive one context object:
 

@@ -6,6 +6,9 @@
 /** `Dnd` -> its internal state (registries, operations, listeners, ...). */
 export const INTERNALS = Symbol('svd.internals');
 
+/** `Dnd` -> the platform port supplied at `createDnd` (injected config, not state). */
+export const PLATFORM = Symbol('svd.platform');
+
 /** Entity (`Draggable`/`Droppable`) -> the owning `Dnd` handle. */
 export const OWNER = Symbol('svd.owner');
 

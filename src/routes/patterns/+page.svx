@@ -73,7 +73,7 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
 - **Move semantics** (tabs, tree nodes): unmount/removal happens in the draggable's `onBeforeDrop`, after `beforeDrop` prevention and before the target's `onDrop`. Snapshot payloads in `onStart` and return them from `data: () => snapshot`.
 - **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onMove` from `positionOf(op).current` and `elementOf(target)`, store it in `$state`, branch on it in `onDrop`.
 - **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
-- **Type-filtered drops**: `createDroppable<Item, Accepted>(dnd, { accepts, onDrop })` narrows the payload type by predicate; `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
+- **Type-filtered drops**: write the narrowing as an `accepts` type-guard predicate (narrowing to `Draggable<Accepted, …>`) — the predicate carries the narrower payload type into `onDrop`'s `data` (no type arguments needed); `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
 
 ## Behavior notes
 

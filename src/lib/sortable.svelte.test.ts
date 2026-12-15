@@ -15,8 +15,12 @@ import {
   targetIdOf,
   type Draggable,
 } from './index.ts';
-import { createSortableList, createSortableLists } from './sortable.ts';
-import { resolveTarget } from './targeting.ts';
+import {
+  createSortableList,
+  createSortableLists,
+  type SortableList,
+} from './sortable.ts';
+import * as platform from './platforms/dom.ts';
 
 interface Item {
   id: string;
@@ -39,7 +43,9 @@ describe('sortable (single list)', () => {
   it('reorders live by midpoint and restores the snapshot on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {
@@ -49,7 +55,10 @@ describe('sortable (single list)', () => {
     });
 
     const cleanups: (() => void)[] = [];
-    const draggablesById = new Map<string, Draggable<Item, Item>>();
+    const draggablesById = new Map<
+      string,
+      Draggable<Item, Item, typeof platform>
+    >();
     ['a', 'b', 'c'].forEach((id, i) => {
       const { el } = box(
         document.body,
@@ -118,7 +127,9 @@ describe('sortable (multi list)', () => {
       right: [{ id: 'c' }, { id: 'd' }],
       empty: [],
     };
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableLists(dnd, {
       lists: () => lists,
       onListsChange: (next) => {
@@ -214,7 +225,9 @@ describe('sortable (multi list)', () => {
 
 describe('sortable reserved droppable ids', () => {
   it('throws when a consumer droppable already uses a sortable-owned id', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const el = document.createElement('div');
     document.body.appendChild(el);
     const consumer = createDroppable(dnd, { id: 'sortable-item:a' });
@@ -242,7 +255,7 @@ describe('sortable reserved droppable ids', () => {
 
 function attachItems(
   parent: HTMLElement,
-  sortable: ReturnType<typeof createSortableList<Item>>,
+  sortable: SortableList<Item, typeof platform>,
   list: readonly Item[],
   cssForIndex: (index: number) => string
 ): (() => void)[] {
@@ -260,7 +273,9 @@ function attachItems(
 describe('sortable (horizontal axis)', () => {
   it('reorders right and left by midpoint and restores on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {
@@ -309,7 +324,9 @@ describe('sortable (horizontal axis)', () => {
 describe('sortable (live: false)', () => {
   it('places only at drop and leaves items untouched on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {
@@ -360,7 +377,9 @@ describe('sortable (multi list, transfer then reorder)', () => {
       left: [{ id: 'a' }],
       right: [{ id: 'b' }, { id: 'c' }],
     };
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableLists(dnd, {
       lists: () => lists,
       onListsChange: (next) => {
@@ -428,7 +447,9 @@ describe('sortable (cancel interactions)', () => {
   it('restores the snapshot when beforeDrop vetoes the drop', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {
@@ -467,7 +488,9 @@ describe('sortable (cancel interactions)', () => {
 
   it('no longer restores on cancel after the sortable is disposed', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: (next) => {

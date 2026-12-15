@@ -1,13 +1,14 @@
 import {
   closestCenter,
   insertionIndex,
-  layoutRect,
   rectContains,
+  type Rect,
 } from './helpers/collision.ts';
 import {
   currentPointOf,
   draggables,
   droppables,
+  platformOf,
   subscribe,
 } from './dnd.svelte.ts';
 import {
@@ -17,11 +18,14 @@ import {
 } from './entities.svelte.ts';
 import { insertItem, moveItem, removeItem } from './helpers/list.ts';
 import type {
+  AnyPlatform,
   CollisionDetector,
   Dnd,
   DragOperation,
   Draggable,
   Droppable,
+  LayoutCapabilities,
+  PlatformElement,
 } from './model.ts';
 
 export interface SortableSingleOptions<Item> {
@@ -31,12 +35,36 @@ export interface SortableSingleOptions<Item> {
   onItemsChange: (items: Item[]) => void;
 }
 
-export interface SortableMultiOptions<Item> {
+/** The item type carried by a lists record (see `SortableMultiOptions`). */
+export type ItemOfLists<
+  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>>,
+> = Lists[keyof Lists][number];
+
+export interface SortableMultiOptions<
+  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>> =
+    Record<string, readonly { readonly id: string }[]>,
+> {
   /** Multi-list mode: list id -> current items, read on every move. */
-  lists: () => Readonly<Record<string, readonly Item[]>>;
-  /** Called with the next lists record on every (live) reorder. */
-  onListsChange: (lists: Record<string, Item[]>) => void;
+  lists: () => Lists;
+  /**
+   * Called with the next lists record on every (live) reorder. Typed
+   * per key from your `lists()` return shape (each list keeps its own
+   * item type), so a state variable holding that shape assigns
+   * directly with no cast.
+   */
+  onListsChange: (lists: { [K in keyof Lists]: Lists[K][number][] }) => void;
 }
+
+/**
+ * The platform capabilities sortable requires: the core `Platform`
+ * plus the shared `LayoutCapabilities` group (defined once in
+ * `model.ts` alongside the other capability groups), carried by the
+ * context's platform type (the end platform is formed by the
+ * extensions in use; see `DndPlugin`). The DOM platform functions
+ * satisfy it structurally.
+ */
+export type LayoutPlatform<Plat extends AnyPlatform> = Plat &
+  LayoutCapabilities<PlatformElement<Plat>>;
 
 export interface SortableCommonOptions {
   /** Scroll axis of the lists. @default 'y' */
@@ -50,7 +78,7 @@ export interface SortableCommonOptions {
   live?: boolean;
 }
 
-export interface SortableList<Item> {
+export interface SortableList<Item, Plat extends AnyPlatform = AnyPlatform> {
   /**
    * The draggable/droppable pair for an item — attach both in your
    * template (`{@attach drag(entities.draggable)}`,
@@ -58,8 +86,8 @@ export interface SortableList<Item> {
    * calls return the same pair, so it is safe inside `{#each}` blocks.
    */
   item(item: Item): {
-    draggable: Draggable<Item, Item>;
-    droppable: Droppable<Item, Item>;
+    draggable: Draggable<Item, Item, Plat>;
+    droppable: Droppable<Item, Item, Plat>;
   };
   /**
    * Unsubscribes the snapshot/restore handlers. Call when tearing down,
@@ -72,20 +100,23 @@ export interface SortableList<Item> {
 }
 
 /** Multi-list sortable: a single-list sortable plus container droppables. */
-export interface SortableLists<Item> extends SortableList<Item> {
+export interface SortableLists<
+  Item,
+  Plat extends AnyPlatform = AnyPlatform,
+> extends SortableList<Item, Plat> {
   /**
    * Container droppable for a list: covers the empty list and the area
    * around its items, so drops there place precisely by pointer position.
    * Attach to the list container element.
    */
-  list(listId: string): Droppable<Item, Item>;
+  list(listId: string): Droppable<Item, Item, Plat>;
 }
 
 const SINGLE_LIST = '';
 
 /**
  * Sortable preset for a single list: precise midpoint placement with
- * live reorder, built entirely on the public primitives (`layoutRect`,
+ * live reorder, built entirely on the public primitives (the supplied `layoutRectOf`,
  * `insertionIndex`, `moveItem`). For several lists use
  * `createSortableLists` instead.
  *
@@ -113,10 +144,13 @@ const SINGLE_LIST = '';
  * in the context; attaching a consumer droppable under one of those ids
  * makes the preset throw instead of silently replacing its options.
  */
-export function createSortableList<Item extends { readonly id: string }>(
-  dnd: Dnd<Item>,
+export function createSortableList<
+  Item extends { readonly id: string },
+  Plat extends AnyPlatform = AnyPlatform,
+>(
+  dnd: Dnd<Item, LayoutPlatform<Plat>>,
   options: SortableSingleOptions<Item> & SortableCommonOptions
-): SortableList<Item> {
+): SortableList<Item, Plat> {
   const core = createSortableCore(
     dnd,
     () => ({ [SINGLE_LIST]: options.items() }),
@@ -130,24 +164,35 @@ export function createSortableList<Item extends { readonly id: string }>(
 }
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
-export function createSortableLists<Item extends { readonly id: string }>(
-  dnd: Dnd<Item>,
-  options: SortableMultiOptions<Item> & SortableCommonOptions
-): SortableLists<Item> {
+export function createSortableLists<
+  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>> =
+    Record<string, readonly { readonly id: string }[]>,
+  Plat extends AnyPlatform = AnyPlatform,
+>(
+  dnd: Dnd<ItemOfLists<Lists>, LayoutPlatform<Plat>>,
+  options: SortableMultiOptions<Lists> & SortableCommonOptions
+): SortableLists<ItemOfLists<Lists>, Plat> {
   return createSortableCore(
     dnd,
     options.lists,
-    (lists) => options.onListsChange(lists as Record<string, Item[]>),
+    (lists) =>
+      options.onListsChange(
+        lists as { [K in keyof Lists]: Lists[K][number][] }
+      ),
     options
   );
 }
 
-function createSortableCore<Item extends { readonly id: string }>(
-  dnd: Dnd<Item>,
+function createSortableCore<
+  Item extends { readonly id: string },
+  Plat extends AnyPlatform = AnyPlatform,
+>(
+  dnd: Dnd<Item, LayoutPlatform<Plat>>,
   readLists: () => Record<string, readonly Item[]>,
   emitLists: (lists: Record<string, readonly Item[]>) => void,
   common: SortableCommonOptions
-): SortableLists<Item> {
+): SortableLists<Item, Plat> {
+  type El = PlatformElement<Plat>;
   const axis = common.axis ?? 'y';
   const live = common.live ?? true;
 
@@ -156,14 +201,19 @@ function createSortableCore<Item extends { readonly id: string }>(
   // and drop the cache at the next microtask checkpoint, before the next
   // pointer event task (and after Svelte's own flush microtask ordering
   // for the state writes `place()` performs).
-  const rectCache = new Map<HTMLElement, DOMRect>();
+  // Transform-free layout measurement is this preset's platform
+  // capability (LayoutPlatform), read from the context's platform.
+  // Called as a method on the platform object below (`this` preserved
+  // for method-style platforms).
+  const platform = platformOf(dnd);
+  const rectCache = new Map<El, Rect>();
   let rectCacheScheduled = false;
-  function cachedLayoutRect(el: HTMLElement): DOMRect {
+  function cachedLayoutRect(el: El): Rect {
     const hit = rectCache.get(el);
     if (hit) {
       return hit;
     }
-    const rect = layoutRect(el);
+    const rect = platform.layoutRectOf(el);
     rectCache.set(el, rect);
     if (!rectCacheScheduled) {
       rectCacheScheduled = true;
@@ -226,13 +276,15 @@ function createSortableCore<Item extends { readonly id: string }>(
   // Shared by `place()` calls and cleared per call; `place()` is fully
   // synchronous and never re-enters itself.
   const candidateBuf: Item[] = [];
-  const rectBuf: DOMRect[] = [];
+  const rectBuf: Rect[] = [];
 
   // Peek the registry instead of creating: candidates that were never
   // rendered have no element to measure anyway, and creating an entity
   // here would register state for a not-yet-rendered item object.
-  function peekDraggable(item: Item): Draggable<Item, Item> | undefined {
-    return draggables(dnd).get(item.id) as Draggable<Item, Item> | undefined;
+  function peekDraggable(item: Item): Draggable<Item, Item, Plat> | undefined {
+    return draggables(dnd).get(item.id) as
+      | Draggable<Item, Item, Plat>
+      | undefined;
   }
 
   // Current object for an id (items may be immutably replaced between
@@ -244,7 +296,7 @@ function createSortableCore<Item extends { readonly id: string }>(
   function placeFromHover(
     draggedId: string,
     hoveredItemId: string,
-    op: DragOperation<Item>
+    op: DragOperation<Item, Plat>
   ): void {
     const lists = readLists();
     const [hovered, draggedLocated] = locatePair(
@@ -261,7 +313,7 @@ function createSortableCore<Item extends { readonly id: string }>(
   function place(
     draggedId: string,
     targetListId: string,
-    op: DragOperation<Item>,
+    op: DragOperation<Item, Plat>,
     lists: Record<string, readonly Item[]> = readLists(),
     prelocated?: { listId: string; item: Item }
   ): void {
@@ -284,7 +336,9 @@ function createSortableCore<Item extends { readonly id: string }>(
       }
       const candidateDraggable = peekDraggable(candidate);
       const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
-      if (el) {
+      // A detached element has no meaningful layout rect to slot
+      // against (and its droppable is ineligible) — exclude it.
+      if (el && platform.isAttached(el)) {
         candidates.push(candidate);
         rects.push(cachedLayoutRect(el));
       }
@@ -319,7 +373,7 @@ function createSortableCore<Item extends { readonly id: string }>(
   // beat item droppables inside the section regardless of registration
   // order — placement stays precise (same `place()` math), and
   // `isOver(list)` then covers the whole column for highlighting.
-  function makeDetect(getEl: () => HTMLElement | undefined): CollisionDetector {
+  function makeDetect(getEl: () => El | undefined): CollisionDetector {
     return (input) => {
       const el = getEl();
       if (!el) {
@@ -400,7 +454,7 @@ function createSortableCore<Item extends { readonly id: string }>(
       });
       const droppableId = `sortable-item:${item.id}`;
       assertDroppableIdFree(droppableId);
-      const droppable: Droppable<Item, Item> = createDroppable(dnd, {
+      const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
         id: droppableId,
         detect: makeDetect(() => elementOf(droppable)),
         // onMove only (no onEnter): moveDrag fires onMove immediately
@@ -420,7 +474,7 @@ function createSortableCore<Item extends { readonly id: string }>(
     list(listId) {
       const droppableId = `sortable-list:${listId}`;
       assertDroppableIdFree(droppableId);
-      const droppable: Droppable<Item, Item> = createDroppable(dnd, {
+      const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
         id: droppableId,
         priority: 1,
         detect: makeDetect(() => elementOf(droppable)),

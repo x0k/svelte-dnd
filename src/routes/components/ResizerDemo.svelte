@@ -3,12 +3,12 @@
 
   import { createDnd, createDraggable, deltaOf, drag } from '#lib/index.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
-  import { resolveTarget } from '#lib/targeting.js';
+  import * as platform from '#lib/platforms/dom.js';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
   // target and no ghost. Its own context, so it cannot interact with the board.
   const resizerDnd = createDnd({
-    resolveTarget,
+    platform,
     plugins: [pointerSensor()],
   });
 

@@ -70,6 +70,11 @@
       "types": "./dist/plugins/*.d.ts",
       "svelte": "./dist/plugins/*.js",
       "default": "./dist/plugins/*.js"
+    },
+    "./platforms/*": {
+      "types": "./dist/platforms/*.d.ts",
+      "svelte": "./dist/platforms/*.js",
+      "default": "./dist/platforms/*.js"
     }
   },
   "scripts": {

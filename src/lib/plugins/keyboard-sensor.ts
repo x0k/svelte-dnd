@@ -2,6 +2,7 @@ import {
   draggables,
   moveDrag,
   operations,
+  platformOf,
   sourceOf,
   startDrag,
   stopDrag,
@@ -10,7 +11,19 @@ import {
 } from '../dnd.svelte.ts';
 import { withDraggableBindings } from '../draggable-bindings.ts';
 import { elementOf, isDisabled } from '../entities.svelte.ts';
-import type { DndPlugin, Draggable, Droppable, Unsubscribe } from '../model.ts';
+import type {
+  Announcer,
+  AnnouncerCapabilities,
+  AnyPlatform,
+  Dnd,
+  Draggable,
+  Droppable,
+  ElementCapabilities,
+  KeyGesture,
+  KeyInputCapabilities,
+  PlatformElement,
+  Unsubscribe,
+} from '../model.ts';
 
 export interface KeyboardSensorOptions {
   /** Pixels per arrow-press (×4 with Shift). @default 24 */
@@ -18,6 +31,36 @@ export interface KeyboardSensorOptions {
   /** Announce pick-up/over/drop through a polite live region. @default true */
   announce?: boolean;
 }
+
+/**
+ * The platform capabilities the keyboard sensor requires: the core
+ * `Platform` plus the shared `KeyInputCapabilities`,
+ * `ElementCapabilities` and `AnnouncerCapabilities` groups (defined
+ * once in `model.ts` alongside the other capability groups; the key
+ * group is shared with the pointer sensor). All input and element
+ * access goes through these — key subscriptions, attributes/text/
+ * tabindex, focus and the live-region announcer — so the sensor is
+ * platform-independent given an adapter (the DOM adapter in
+ * `platforms/dom` provides them). Carried by the plugin type
+ * (`KeyboardSensorPlugin` below).
+ */
+export type KeyboardSensorPlatform<Plat extends AnyPlatform> = Plat &
+  KeyInputCapabilities<PlatformElement<Plat>> &
+  ElementCapabilities<PlatformElement<Plat>> &
+  AnnouncerCapabilities;
+
+/**
+ * The keyboard sensor plugin type: generic over the context's payload
+ * and platform, constrained to platforms satisfying
+ * `KeyboardSensorPlatform`. A generic plugin instantiates at the
+ * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
+ * instance can be created and stored before any context exists:
+ * `const sensor = keyboardSensor()` usable with any suitable platform
+ * (and shareable across contexts).
+ */
+export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
+) => Unsubscribe;
 
 /** Synthetic pointer id for keyboard-driven operations (one at a time). */
 const KEYBOARD_POINTER_ID = -1;
@@ -30,7 +73,7 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
  * drop and Escape to cancel. Screen-reader announcements are emitted
  * through a polite live region unless `announce: false`.
  *
- * While a drag is active, keys are captured at the window (capture phase),
+ * While a drag is active, keys are captured globally (capture phase),
  * so arrows/Escape/drop keep working even if focus moves off the element
  * mid-drag; on finish, focus returns to the dragged element. Announcements
  * use the target's `aria-label`/text content when available.
@@ -40,39 +83,41 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
  * lives in the opt-in plugin subpath: importing it is the only way the
  * keyboard/a11y code enters a bundle.
  */
-export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
+export function keyboardSensor(
+  options: KeyboardSensorOptions = {}
+): KeyboardSensorPlugin {
   const step = options.step ?? 24;
   const announceEnabled = options.announce ?? true;
 
-  return (dnd): Unsubscribe => {
+  return <Data, Plat extends AnyPlatform>(
+    dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
+  ): Unsubscribe => {
+    const platform = platformOf(dnd);
     let activeId: string | undefined;
     let activePoint = { x: 0, y: 0 };
-    let liveRegion: HTMLElement | undefined;
+    let announcer: Announcer | undefined;
+    let activeOffs: Unsubscribe[] = [];
 
     function announce(message: string) {
-      if (!announceEnabled || typeof document === 'undefined') {
+      if (!announceEnabled) {
         return;
       }
-      liveRegion ??= (() => {
-        const region = document.createElement('div');
-        region.setAttribute('aria-live', 'polite');
-        region.setAttribute('aria-atomic', 'true');
-        region.style.cssText =
-          'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
-        document.body.append(region);
-        return region;
-      })();
-      liveRegion.textContent = message;
+      announcer ??= platform.createAnnouncer();
+      announcer.announce(message);
     }
 
     function labelOf(
       id: string,
-      entity: Draggable<unknown> | Droppable<unknown> | undefined
+      entity:
+        | Draggable<unknown, unknown, Plat>
+        | Droppable<unknown, unknown, Plat>
+        | undefined
     ): string {
       const el = entity ? elementOf(entity) : undefined;
-      const label =
-        el?.getAttribute('aria-label')?.trim() ||
-        el?.textContent?.trim().slice(0, 60);
+      const label = el
+        ? platform.attributeOf(el, 'aria-label')?.trim() ||
+          platform.textContentOf(el)?.trim().slice(0, 60)
+        : undefined;
       return label || id;
     }
 
@@ -102,15 +147,15 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
       // live reorder/unmount during the drag).
       if (wasActive) {
         const el = elementOf(draggables(dnd).get(op.sourceId));
-        if (el?.isConnected) {
-          el.focus({ preventScroll: true });
+        if (el && platform.isAttached(el)) {
+          platform.focusElement(el);
         }
       }
     });
 
-    // While a drag is active, keys are owned by the drag (capture phase at
-    // the window) instead of whichever element happens to hold focus.
-    function onActiveKeyDown(e: KeyboardEvent) {
+    // While a drag is active, keys are owned by the drag (capture phase,
+    // globally) instead of whichever element happens to hold focus.
+    function onActiveKeyDown(e: KeyGesture) {
       if (activeId === undefined) {
         return;
       }
@@ -120,7 +165,10 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
       if (key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        stopDrag(dnd, KEYBOARD_POINTER_ID, { canceled: true, event: e });
+        stopDrag(dnd, KEYBOARD_POINTER_ID, {
+          canceled: true,
+          event: e.nativeEvent,
+        });
         return;
       }
       if (ARROWS.includes(key)) {
@@ -135,11 +183,11 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
       } else if (isPickKey && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
-        stopDrag(dnd, KEYBOARD_POINTER_ID, { event: e });
+        stopDrag(dnd, KEYBOARD_POINTER_ID, { event: e.nativeEvent });
       }
     }
 
-    function onActiveKeyUp(e: KeyboardEvent) {
+    function onActiveKeyUp(e: KeyGesture) {
       // Prevent Space/Enter activation of button-like elements mid-drag.
       if (activeId !== undefined && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
@@ -147,28 +195,24 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
     }
 
     function removeActiveListeners() {
-      if (typeof window === 'undefined') {
-        return;
+      for (const off of activeOffs.splice(0)) {
+        off();
       }
-      window.removeEventListener('keydown', onActiveKeyDown, {
-        capture: true,
-      });
-      window.removeEventListener('keyup', onActiveKeyUp, { capture: true });
     }
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
       // Remember the exact attribute so cleanup can restore it precisely
       // (removing it entirely when it was absent, not leaving "-1").
-      const hadTabIndex = el.hasAttribute('tabindex');
-      const previousTabIndex = hadTabIndex ? el.getAttribute('tabindex') : null;
+      const previousTabIndex = platform.attributeOf(el, 'tabindex');
+      const hadTabIndex = previousTabIndex !== null;
       const raisedTabIndex = !hadTabIndex || Number(previousTabIndex) < 0;
       if (raisedTabIndex) {
-        el.tabIndex = 0;
+        platform.setAttribute(el, 'tabindex', '0');
       }
 
-      // Pickup only: once a drag is active anywhere, the window capture
-      // listener above owns all keys until `finish`.
-      const onKeyDown = (e: KeyboardEvent) => {
+      // Pickup only: once a drag is active anywhere, the global capture
+      // listeners above own all keys until `finish`.
+      const onKeyDown = (e: KeyGesture) => {
         const isPickKey = e.key === ' ' || e.key === 'Enter';
         if (
           !isPickKey ||
@@ -179,7 +223,7 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
           return;
         }
         e.preventDefault();
-        const rect = el.getBoundingClientRect();
+        const rect = platform.rectOf(el);
         activePoint = {
           x: rect.left + rect.width / 2,
           y: rect.top + rect.height / 2,
@@ -201,20 +245,20 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
           activeId = undefined;
           return;
         }
-        window.addEventListener('keydown', onActiveKeyDown, {
-          capture: true,
-        });
-        window.addEventListener('keyup', onActiveKeyUp, { capture: true });
+        activeOffs = [
+          platform.onKeyDown(onActiveKeyDown, { capture: true }),
+          platform.onKeyUp(onActiveKeyUp, { capture: true }),
+        ];
       };
 
-      el.addEventListener('keydown', onKeyDown);
+      const offKeyDown = platform.onKeyDown(el, onKeyDown);
       return () => {
-        el.removeEventListener('keydown', onKeyDown);
-        if (raisedTabIndex && el.tabIndex === 0) {
+        offKeyDown();
+        if (raisedTabIndex && platform.tabIndexOf(el) === 0) {
           if (hadTabIndex) {
-            el.setAttribute('tabindex', previousTabIndex as string);
+            platform.setAttribute(el, 'tabindex', previousTabIndex as string);
           } else {
-            el.removeAttribute('tabindex');
+            platform.removeAttribute(el, 'tabindex');
           }
         }
         if (activeId === draggable.id) {
@@ -229,10 +273,8 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
       offFinish();
       removeActiveListeners();
       offBindings();
-      if (liveRegion) {
-        liveRegion.remove();
-        liveRegion = undefined;
-      }
+      announcer?.dispose();
+      announcer = undefined;
     };
   };
 }

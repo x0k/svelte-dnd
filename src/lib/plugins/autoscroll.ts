@@ -1,5 +1,18 @@
-import { currentPointOf, operations, subscribe } from '../dnd.svelte.ts';
-import type { DndPlugin, Point } from '../model.ts';
+import {
+  currentPointOf,
+  operations,
+  platformOf,
+  subscribe,
+} from '../dnd.svelte.ts';
+import type {
+  AnyPlatform,
+  Dnd,
+  PlatformElement,
+  Point,
+  Rect,
+  ScrollCapabilities,
+  Unsubscribe,
+} from '../model.ts';
 
 export interface AutoscrollOptions {
   /** Distance in px from an edge where scrolling starts. @default 40 */
@@ -8,60 +21,72 @@ export interface AutoscrollOptions {
   maxSpeed?: number;
 }
 
-function isScrollable(el: HTMLElement): boolean {
-  const style = getComputedStyle(el);
-  return (
-    (style.overflowY === 'auto' ||
-      style.overflowY === 'scroll' ||
-      style.overflowX === 'auto' ||
-      style.overflowX === 'scroll') &&
-    (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)
-  );
-}
+/**
+ * The platform capabilities autoscroll requires: the core `Platform`
+ * plus the shared `ScrollCapabilities` group (defined once in
+ * `model.ts` alongside the other capability groups), carried by its
+ * plugin type (`AutoscrollPlugin` below): the plugins array forms
+ * the end platform type the user provides to `createDnd`, and this
+ * plugin reads its capabilities from there via `platformOf`.
+ * Platform adapters satisfy this structurally (the DOM platform
+ * functions in `platforms/dom` provide them).
+ */
+export type AutoscrollPlatform<Plat extends AnyPlatform> = Plat &
+  ScrollCapabilities<PlatformElement<Plat>>;
 
 /**
- * Autoscroll: while dragging, scrolls every scrollable ancestor of the
- * element under the pointer when it is near an edge. Falls back to the
- * document scrolling element when no ancestor is scrollable. The frame
- * loop only runs while the pointer is in an edge zone — move events
- * start it, and it stops scheduling itself once nothing scrolls — so
- * idle drags away from edges cost nothing per frame.
+ * The autoscroll plugin type: generic over the context's payload
+ * and platform, constrained to platforms satisfying
+ * `AutoscrollPlatform`. A generic plugin instantiates at the
+ * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
+ * instance can be created and stored before any context exists:
+ * `const scroll = autoscroll()` usable with any suitable platform.
  */
-export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
+export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, AutoscrollPlatform<Plat>>
+) => Unsubscribe;
+
+/**
+ * Autoscroll: while dragging, scrolls every scrollable ancestor of
+ * the element under the pointer when it is near an edge. Falls back
+ * to the platform's scrolling element when no ancestor is scrollable.
+ * The frame loop only runs while the pointer is in an edge zone —
+ * move events start it, and it stops scheduling itself once nothing
+ * scrolls — so idle drags away from edges cost nothing per frame.
+ *
+ * The plugin type carries its platform requirement: the context
+ * platform must also provide the scroll capabilities for its own
+ * element type (the DOM platform functions satisfy it — star-import
+ * `platforms/dom`, or cherry-pick).
+ */
+export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   const edgeZone = options.edgeZone ?? 40;
   const maxSpeed = options.maxSpeed ?? 600;
 
-  return (dnd) => {
+  return <Data, Plat extends AnyPlatform>(
+    dnd: Dnd<Data, AutoscrollPlatform<Plat>>
+  ): Unsubscribe => {
+    type El = PlatformElement<Plat>;
+    const platform = platformOf(dnd);
     let raf = 0;
     let lastTime = 0;
     let running = false;
     // Scrollable ancestors per operation, keyed by the top element under
-    // the pointer: recomputing the chain (parent walk + `getComputedStyle`
-    // per ancestor) every frame is the expensive part, and while the
-    // pointer holds still at an edge the chain doesn't change. Rects are
-    // still read fresh each frame; the chain rebuilds when the element
-    // under the pointer changes.
+    // the pointer: recomputing the chain every frame is the expensive
+    // part, and while the pointer holds still at an edge the chain
+    // doesn't change. Rects are still read fresh each frame; the chain
+    // rebuilds when the element under the pointer changes.
     const ancestorCache = new Map<
       number,
-      { top: Element | null; scrollables: HTMLElement[] }
+      { top: El | null; scrollables: El[] }
     >();
 
-    function scrollablesAbove(
-      pointerId: number,
-      top: Element | null
-    ): HTMLElement[] {
+    function scrollablesAbove(pointerId: number, top: El | null): El[] {
       const cached = ancestorCache.get(pointerId);
       if (cached && cached.top === top) {
         return cached.scrollables;
       }
-      const scrollables: HTMLElement[] = [];
-      let node: Element | null = top;
-      while (node && node !== document.body) {
-        if (node instanceof HTMLElement && isScrollable(node)) {
-          scrollables.push(node);
-        }
-        node = node.parentElement;
-      }
+      const scrollables = top ? platform.scrollableAncestorsOf(top) : [];
       ancestorCache.set(pointerId, { top, scrollables });
       return scrollables;
     }
@@ -83,15 +108,16 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
         return;
       }
       const pointer = currentPointOf(op);
+      const viewport = platform.viewportRect();
       let nearEdge =
-        pointer.x < edgeZone ||
-        pointer.y < edgeZone ||
-        pointer.x > window.innerWidth - edgeZone ||
-        pointer.y > window.innerHeight - edgeZone;
+        pointer.x < viewport.left + edgeZone ||
+        pointer.y < viewport.top + edgeZone ||
+        pointer.x > viewport.right - edgeZone ||
+        pointer.y > viewport.bottom - edgeZone;
       if (!nearEdge) {
-        const top = document.elementFromPoint(pointer.x, pointer.y);
+        const top = platform.elementFromPoint(pointer);
         for (const node of scrollablesAbove(op.pointerId, top)) {
-          const rect = node.getBoundingClientRect();
+          const rect = platform.rectOf(node);
           if (
             pointer.x < rect.left + edgeZone ||
             pointer.x > rect.right - edgeZone ||
@@ -116,15 +142,15 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
       return Math.max(0.15, 1 - Math.max(0, distanceToEdge) / edgeZone);
     }
 
-    function scroll(
-      el: HTMLElement,
+    /** Scroll delta for one container, or `undefined` when the pointer is not near an edge. */
+    function scrollDelta(
       left: number,
       top: number,
       right: number,
       bottom: number,
       dt: number,
       pointer: Point
-    ): boolean {
+    ): { dx: number; dy: number } | undefined {
       let dx = 0;
       let dy = 0;
 
@@ -140,9 +166,25 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
         dx = edgeFactor(right - pointer.x) * maxSpeed * dt;
       }
 
-      if (dx !== 0 || dy !== 0) {
-        el.scrollLeft += dx;
-        el.scrollTop += dy;
+      return dx !== 0 || dy !== 0 ? { dx, dy } : undefined;
+    }
+
+    function scrollElement(
+      el: El,
+      rect: Rect,
+      dt: number,
+      pointer: Point
+    ): boolean {
+      const delta = scrollDelta(
+        rect.left,
+        rect.top,
+        rect.right,
+        rect.bottom,
+        dt,
+        pointer
+      );
+      if (delta) {
+        platform.scrollBy(el, delta.dx, delta.dy);
         return true;
       }
       return false;
@@ -158,33 +200,17 @@ export function autoscroll(options: AutoscrollOptions = {}): DndPlugin {
         seen = true;
         const pointer = currentPointOf(op);
         let scrolled = false;
-        const top = document.elementFromPoint(pointer.x, pointer.y);
+        const top = platform.elementFromPoint(pointer);
         for (const node of scrollablesAbove(op.pointerId, top)) {
-          const rect = node.getBoundingClientRect();
           scrolled =
-            scroll(
-              node,
-              rect.left,
-              rect.top,
-              rect.right,
-              rect.bottom,
-              dt,
-              pointer
-            ) || scrolled;
+            scrollElement(node, platform.rectOf(node), dt, pointer) || scrolled;
         }
         if (!scrolled) {
-          const scrolling = document.scrollingElement;
-          if (scrolling instanceof HTMLElement) {
+          const scrolling = platform.scrollingElement();
+          if (scrolling) {
             scrolled =
-              scroll(
-                scrolling,
-                0,
-                0,
-                window.innerWidth,
-                window.innerHeight,
-                dt,
-                pointer
-              ) || scrolled;
+              scrollElement(scrolling, platform.viewportRect(), dt, pointer) ||
+              scrolled;
           }
         }
         if (scrolled) {

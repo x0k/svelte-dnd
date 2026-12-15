@@ -23,7 +23,7 @@ export interface CollisionInput {
 /** Returns a score (lower is better) or `null` when there is no hit. */
 export type CollisionDetector = (
   input: CollisionInput,
-  rect: DOMRect
+  rect: Rect
 ) => number | null;
 
 /** Structural rect for geometry helpers; `DOMRect` satisfies it. */
@@ -32,6 +32,16 @@ export interface RectLike {
   readonly left: number;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * A rect with edges resolved — the shape detectors and platform rect
+ * providers work with. `DOMRect` satisfies it, but platform adapters
+ * for non-DOM renderers can return plain objects instead.
+ */
+export interface Rect extends RectLike {
+  readonly right: number;
+  readonly bottom: number;
 }
 
 /**
@@ -80,38 +90,10 @@ export const closestCenter: CollisionDetector = ({ point }, rect) => {
 };
 
 // ── Geometry helpers ──
-
-/**
- * Viewport rect of an element's layout box, ignoring CSS transforms.
- * `getBoundingClientRect` includes in-flight FLIP/transition transforms:
- * mid-animation the visual rects overlap neighbours and leave phantom
- * gaps, so hit tests and midpoint checks against them resolve to the
- * wrong element (or none). The layout slot is what a pointer is
- * logically over — and what the final layout will be. (`offset*`
- * geometry is transform-free; the parent terms account for borders and
- * scroll of offset ancestors, the final term for window scroll.)
- */
-export function layoutRect(el: HTMLElement): DOMRect {
-  let top = 0;
-  let left = 0;
-  for (let node: HTMLElement | null = el; node;) {
-    top += node.offsetTop;
-    left += node.offsetLeft;
-    const parent = node.offsetParent as HTMLElement | null;
-    if (parent) {
-      top += parent.clientTop - parent.scrollTop;
-      left += parent.clientLeft - parent.scrollLeft;
-    }
-    node = parent;
-  }
-  const scroller = document.scrollingElement;
-  return new DOMRect(
-    left - (scroller?.scrollLeft ?? 0),
-    top - (scroller?.scrollTop ?? 0),
-    el.offsetWidth,
-    el.offsetHeight
-  );
-}
+//
+// These are platform-abstract: they work on any rect-like values a
+// platform measures. The DOM-specific layout measurement (`layoutRect`)
+// lives in the DOM platform adapter (`platforms/dom`), not here.
 
 /** Centre point of a rect. */
 export function midpoint(rect: RectLike): Point {

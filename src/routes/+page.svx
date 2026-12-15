@@ -16,7 +16,7 @@ A small, headless drag-and-drop engine for Svelte 5. No classes, no public state
 npm install @x0k/svelte-dnd
 ```
 
-Requires Svelte 5 (`^5.0.0` peer dependency).
+Requires Svelte 5.
 
 ## Demos
 
@@ -28,12 +28,12 @@ Requires Svelte 5 (`^5.0.0` peer dependency).
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
 
-  import { createDnd, drag, drop, isDragged, isOver } from '@x0k/svelte-dnd';
+  import { createDnd, drag, drop, isDragged, isOver, itemType } from '@x0k/svelte-dnd';
   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
   import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { createSortableLists } from '@x0k/svelte-dnd/sortable';
-  import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+  import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
   interface Item {
     id: string;
@@ -49,8 +49,9 @@ Requires Svelte 5 (`^5.0.0` peer dependency).
 
   let portalEl: HTMLDivElement | undefined;
 
-  const dnd = createDnd<Item>({
-    resolveTarget,
+  const dnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
     plugins: [
       pointerSensor(),
       ghost({ portalTo: () => portalEl }),
@@ -140,12 +141,12 @@ Requires Svelte 5 (`^5.0.0` peer dependency).
 
   import { createDnd, createDraggable, deltaOf, drag } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-  import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+  import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
   // target and no ghost. Its own context, so it cannot interact with the board.
   const resizerDnd = createDnd({
-    resolveTarget,
+    platform,
     plugins: [pointerSensor()],
   });
 
@@ -206,7 +207,7 @@ Advanced plugin authors can deliberately import the symbol keys from `@x0k/svelt
 
 ### One payload type per context
 
-`createDnd<Data>()` — use a union or a base interface when different kinds of items travel through one context.
+One payload type per context (`createDnd({ platform, itemType: itemType<Data>() })`) — use a union or a base interface when different kinds of items travel through one context.
 
 ### Free functions
 

@@ -1,7 +1,23 @@
-import { moveDrag, operations, startDrag, stopDrag } from '../dnd.svelte.ts';
+import {
+  moveDrag,
+  operations,
+  platformOf,
+  startDrag,
+  stopDrag,
+} from '../dnd.svelte.ts';
 import { withDraggableBindings } from '../draggable-bindings.ts';
 import { handlesOf, isDisabled } from '../entities.svelte.ts';
-import type { DndPlugin, Draggable, Unsubscribe } from '../model.ts';
+import type {
+  AnyPlatform,
+  Dnd,
+  Draggable,
+  KeyInputCapabilities,
+  NativeEvent,
+  PlatformElement,
+  PointerGesture,
+  PointerInputCapabilities,
+  Unsubscribe,
+} from '../model.ts';
 
 export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
@@ -34,20 +50,54 @@ const INPUT_SELECTOR =
   'input,textarea,select,option,[contenteditable]:not([contenteditable="false"])';
 
 /**
+ * The platform capabilities the pointer sensor requires: the core
+ * `Platform` plus the shared `PointerInputCapabilities` and
+ * `KeyInputCapabilities` groups (defined once in `model.ts` alongside
+ * the other capability groups; the key group is shared with the
+ * keyboard sensor). All input goes through these — subscribing to
+ * pointer/key/click/contextmenu gestures, selector matching (`closest`/
+ * `contains`), pointer capture and `touch-action` — so the sensor is
+ * platform-independent given an adapter (the DOM adapter in
+ * `platforms/dom` provides them). Carried by the plugin type
+ * (`PointerSensorPlugin` below).
+ */
+export type PointerSensorPlatform<Plat extends AnyPlatform> = Plat &
+  PointerInputCapabilities<PlatformElement<Plat>> &
+  KeyInputCapabilities<PlatformElement<Plat>>;
+
+/**
+ * The pointer sensor plugin type: generic over the context's payload
+ * and platform, constrained to platforms satisfying
+ * `PointerSensorPlatform`. A generic plugin instantiates at the
+ * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
+ * instance can be created and stored before any context exists:
+ * `const sensor = pointerSensor()` usable with any suitable platform.
+ */
+export type PointerSensorPlugin = <Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, PointerSensorPlatform<Plat>>
+) => Unsubscribe;
+
+/**
  * Pointer sensor: binds `pointerdown` on every registered draggable element
  * (and its handle, if any), applies an activation threshold/delay, tracks
- * pointer movement on `window` (coalesced to one move per animation frame),
+ * pointer movement globally (coalesced to one move per animation frame),
  * and cancels on Escape/contextmenu. Handles, interactive-element ignoring,
  * multi-pointer drags and click suppression after a drag are included.
  */
-export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
+export function pointerSensor(
+  options: PointerSensorOptions = {}
+): PointerSensorPlugin {
   const thresholdSq = (options.threshold ?? 4) ** 2;
   const delay = options.delay ?? 0;
   const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
     ','
   );
 
-  return (dnd): Unsubscribe => {
+  return <Data, Plat extends AnyPlatform>(
+    dnd: Dnd<Data, PointerSensorPlatform<Plat>>
+  ): Unsubscribe => {
+    type El = PlatformElement<Plat>;
+    const platform = platformOf(dnd);
     const activePointers = new Map<string, number>();
     // Pointer ids with a pending/active gesture on *any* draggable: a
     // pointerdown that bubbles through nested draggables must start only
@@ -55,16 +105,12 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
     // while distinct pointers may still drag concurrently.
     const activePointerIds = new Set<number>();
     const activeDrags = new Set<() => void>();
-    let suppressClickHandler: ((event: Event) => void) | undefined;
+    let suppressClickOff: Unsubscribe | undefined;
     let suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
 
     function clearSuppressedClick() {
-      if (suppressClickHandler) {
-        window.removeEventListener('click', suppressClickHandler, {
-          capture: true,
-        });
-        suppressClickHandler = undefined;
-      }
+      suppressClickOff?.();
+      suppressClickOff = undefined;
       if (suppressClickTimer !== undefined) {
         clearTimeout(suppressClickTimer);
         suppressClickTimer = undefined;
@@ -72,17 +118,17 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
     }
 
     function suppressClick() {
-      if (suppressClickHandler) {
+      if (suppressClickOff) {
         return;
       }
-      suppressClickHandler = (event) => {
-        clearSuppressedClick();
-        event.stopImmediatePropagation();
-        event.preventDefault();
-      };
-      window.addEventListener('click', suppressClickHandler, {
-        capture: true,
-      });
+      suppressClickOff = platform.onClick(
+        (event) => {
+          clearSuppressedClick();
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        },
+        { capture: true }
+      );
       // Bound the suppression: a real click follows its pointerup within
       // a frame or so, so anything later is an unrelated click that must
       // not be eaten. Also cleared by the plugin cleanup below.
@@ -90,9 +136,9 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
     }
 
     function onPointerDown(
-      draggable: Draggable<unknown>,
-      el: HTMLElement,
-      e: PointerEvent
+      draggable: Draggable<unknown, unknown, Plat>,
+      el: El,
+      e: PointerGesture<El>
     ) {
       if (e.button !== 0 || !e.isPrimary || isDisabled(draggable)) {
         return;
@@ -102,15 +148,15 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       }
 
       const target = e.target;
-      if (target instanceof Element && target.closest(INPUT_SELECTOR)) {
+      if (target && platform.closest(target, INPUT_SELECTOR)) {
         return;
       }
       const handles = handlesOf(draggable);
       if (handles.size > 0) {
         let inHandle = false;
-        if (target instanceof Node) {
+        if (target) {
           for (const handleEl of handles) {
-            if (handleEl.contains(target)) {
+            if (platform.contains(handleEl, target)) {
               inHandle = true;
               break;
             }
@@ -121,8 +167,8 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         }
       } else if (
         interactiveSelector &&
-        target instanceof Element &&
-        target.closest(interactiveSelector)
+        target &&
+        platform.closest(target, interactiveSelector)
       ) {
         return;
       }
@@ -135,25 +181,25 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
       e.preventDefault();
 
       try {
-        el.setPointerCapture(e.pointerId);
+        platform.capturePointer(el, e.pointerId);
       } catch {
-        // Synthetic events in tests may reference unknown pointers.
+        // Synthetic gestures in tests may reference unknown pointers.
       }
 
       activePointers.set(draggable.id, e.pointerId);
 
       const pointerId = e.pointerId;
-      const startX = e.clientX;
-      const startY = e.clientY;
+      const startX = e.point.x;
+      const startY = e.point.y;
       const downAt = performance.now();
       let started = false;
       let lastX = startX;
       let lastY = startY;
-      let pendingMove: PointerEvent | null = null;
+      let pendingMove: PointerGesture<El> | null = null;
       let rafId = 0;
       let delayTimer: ReturnType<typeof setTimeout> | undefined;
+      const offs: Unsubscribe[] = [];
 
-      const controller = new AbortController();
       const cleanup = () => {
         activeDrags.delete(cleanup);
         pendingMove = null;
@@ -165,9 +211,11 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
           clearTimeout(delayTimer);
           delayTimer = undefined;
         }
-        controller.abort();
+        for (const off of offs.splice(0)) {
+          off();
+        }
         try {
-          el.releasePointerCapture(pointerId);
+          platform.releasePointerCapture(el, pointerId);
         } catch {
           // Pointer capture may already be released.
         }
@@ -180,7 +228,7 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
 
       const activate = (x: number, y: number): boolean => {
         started = true;
-        const rect = el.getBoundingClientRect();
+        const rect = platform.rectOf(el);
         const op = startDrag(dnd, {
           pointerId,
           sourceId: draggable.id,
@@ -203,28 +251,23 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         return true;
       };
 
-      const handleMove = (moveEvent: PointerEvent) => {
-        lastX = moveEvent.clientX;
-        lastY = moveEvent.clientY;
+      const handleMove = (moveEvent: PointerGesture<El>) => {
+        lastX = moveEvent.point.x;
+        lastY = moveEvent.point.y;
         if (!started) {
           if (delay > 0 && performance.now() - downAt < delay) {
             return;
           }
-          const dx = moveEvent.clientX - startX;
-          const dy = moveEvent.clientY - startY;
+          const dx = moveEvent.point.x - startX;
+          const dy = moveEvent.point.y - startY;
           if (dx * dx + dy * dy < thresholdSq) {
             return;
           }
-          if (!activate(moveEvent.clientX, moveEvent.clientY)) {
+          if (!activate(moveEvent.point.x, moveEvent.point.y)) {
             return;
           }
         }
-        moveDrag(
-          dnd,
-          pointerId,
-          { x: moveEvent.clientX, y: moveEvent.clientY },
-          moveEvent
-        );
+        moveDrag(dnd, pointerId, moveEvent.point, moveEvent.nativeEvent);
       };
 
       const flushPendingMove = () => {
@@ -270,7 +313,7 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         }
       };
 
-      const onMove = (e: PointerEvent) => {
+      const onMove = (e: PointerGesture<El>) => {
         if (e.pointerId !== pointerId) {
           return;
         }
@@ -280,7 +323,7 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         }
       };
 
-      const finish = (canceled: boolean, event?: Event) => {
+      const finish = (canceled: boolean, event?: NativeEvent) => {
         // A move that arrived before pointerup still counts: flush it
         // (it may activate) before stopping, mirroring event order. On
         // cancel the frame-queued move is discarded instead (dnd-kit
@@ -302,76 +345,67 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         }
       };
 
-      window.addEventListener('pointermove', onMove, {
-        signal: controller.signal,
-      });
-      window.addEventListener(
-        'pointerup',
-        (e) => {
+      offs.push(platform.onPointerMove(onMove));
+      offs.push(
+        platform.onPointerUp((e) => {
           if (e.pointerId === pointerId) {
-            finish(false, e);
+            finish(false, e.nativeEvent);
           }
-        },
-        { signal: controller.signal }
+        })
       );
-      window.addEventListener(
-        'pointercancel',
-        (e) => {
+      offs.push(
+        platform.onPointerCancel((e) => {
           if (e.pointerId === pointerId) {
-            finish(true, e);
+            finish(true, e.nativeEvent);
           }
-        },
-        { signal: controller.signal }
+        })
       );
-      window.addEventListener(
-        'keydown',
-        (e) => {
+      offs.push(
+        platform.onKeyDown((e) => {
           if (e.key === 'Escape') {
             finish(true);
           }
-        },
-        { signal: controller.signal }
+        })
       );
-      window.addEventListener(
-        'contextmenu',
-        (e) => {
+      offs.push(
+        platform.onContextMenu((e) => {
           e.preventDefault();
-          finish(true, e);
-        },
-        { signal: controller.signal }
+          finish(true, e.nativeEvent);
+        })
       );
     }
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
-      const gestureTargets = [el];
+      const gestureTargets: El[] = [el];
       for (const handleEl of handlesOf(draggable)) {
         if (handleEl !== el) {
           gestureTargets.push(handleEl);
         }
       }
-      const previousTouchActions = gestureTargets.map(
-        (target) => target.style.touchAction
+      const previousTouchActions = gestureTargets.map((target) =>
+        platform.touchActionOf(target)
       );
       for (const target of gestureTargets) {
-        target.style.touchAction = 'none';
+        platform.setTouchAction(target, 'none');
       }
-      const listener = (e: PointerEvent) => onPointerDown(draggable, el, e);
+      const listener = (e: PointerGesture<El>) =>
+        onPointerDown(draggable, el, e);
       // Bind handles directly: they may live outside the draggable's
       // subtree (a handle inside it bubbles to `el` as well; the
       // `activePointers` guard in `onPointerDown` dedupes that path).
-      for (const target of gestureTargets) {
-        target.addEventListener('pointerdown', listener);
-      }
+      const offs = gestureTargets.map((target) =>
+        platform.onPointerDown(target, listener)
+      );
       return () => {
-        for (const target of gestureTargets) {
-          target.removeEventListener('pointerdown', listener);
+        for (const off of offs) {
+          off();
         }
         // Restore only the values we set; leave consumer changes made
         // while bound untouched.
         for (let i = 0; i < gestureTargets.length; i++) {
           const target = gestureTargets[i];
-          if (target.style.touchAction === 'none') {
-            target.style.touchAction = previousTouchActions[i] ?? '';
+          if (platform.touchActionOf(target) === 'none') {
+            platform.setTouchAction(target, previousTouchActions[i] ?? '');
           }
         }
       };

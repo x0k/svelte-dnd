@@ -13,24 +13,28 @@ const droppable = createDroppable(dnd, {
 });
 ```
 
-Targeting is a required `createDnd` option: the installed `resolveTarget` fully owns it, and returning `undefined` means "no target". The default strategy (priority first, then detector score) lives at `@x0k/svelte-dnd/targeting`, next to `collisions(dnd, op)` (the full ranked detector scores):
+Targeting is owned by the platform: the `resolveTarget` capability of the platform passed to `createDnd` fully owns it, and returning `undefined` means "no target". The default strategy (priority first, then detector score) is `resolveTarget` at `@x0k/svelte-dnd/targeting` — the DOM adapter exports it specialized as its ready-made `resolveTarget` as part of its `platform` from `@x0k/svelte-dnd/platforms/dom`. To customize targeting, pass a platform object whose `resolveTarget` wraps or replaces the default. Next to it, `collisions(dnd, op)` exposes the full ranked detector scores:
 
 ```ts
 import { createDnd } from '@x0k/svelte-dnd';
-import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
 const dnd = createDnd({
-  resolveTarget: (dnd, op) => {
-    const candidate = resolveTarget(dnd, op); // default strategy
-    return isForbidden(candidate) ? undefined : candidate;
+  platform: {
+    ...platform,
+    resolveTarget: (dnd, op) => {
+      const candidate = platform.resolveTarget(dnd, op); // default strategy
+      return isForbidden(candidate) ? undefined : candidate;
+    },
   },
 });
 ```
 
-Geometry helpers on the collision subpath: `layoutRect(el)` (layout box ignoring CSS transforms — use instead of `getBoundingClientRect` for hit tests while FLIP animations are in flight), `midpoint(rect)` and `insertionIndex(point, rects, axis?)` (first rect whose midpoint is past the point, for precise placement).
+Geometry helpers on the collision subpath: `midpoint(rect)` and `insertionIndex(point, rects, axis?)` (first rect whose midpoint is past the point, for precise placement) — these are platform-abstract and work on any measured rects. The DOM platform adds `layoutRect(el)` at `@x0k/svelte-dnd/platforms/dom` (layout box ignoring CSS transforms — use instead of `getBoundingClientRect` for hit tests while FLIP animations are in flight).
 
 ```ts
-import { insertionIndex, layoutRect } from '@x0k/svelte-dnd/collision';
+import { insertionIndex } from '@x0k/svelte-dnd/collision';
+import { layoutRect } from '@x0k/svelte-dnd/platforms/dom';
 
 const rect = layoutRect(el);
 const index = insertionIndex(point, rects, 'y');

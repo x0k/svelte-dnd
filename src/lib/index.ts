@@ -1,5 +1,6 @@
 export {
   createDnd,
+  itemType,
   currentPointOf,
   deltaOf,
   draggables,
@@ -8,6 +9,7 @@ export {
   operation,
   operations,
   ownerOf,
+  platformOf,
   positionOf,
   shapeOf,
   sourceOf,
@@ -39,15 +41,32 @@ export {
 } from './entities.svelte.ts';
 // Auxiliary modules are intentionally not re-exported here: they are
 // published as package subpath entry points (see the `exports` map in
-// package.json) — the default targeting strategy
-// (`@x0k/svelte-dnd/targeting`, passed to `createDnd({ resolveTarget })`),
+// package.json) — the targeting-strategy factory
+// (`@x0k/svelte-dnd/targeting`: `resolveTarget`),
 // collision detectors/geometry (`@x0k/svelte-dnd/collision`), list
 // utilities (`@x0k/svelte-dnd/list`), modifiers
-// (`@x0k/svelte-dnd/modifiers`), plugins
-// (`@x0k/svelte-dnd/plugins/*`), and the sortable preset
-// (`@x0k/svelte-dnd/sortable`). This barrel stays core-only.
+// (`@x0k/svelte-dnd/modifiers`), platform adapters
+// (`@x0k/svelte-dnd/platforms/*` — DOM capability functions +
+// `resolveTarget` in `platforms/dom`, star-imported as the
+// platform object or cherry-picked per plugin requirements and
+// passed explicitly to `createDnd`), plugins
+// (`@x0k/svelte-dnd/plugins/*`), and the
+// sortable preset (`@x0k/svelte-dnd/sortable`). This barrel stays
+// core-only.
 export type {
+  ActivationGesture,
+  AddClasses,
+  Announcer,
+  AnnouncerCapabilities,
+  AnyPlatform,
+  AppendChild,
+  AttributeOf,
+  CapturePointer,
+  CloneElement,
+  Closest,
   Collision,
+  Contains,
+  CreateAnnouncer,
   CollisionDetector,
   CollisionInput,
   DeepReadonly,
@@ -63,6 +82,11 @@ export type {
   DndPlugin,
   DndSnapshot,
   DragOperation,
+  DescendantsWithAttribute,
+  ElementCapabilities,
+  ElementFromPoint,
+  FeedbackCapabilities,
+  FocusElement,
   DragStatus,
   Draggable,
   DraggableOptions,
@@ -72,14 +96,52 @@ export type {
   DroppableMoveContext,
   DroppableOptions,
   DropHooks,
+  GenericResolveTarget,
+  IsAttached,
+  KeyGesture,
+  KeyInputCapabilities,
+  LayoutCapabilities,
+  LayoutRectOf,
+  ListenOptions,
+  NativeEvent,
+  OnClick,
+  OnContextMenu,
+  OnKeyDown,
+  OnKeyUp,
+  OnPointerCancel,
+  OnPointerDown,
+  OnPointerMove,
+  OnPointerUp,
+  Platform,
+  PlatformElement,
+  PointerGesture,
+  PointerInputCapabilities,
   Point,
   PositionSnapshot,
+  Rect,
+  RectLike,
+  RectOf,
   RegistryEvent,
   RegistryListener,
+  ReleasePointerCapture,
+  RemoveAttribute,
+  RemoveElement,
+  RootElement,
+  ScrollBy,
+  ScrollCapabilities,
+  ScrollableAncestorsOf,
+  ScrollingElement,
+  SetAttribute,
+  SetStyles,
+  SetTouchAction,
   Shape,
   StartOperationInit,
   StopOperationOptions,
   StopReason,
+  TabIndexOf,
   TargetResolver,
+  TextContentOf,
+  TouchActionOf,
   Unsubscribe,
+  ViewportRect,
 } from './model.ts';

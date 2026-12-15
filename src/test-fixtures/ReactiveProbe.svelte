@@ -9,10 +9,10 @@
     isOver,
   } from '#lib/index.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
-  import { resolveTarget } from '#lib/targeting.js';
+  import * as platform from '#lib/platforms/dom.js';
 
   const dnd = createDnd({
-    resolveTarget,
+    platform,
     plugins: [pointerSensor()],
   });
   const draggable = createDraggable(dnd, {

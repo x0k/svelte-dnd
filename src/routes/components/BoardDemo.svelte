@@ -3,12 +3,19 @@
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
 
-  import { createDnd, drag, drop, isDragged, isOver } from '#lib/index.js';
+  import {
+    createDnd,
+    drag,
+    drop,
+    isDragged,
+    isOver,
+    itemType,
+  } from '#lib/index.js';
   import { ghost } from '#lib/plugins/ghost.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists } from '#lib/sortable.js';
-  import { resolveTarget } from '#lib/targeting.js';
+  import * as platform from '#lib/platforms/dom.js';
 
   interface Item {
     id: string;
@@ -24,8 +31,9 @@
 
   let portalEl: HTMLDivElement | undefined;
 
-  const dnd = createDnd<Item>({
-    resolveTarget,
+  const dnd = createDnd({
+    itemType: itemType<Item>(),
+    platform,
     plugins: [
       pointerSensor(),
       ghost({ portalTo: () => portalEl }),
@@ -50,7 +58,7 @@
   const sortable = createSortableLists(dnd, {
     lists: () => columns,
     onListsChange: (next) => {
-      columns = next as Record<ColumnId, Item[]>;
+      columns = next;
     },
   });
 

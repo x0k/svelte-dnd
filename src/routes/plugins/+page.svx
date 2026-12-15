@@ -3,15 +3,16 @@
 A plugin is `(dnd) => Unsubscribe`, receiving only the public function API. A factory must not throw after acquiring resources unless it cleans up first, and the returned cleanup must be idempotent and must not throw; disposal stops active operations, marks the context disposed, then runs cleanups in plugin order — plugins own their errors. The same applies to `subscribe` handlers and entity hooks (`onStart`, `onMove`, `onEnter`, `onDrop`, …): they run synchronously inside `startDrag`/`moveDrag`/`stopDrag` and must not throw — the library does not catch consumer errors, so a throw propagates to the caller (for `startDrag`, the operation is already registered; recover via `stopDrag`).
 
 ```ts
-import { createDnd } from '@x0k/svelte-dnd';
+import { createDnd, itemType } from '@x0k/svelte-dnd';
 import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
 import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-const dnd = createDnd<Item>({
-  resolveTarget,
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
   plugins: [
     pointerSensor({ threshold: 4, delay: 0 }),
     keyboardSensor({ step: 24 }),
@@ -25,15 +26,18 @@ const dnd = createDnd<Item>({
 - **`keyboardSensor({ step = 24, announce = true })`** — Space/Enter picks up, arrows move (Shift = ×4), Space/Enter drops, Escape cancels, with polite live-region announcements.
 - **`ghost({ portalTo?, class?, zIndex? })`** — fixed-position clone following the pointer, preserving the grab offset.
 - **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document).
+
+All four plugins are platform-generic: each declares the platform requirement it needs as an intersection of the context's platform type with the shared capability groups defined in `model.ts` for that platform's element type (`ScrollCapabilities`, `PointerInputCapabilities`, `KeyInputCapabilities`, `ElementCapabilities`, `FeedbackCapabilities`, `AnnouncerCapabilities`, on top of the core `Platform`), and reads them via `platformOf(dnd)`. Star-importing `platforms/dom` satisfies every group; a cherry-picked platform must carry the groups its plugins require, which `createDnd` checks at compile time. Sensors hand normalized gestures (`PointerGesture` / `KeyGesture`) to plugin code and forward the platform's native event (a `PointerEvent` for DOM) opaquely as the `event` of move/drop payloads.
 - **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')` and `snapToGrid(size)` from `@x0k/svelte-dnd/modifiers`.
 
 ```ts
-import { createDnd, createDraggable } from '@x0k/svelte-dnd';
+import { createDnd, createDraggable, itemType } from '@x0k/svelte-dnd';
 import { restrictToAxis, snapToGrid } from '@x0k/svelte-dnd/modifiers';
 
 // Context-level: applies to every drag in this context.
-const dnd = createDnd<Item>({
-  resolveTarget,
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
   modifiers: [snapToGrid(16)],
 });
 
@@ -47,11 +51,15 @@ const resizer = createDraggable(dnd, {
 A custom plugin is the same shape — a function receiving the context:
 
 ```ts
-import { createDnd, subscribe, type DndPlugin } from '@x0k/svelte-dnd';
-import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+import { createDnd, itemType, subscribe, type DndPlugin } from '@x0k/svelte-dnd';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-const logger: DndPlugin = (dnd) =>
+const logger: DndPlugin<Item> = (dnd) =>
   subscribe(dnd, 'finish', ({ reason }) => log(reason));
 
-const dnd = createDnd<Item>({ resolveTarget, plugins: [logger] });
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
+  plugins: [logger],
+});
 ```

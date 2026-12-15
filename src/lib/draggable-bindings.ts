@@ -1,6 +1,12 @@
 import { draggables, subscribeRegistry } from './dnd.svelte.ts';
 import { elementOf } from './entities.svelte.ts';
-import type { Dnd, Draggable, Unsubscribe } from './model.ts';
+import type {
+  AnyPlatform,
+  Dnd,
+  Draggable,
+  PlatformElement,
+  Unsubscribe,
+} from './model.ts';
 
 /**
  * Shared per-draggable binding lifecycle for sensors: binds every currently
@@ -12,15 +18,18 @@ import type { Dnd, Draggable, Unsubscribe } from './model.ts';
  * Internal helper (not re-exported from the barrel): it exists so sensor
  * plugins don't each re-implement bind/unbind bookkeeping.
  */
-export function withDraggableBindings<Data>(
-  dnd: Dnd<Data>,
+export function withDraggableBindings<
+  Data,
+  Plat extends AnyPlatform = AnyPlatform,
+>(
+  dnd: Dnd<Data, Plat>,
   bindOne: (
-    draggable: Draggable<unknown>,
-    element: HTMLElement
+    draggable: Draggable<unknown, unknown, Plat>,
+    element: PlatformElement<Plat>
   ) => (() => void) | void
 ): Unsubscribe {
   const cleanups = new Map<string, () => void>();
-  const boundEls = new Map<string, HTMLElement>();
+  const boundEls = new Map<string, PlatformElement<Plat>>();
 
   function unbind(id: string): void {
     const cleanup = cleanups.get(id);
@@ -32,7 +41,7 @@ export function withDraggableBindings<Data>(
     cleanup();
   }
 
-  function bind(draggable: Draggable<unknown>): void {
+  function bind(draggable: Draggable<unknown, unknown, Plat>): void {
     const el = elementOf(draggable);
     if (!el) {
       return;

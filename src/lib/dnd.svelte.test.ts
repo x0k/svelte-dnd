@@ -1,11 +1,7 @@
 import { tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import {
-  closestCenter,
-  layoutRect,
-  rectIntersection,
-} from './helpers/collision.ts';
+import { closestCenter, rectIntersection } from './helpers/collision.ts';
 import {
   accepts,
   createDnd,
@@ -43,7 +39,12 @@ import {
   updateShape,
 } from './index.ts';
 import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
-import { collisions, resolveTarget } from './targeting.ts';
+import { collisions } from './targeting.ts';
+import * as platform from './platforms/dom.ts';
+import { resolveTarget, layoutRect } from './platforms/dom.ts';
+
+type DomPlatform = typeof platform;
+
 import { autoscroll } from './plugins/autoscroll.ts';
 import { ghost } from './plugins/ghost.ts';
 import { keyboardSensor } from './plugins/keyboard-sensor.ts';
@@ -55,6 +56,8 @@ import type {
   Draggable,
   DndPlugin,
   DroppableOptions,
+  NativeEvent,
+  Platform,
 } from './index.ts';
 
 interface Item {
@@ -95,10 +98,16 @@ function fireKey(el: Element, key: string, init: KeyboardEventInit = {}) {
 }
 
 function setup(
-  plugins: NonNullable<Parameters<typeof createDnd>[0]>['plugins'] = [],
-  droppableOptions: Omit<DroppableOptions<Item, Item>, 'id'> = {}
+  plugins: DndPlugin<Item, DomPlatform>[] = [],
+  droppableOptions: Omit<
+    DroppableOptions<Item, Item, Item, DomPlatform>,
+    'id'
+  > = {}
 ) {
-  const dnd = createDnd<Item>({ resolveTarget, plugins });
+  const dnd = createDnd({
+    platform,
+    plugins,
+  });
   const sourceEl = document.createElement('div');
   const targetEl = document.createElement('div');
   sourceEl.style.cssText =
@@ -111,7 +120,7 @@ function setup(
     id: 'src',
     data: () => ({ value: 42 }),
   });
-  const droppable = createDroppable<Item, Item>(dnd, {
+  const droppable = createDroppable<Item, Item, Item, DomPlatform>(dnd, {
     id: 'dst',
     ...droppableOptions,
   });
@@ -463,8 +472,8 @@ describe('dnd', () => {
     >();
     expect(payloadOf(draggable)).toEqual({ value: 42 });
     expect(isDragged(draggable)).toBe(true);
-    expectTypeOf(ownerOf(draggable)).toEqualTypeOf<Dnd<Item>>();
-    expectTypeOf(ownerOf(op)).toEqualTypeOf<Dnd<Item>>();
+    expectTypeOf(ownerOf(draggable)).toEqualTypeOf<Dnd<Item, DomPlatform>>();
+    expectTypeOf(ownerOf(op)).toEqualTypeOf<Dnd<Item, DomPlatform>>();
     expect(ownerOf(draggable)).toBe(dnd);
     expect(ownerOf(op)).toBe(dnd);
 
@@ -508,7 +517,7 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
-      resolveTarget,
+      platform,
       plugins: [pointerSensor(), ghost({ portalTo: () => portal })],
     });
     const sourceEl = document.createElement('div');
@@ -565,7 +574,7 @@ describe('dnd', () => {
   });
 
   it('should thread payload types from the context', () => {
-    const typedPlugin: DndPlugin<Item> = (dnd) => {
+    const typedPlugin: DndPlugin<Item, DomPlatform> = (dnd) => {
       const op = operation(dnd);
       if (op) {
         expectTypeOf(payloadOf(sourceOf(op))).toEqualTypeOf<
@@ -575,10 +584,10 @@ describe('dnd', () => {
       return () => {};
     };
     const dnd = createDnd({
-      resolveTarget,
+      platform,
       plugins: [typedPlugin],
     });
-    expectTypeOf(dnd).toEqualTypeOf<Dnd<Item>>();
+    expectTypeOf(dnd).toEqualTypeOf<Dnd<Item, DomPlatform>>();
 
     const el = document.createElement('div');
     const draggable = createDraggable(dnd, {
@@ -616,7 +625,9 @@ describe('dnd', () => {
   });
 
   it('should notify registry subscribers on registration', () => {
-    const dnd = createDnd({ resolveTarget });
+    const dnd = createDnd({
+      platform,
+    });
     const events: unknown[] = [];
     const off = subscribeRegistry(dnd, (event) => {
       if (event.type === 'draggable') {
@@ -687,8 +698,13 @@ describe('dnd', () => {
   });
 
   it('should expose entity reads for custom strategies', () => {
-    const dnd = createDnd({ resolveTarget });
-    const dpOptions: DroppableOptions<unknown> = { id: 'z' };
+    const dnd = createDnd({
+      platform,
+    });
+    const dpOptions: DroppableOptions<unknown, unknown, unknown, DomPlatform> =
+      {
+        id: 'z',
+      };
     const dp = createDroppable(dnd, dpOptions);
     const dg = createDraggable(dnd, { id: 'g' });
     const el = document.createElement('div');
@@ -714,7 +730,9 @@ describe('dnd', () => {
   });
 
   it('should evaluate disabled readers lazily', () => {
-    const dnd = createDnd({ resolveTarget });
+    const dnd = createDnd({
+      platform,
+    });
     let flag = false;
     const dp = createDroppable(dnd, {
       id: 'lazy',
@@ -728,7 +746,9 @@ describe('dnd', () => {
   });
 
   it('should expose ranked collision lists', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const elA = document.createElement('div');
     const elB = document.createElement('div');
@@ -745,7 +765,7 @@ describe('dnd', () => {
 
     const draggable = createDraggable(dnd, { id: 'src' });
     drag(draggable)(sourceEl);
-    const dropAOptions: DroppableOptions<Item> = {
+    const dropAOptions: DroppableOptions<Item, Item, Item, DomPlatform> = {
       id: 'a',
       detect: closestCenter,
     };
@@ -756,7 +776,8 @@ describe('dnd', () => {
     // Overlapping but rejects every draggable: excluded from the list.
     const dropC = createDroppable(dnd, {
       id: 'c',
-      accepts: (_draggable): _draggable is Draggable<Item> => false,
+      accepts: (_draggable): _draggable is Draggable<Item, Item, DomPlatform> =>
+        false,
     });
     drop(dropC)(elC);
 
@@ -784,17 +805,20 @@ describe('dnd', () => {
   });
 
   it('should support custom targeting built from the public API', async () => {
-    const dnd = createDnd<Item>({
-      plugins: [pointerSensor()],
-      resolveTarget: (ctx, op) => {
-        const candidate = resolveTarget(ctx, op);
-        if (!candidate) {
-          return undefined;
-        }
-        return elementOf(candidate)?.dataset.zone === 'forbidden'
-          ? undefined
-          : candidate;
+    const dnd = createDnd<Item, typeof platform>({
+      platform: {
+        ...platform,
+        resolveTarget: (ctx, op) => {
+          const candidate = platform.resolveTarget(ctx, op);
+          if (!candidate) {
+            return undefined;
+          }
+          return elementOf(candidate)?.dataset.zone === 'forbidden'
+            ? undefined
+            : candidate;
+        },
       },
+      plugins: [pointerSensor()],
     });
 
     const sourceEl = document.createElement('div');
@@ -847,7 +871,9 @@ describe('dnd', () => {
   });
 
   it('should keep records opaque: no public props besides identity', () => {
-    const dnd = createDnd({ resolveTarget });
+    const dnd = createDnd({
+      platform,
+    });
     const draggable = createDraggable(dnd, { id: 'x' });
     const droppable = createDroppable(dnd, { id: 'y' });
 
@@ -869,7 +895,9 @@ describe('dnd', () => {
 
   it('should run draggable hooks in order, onBeforeDrop before onDrop', () => {
     const order: string[] = [];
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -890,7 +918,7 @@ describe('dnd', () => {
     });
     // Global lifecycle (finish) is the monitor's job — hooks are per-entity.
     subscribe(dnd, 'finish', ({ reason }) => order.push(`finish:${reason}`));
-    const droppable = createDroppable<Item, Item>(dnd, {
+    const droppable = createDroppable<Item, Item, Item, DomPlatform>(dnd, {
       id: 'dst',
       onEnter: () => order.push('enter'),
       onMove: () => order.push('over-move'),
@@ -929,7 +957,9 @@ describe('dnd', () => {
   });
 
   it('should re-resolve the target at stop time, not trust the last move', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const elA = document.createElement('div');
     const elB = document.createElement('div');
@@ -1074,8 +1104,8 @@ describe('dnd', () => {
   });
 
   it('should restrict movement to one axis via context modifiers', async () => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [pointerSensor()],
       modifiers: [restrictToAxis('x')],
     });
@@ -1106,8 +1136,8 @@ describe('dnd', () => {
   });
 
   it('should apply per-draggable modifiers', async () => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [pointerSensor()],
     });
     const sourceEl = document.createElement('div');
@@ -1139,7 +1169,7 @@ describe('dnd', () => {
 
   it('should snap move points to a grid via modifiers', () => {
     const dnd = createDnd({
-      resolveTarget,
+      platform,
       modifiers: [snapToGrid(100)],
     });
     const op = startDrag(dnd, {
@@ -1233,8 +1263,8 @@ describe('dnd', () => {
   });
 
   it('should work with loop-recreated entities sharing a stable id', async () => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [pointerSensor()],
     });
     const sourceEl = document.createElement('div');
@@ -1255,7 +1285,7 @@ describe('dnd', () => {
     drop(droppable)(targetEl);
 
     // First render pass creates and attaches an entity…
-    const firstOptions: DraggableOptions<Item> = {
+    const firstOptions: DraggableOptions<Item, Item, DomPlatform> = {
       id: 'src',
       data: () => ({ value: 1 }),
     };
@@ -1265,7 +1295,7 @@ describe('dnd', () => {
     // …a re-render calls the factory again: memoized by id, so the stable
     // instance comes back, but the stored options are *replaced* — fresh
     // `data`/hooks win instead of the first call's closing over stale state.
-    const secondOptions: DraggableOptions<Item> = {
+    const secondOptions: DraggableOptions<Item, Item, DomPlatform> = {
       id: 'src',
       data: () => ({ value: 2 }),
     };
@@ -1301,7 +1331,9 @@ describe('dnd', () => {
   });
 
   it('should rank by priority before score (nested droppables)', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const containerEl = document.createElement('div');
     const itemEl = document.createElement('div');
@@ -1340,7 +1372,7 @@ describe('dnd', () => {
   });
 
   it('should forward the stop event to drop/cancel/finish monitors', () => {
-    const seen: { type: string; event: Event | undefined }[] = [];
+    const seen: { type: string; event: NativeEvent | undefined }[] = [];
     const { dnd, dispose } = setup();
     subscribe(dnd, 'drop', ({ event }) => seen.push({ type: 'drop', event }));
     subscribe(dnd, 'cancel', ({ event }) =>
@@ -1380,7 +1412,7 @@ describe('dnd', () => {
   });
 
   it('should emit move monitors for eventless moves', () => {
-    const events: (PointerEvent | undefined)[] = [];
+    const events: (NativeEvent | undefined)[] = [];
     const { dnd, dispose } = setup();
     subscribe(dnd, 'move', ({ event }) => events.push(event));
 
@@ -1444,7 +1476,9 @@ describe('dnd', () => {
   });
 
   it('should not score droppables that cannot beat the current best priority', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const containerEl = document.createElement('div');
     const itemEl = document.createElement('div');
@@ -1486,8 +1520,8 @@ describe('dnd', () => {
   });
 
   it('should autoscroll only while the pointer is near an edge', async () => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [autoscroll()],
     });
     const container = document.createElement('div');
@@ -1540,7 +1574,9 @@ describe('dnd', () => {
   });
 
   it('should reject creation/subscription on a disposed context', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     dnd[Symbol.dispose]();
     expect(() => createDraggable(dnd, { id: 'x' })).toThrow(/disposed/);
     expect(() => createDroppable(dnd, { id: 'y' })).toThrow(/disposed/);
@@ -1822,8 +1858,8 @@ describe('dnd', () => {
   });
 
   it('should preserve an explicit negative tabindex on cleanup', () => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [keyboardSensor()],
     });
     const el = document.createElement('div');
@@ -1984,7 +2020,9 @@ describe('dnd', () => {
   });
 
   it('should notify the registry for droppables and for handle changes', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const events: unknown[] = [];
     const off = subscribeRegistry(dnd, (event) => events.push(event));
     const el = document.createElement('div');
@@ -2100,7 +2138,9 @@ describe('dnd', () => {
   });
 
   it('should read drop data lazily at drop time, preserving identity', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2173,7 +2213,9 @@ describe('dnd', () => {
   });
 
   it('should fire enter/leave/over only on target changes across A → B → none → A', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const els: Record<string, HTMLDivElement> = {};
     for (const [id, left] of [
       ['a', 200],
@@ -2237,7 +2279,9 @@ describe('dnd', () => {
   });
 
   it('should ignore a reentrant moveDrag while a drop is being delivered', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const make = (id: string, left: number) => {
       const el = document.createElement('div');
       el.style.cssText = `position:absolute;left:${left}px;top:200px;width:100px;height:100px;`;
@@ -2298,8 +2342,8 @@ describe('dnd', () => {
         order.push(`init:${name}`);
         return () => order.push(`cleanup:${name}`);
       };
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [plugin('a'), plugin('b'), plugin('c')],
     });
     expect(order).toEqual(['init:a', 'init:b', 'init:c']);
@@ -2381,7 +2425,9 @@ describe('dnd', () => {
   });
 
   it('should drop on the remaining collision when the winner is removed mid-drag', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2482,7 +2528,9 @@ describe('dnd', () => {
   });
 
   it('should honor accepts against the actual source and its mid-drag replacement', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const otherEl = document.createElement('div');
     const targetEl = document.createElement('div');
@@ -2498,7 +2546,7 @@ describe('dnd', () => {
     drag(createDraggable(dnd, { id: 'other' }))(otherEl);
     const onlySrc = createDroppable(dnd, {
       id: 'dst',
-      accepts: (candidate): candidate is Draggable<Item> =>
+      accepts: (candidate): candidate is Draggable<Item, Item, DomPlatform> =>
         candidate.id === 'src',
     });
     drop(onlySrc)(targetEl);
@@ -2527,7 +2575,8 @@ describe('dnd', () => {
     expect(targetIdOf(operation(dnd)!)).toBe('dst');
     const replaced = createDroppable(dnd, {
       id: 'dst',
-      accepts: (_candidate): _candidate is Draggable<Item> => false,
+      accepts: (_candidate): _candidate is Draggable<Item, Item, DomPlatform> =>
+        false,
     });
     expect(replaced).toBe(onlySrc);
     expect(collisions(dnd, operation(dnd)!)).toEqual([]);
@@ -2545,7 +2594,9 @@ describe('dnd', () => {
   });
 
   it('should re-rank collisions when priority or detector options are replaced mid-drag', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2618,7 +2669,9 @@ describe('dnd', () => {
   it('should target an element that is both the draggable and the droppable', () => {
     // Ported from dnd-kit's drag-event-order suite: a self-droppable
     // source still receives start before over.
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const el = document.createElement('div');
     el.style.cssText = 'position:absolute;left:0;top:0;width:50px;height:50px;';
     document.body.appendChild(el);
@@ -2647,7 +2700,9 @@ describe('dnd', () => {
   });
 
   it('should break score ties by registration order', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2678,7 +2733,9 @@ describe('dnd', () => {
   });
 
   it('should target by closestCenter from arbitrarily far away', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const nearEl = document.createElement('div');
     const farEl = document.createElement('div');
@@ -2713,7 +2770,9 @@ describe('dnd', () => {
   });
 
   it('should target by rectIntersection when the shape overlaps but the pointer is outside', () => {
-    const dnd = createDnd<Item>({ resolveTarget });
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2761,6 +2820,80 @@ describe('dnd', () => {
 
     stopDrag(dnd, 1, { canceled: true });
     dispose();
+  });
+
+  it('should exclude a disconnected closestCenter droppable everywhere, and accepts() agrees', () => {
+    // `closestCenter` never misses, so at the pointer used here (and
+    // at the origin, where a disconnected element measures as a zero
+    // rect) it would target the phantom droppable if eligibility
+    // only required having an element.
+    const { dnd, draggable, droppable, targetEl, dispose } = setup([], {
+      detect: closestCenter,
+    });
+    targetEl.remove();
+    expect(accepts(droppable, draggable)).toBe(false);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(collisions(dnd, operation(dnd)!)).toEqual([]);
+    moveDrag(dnd, 1, { x: 0, y: 0 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+
+    document.body.appendChild(targetEl);
+    expect(accepts(droppable, draggable)).toBe(true);
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
+  it('should call platform capabilities as methods (this preserved)', () => {
+    const methodPlatform: Platform<HTMLElement> = {
+      rectOf(el) {
+        return el.getBoundingClientRect();
+      },
+      isAttached(el) {
+        return this.rectOf(el).width >= 0 && el.isConnected;
+      },
+      resolveTarget(dnd, op) {
+        void this.isAttached;
+        return platform.resolveTarget(dnd, op);
+      },
+    };
+    const dnd = createDnd({ platform: methodPlatform });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    expect(accepts(droppable, draggable)).toBe(true);
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
   });
 
   it('should measure layoutRect from the layout box, ignoring transforms', () => {
@@ -3125,8 +3258,8 @@ describe('dnd', () => {
   it('should let only the inner draggable start when draggables are nested', async () => {
     // Ported from pragmatic-drag-and-drop nested draggables and
     // hello-pangea nested handles: one pointerdown, one winning drag.
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [pointerSensor()],
     });
     const outerEl = document.createElement('div');
@@ -3382,8 +3515,8 @@ describe('dnd', () => {
   it('should ignore a programmatic drag whose source has no element for the ghost', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [ghost({ portalTo: () => portal })],
     });
     // Created but never attached: there is nothing to clone.
@@ -3409,8 +3542,8 @@ describe('dnd', () => {
     contentCss: string,
     options?: Parameters<typeof autoscroll>[0]
   ) => {
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [autoscroll(options)],
     });
     const container = document.createElement('div');
@@ -3521,8 +3654,8 @@ describe('dnd', () => {
     const spacer = document.createElement('div');
     spacer.style.height = '3000px';
     document.body.appendChild(spacer);
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       plugins: [autoscroll()],
     });
     const sourceEl = document.createElement('div');
@@ -3553,8 +3686,8 @@ describe('dnd', () => {
     // library's composition semantics: context-level modifiers run
     // first, then the source's own — on every drag, for every source,
     // and they survive drag stops (nothing is destroyed per operation).
-    const dnd = createDnd<Item>({
-      resolveTarget,
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
       modifiers: [(point) => ({ x: point.x + 10, y: point.y })],
     });
     const makeEl = (top: number) => {
