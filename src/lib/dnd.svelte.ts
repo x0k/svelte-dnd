@@ -34,7 +34,7 @@ export interface CreateDndOptions<Data> {
   /**
    * The targeting strategy, required: returning `undefined` means "no
    * target". Pass the default `resolveTarget` from
-   * `svelte-dragdealer/targeting`, or a custom resolver (compose with
+   * `@x0k/svelte-dnd/targeting`, or a custom resolver (compose with
    * the default there to filter or re-score its result).
    */
   resolveTarget: TargetResolver<Data>;
@@ -216,7 +216,7 @@ export function createDnd<Data>(options: CreateDndOptions<Data>): Dnd<Data> {
   const assertAlive = (action: string): void => {
     if (disposedFlag) {
       throw new Error(
-        `svelte-dragdealer: cannot ${action} on a disposed context`
+        `@x0k/svelte-dnd: cannot ${action} on a disposed context`
       );
     }
   };
@@ -355,7 +355,7 @@ export function startDrag<Data>(
   const state = internals(dnd);
   if (state.disposed) {
     throw new Error(
-      'svelte-dragdealer: cannot start a drag on a disposed context'
+      '@x0k/svelte-dnd: cannot start a drag on a disposed context'
     );
   }
   // One active drag per pointer and per source: cancel any incumbent

@@ -1,5 +1,5 @@
 // The default targeting strategy, published as its own subpath entry
-// point (`svelte-dragdealer/targeting`) so contexts with a custom
+// point (`@x0k/svelte-dnd/targeting`) so contexts with a custom
 // resolver never bundle it. Pass `resolveTarget` to
 // `createDnd({ resolveTarget })`, or compose with it in a custom
 // resolver. `collisions()` exposes the full ranked scoring for

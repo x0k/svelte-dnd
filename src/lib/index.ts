@@ -40,11 +40,11 @@ export {
 // Auxiliary modules are intentionally not re-exported here: they are
 // published as package subpath entry points (see the `exports` map in
 // package.json) — the default targeting strategy
-// (`svelte-dragdealer/targeting`, passed to `createDnd({ resolveTarget })`),
-// collision detectors/geometry (`svelte-dragdealer/collision`), list
-// utilities (`svelte-dragdealer/list`), modifiers
-// (`svelte-dragdealer/modifiers`), and plugins
-// (`svelte-dragdealer/plugins/*`). This barrel stays core-only.
+// (`@x0k/svelte-dnd/targeting`, passed to `createDnd({ resolveTarget })`),
+// collision detectors/geometry (`@x0k/svelte-dnd/collision`), list
+// utilities (`@x0k/svelte-dnd/list`), modifiers
+// (`@x0k/svelte-dnd/modifiers`), and plugins
+// (`@x0k/svelte-dnd/plugins/*`). This barrel stays core-only.
 export type {
   Collision,
   CollisionDetector,

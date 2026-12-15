@@ -59,7 +59,7 @@ export function createDraggable<Item, Data = Item>(
   const internals = dnd[INTERNALS];
   if (internals.disposed) {
     throw new Error(
-      'svelte-dragdealer: cannot create a draggable on a disposed context'
+      '@x0k/svelte-dnd: cannot create a draggable on a disposed context'
     );
   }
   const existing = internals.draggableCache.get(options.id);
@@ -90,7 +90,7 @@ export function createDroppable<
   const internals = dnd[INTERNALS];
   if (internals.disposed) {
     throw new Error(
-      'svelte-dragdealer: cannot create a droppable on a disposed context'
+      '@x0k/svelte-dnd: cannot create a droppable on a disposed context'
     );
   }
   const existing = internals.droppableCache.get(options.id);

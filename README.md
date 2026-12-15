@@ -1,11 +1,11 @@
-# svelte-dragdealer
+# @x0k/svelte-dnd
 
 A small, headless drag-and-drop engine for Svelte 5. No classes, no public
 state: every record is an opaque object whose internals live behind
 private symbols, reachable only through free getter/action functions.
 
 ```sh
-npm i svelte-dragdealer
+npm i @x0k/svelte-dnd
 ```
 
 ## Mental model
@@ -16,7 +16,7 @@ npm i svelte-dragdealer
   not re-exported from the entry point, so the only way in is the function
   API: `status(dnd)`, `isOver(droppable)`, `positionOf(op)`,
   `isDisabled(entity)`, `drag(entity)`, ... Advanced plugin authors can
-  import the symbol keys deliberately from `svelte-dragdealer/internals`.
+  import the symbol keys deliberately from `@x0k/svelte-dnd/internals`.
 - **One payload type per context.** `createDnd<Data>()` — use a union or a
   base interface when different kinds of items travel through one context.
 - **Free functions.** Behavior is tree-shakable: sensors, feedback and
@@ -40,10 +40,10 @@ npm i svelte-dragdealer
     drop,
     isDragged,
     isOver,
-  } from 'svelte-dragdealer';
-  import { ghost } from 'svelte-dragdealer/plugins/ghost';
-  import { pointerSensor } from 'svelte-dragdealer/plugins/pointer-sensor';
-  import { resolveTarget } from 'svelte-dragdealer/targeting';
+  } from '@x0k/svelte-dnd';
+  import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
+  import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+  import { resolveTarget } from '@x0k/svelte-dnd/targeting';
 
   interface Item {
     id: string;
@@ -187,7 +187,7 @@ context over an unbounded id space.
 Per-droppable `detect` option; built-ins `rectContains` (default hit test,
 first hit wins ties), `rectIntersection` (negative overlap area, for large
 draggables) and `closestCenter` (nearest centre, never misses) — import them
-from `svelte-dragdealer/collision`.
+from `@x0k/svelte-dnd/collision`.
 A detector returns a score (lower wins) or `null` (miss). Resolution ranks
 by the droppable's `priority` option first (higher wins, default `0`) —
 the nesting knob: give a container a higher priority than the items inside
@@ -204,14 +204,14 @@ in flight), `midpoint(rect)`, and `insertionIndex(point, rects, axis?)`
 Targeting is a required `createDnd` option: the installed `resolveTarget`
 fully owns it — returning `undefined` means "no target". The default
 strategy (priority first, then detector score) lives at
-`svelte-dragdealer/targeting`, next to `collisions(dnd, op)`, the full
+`@x0k/svelte-dnd/targeting`, next to `collisions(dnd, op)`, the full
 ranked detector scores; pass `resolveTarget` from there for default
 targeting (as in the quick start), or compose a custom resolver with it.
 Keeping the default in its own entry point means custom-resolver
 contexts never bundle its scoring code:
 
 ```ts
-import { resolveTarget } from 'svelte-dragdealer/targeting';
+import { resolveTarget } from '@x0k/svelte-dnd/targeting';
 
 const dnd = createDnd({
   resolveTarget: (dnd, op) => {
@@ -232,10 +232,10 @@ entities during teardown), then marks the context disposed and runs
 cleanups in plugin order without isolating failures — a throwing hook or
 cleanup propagates and later work may not run. Plugins own their errors.
 Bundled plugins are published as subpath entry points
-(`svelte-dragdealer/plugins/pointer-sensor`, `…/ghost`, `…/autoscroll`,
+(`@x0k/svelte-dnd/plugins/pointer-sensor`, `…/ghost`, `…/autoscroll`,
 `…/keyboard-sensor`) and are deliberately not re-exported from the barrel.
 Custom plugins that truly need the symbol keys can import them from
-`svelte-dragdealer/internals` — day-to-day plugins should stay on the
+`@x0k/svelte-dnd/internals` — day-to-day plugins should stay on the
 public API above.
 
 - `pointerSensor({ threshold = 4, delay = 0, interactive? })` — pointer
@@ -249,7 +249,7 @@ public API above.
   `createDnd({ resolveTarget, modifiers })`, then per-draggable via its `modifiers`
   option) — the operation-level transform pipeline monitor subscribers
   cannot provide from outside. Factories exported from
-  `svelte-dragdealer/modifiers`: `restrictToAxis('x' | 'y')`,
+  `@x0k/svelte-dnd/modifiers`: `restrictToAxis('x' | 'y')`,
   `snapToGrid(size)`.
 - `keyboardSensor({ step = 24, announce = true })` — Space/Enter picks up,
   arrows move (Shift = ×4), Space/Enter drops, Escape cancels; polite
@@ -259,7 +259,7 @@ public API above.
 - `autoscroll({ edgeZone = 40, maxSpeed = 600 })` — edge-zone scrolling of
   scrollable ancestors (falling back to the document) during drags.
 
-**Sortable preset** (`svelte-dragdealer/plugins/sortable`, a factory rather
+**Sortable preset** (`@x0k/svelte-dnd/plugins/sortable`, a factory rather
 than a plugin): `createSortableList(dnd, { items, onItemsChange })` for a
 single list or `createSortableLists(dnd, { lists, onListsChange })` for
 several, with `axis`/`live` options.
@@ -273,7 +273,7 @@ restores the whole lists and can overwrite another drag's live
 reorders — concurrent sortable drags are not supported). Dispose the
 sortable (`sortable[Symbol.dispose]()`) before the context.
 Underneath it use the immutable list utilities from
-`svelte-dragdealer/list` directly when you roll your own:
+`@x0k/svelte-dnd/list` directly when you roll your own:
 `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)`,
 `removeItem(items, id)` — each returns a new array, or the original
 reference when the move is a no-op.
@@ -287,8 +287,8 @@ instance _is_ the entity lifetime; re-renders replace its options):
 ```svelte
 <!-- SortableRow.svelte -->
 <script lang="ts">
-  import { drag, drop, isDragged } from 'svelte-dragdealer';
-  import type { SortableList } from 'svelte-dragdealer/plugins/sortable';
+  import { drag, drop, isDragged } from '@x0k/svelte-dnd';
+  import type { SortableList } from '@x0k/svelte-dnd/plugins/sortable';
 
   interface Item {
     id: string;

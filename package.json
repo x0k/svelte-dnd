@@ -1,5 +1,5 @@
 {
-  "name": "svelte-dragdealer",
+  "name": "@x0k/svelte-dnd",
   "version": "0.0.1",
   "description": "A small, headless drag-and-drop engine for Svelte 5",
   "keywords": [
@@ -8,7 +8,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/x0k/svelte-dragdealer.git"
+    "url": "git+https://github.com/x0k/svelte-dnd.git"
   },
   "files": [
     "dist",

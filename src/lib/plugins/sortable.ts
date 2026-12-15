@@ -355,7 +355,7 @@ function createSortableCore<Item extends { readonly id: string }>(
   function assertDroppableIdFree(id: string): void {
     if (!ownedDroppableIds.has(id) && droppables(dnd).has(id)) {
       throw new Error(
-        `svelte-dragdealer: droppable id "${id}" is already in use in this context (sortable-owned ids are reserved)`
+        `@x0k/svelte-dnd: droppable id "${id}" is already in use in this context (sortable-owned ids are reserved)`
       );
     }
     ownedDroppableIds.add(id);
