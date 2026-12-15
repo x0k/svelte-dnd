@@ -1,19 +1,49 @@
 import { expect, test } from '@playwright/test';
 
-test('documentation home renders the demos and their source code', async ({
+test('home renders the README and demos live on their own page', async ({
   page,
 }) => {
   await page.goto('/');
 
+  // The home page is the README (single source), with core concepts below it.
   await expect(
-    page.getByRole('heading', { name: 'Documentation' })
+    page.getByRole('heading', { name: '@x0k/svelte-dnd' })
   ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Core concepts' })
+  ).toBeVisible();
+
+  await page.locator('aside').getByRole('link', { name: 'Demos' }).click();
+  await expect(page).toHaveURL(/\/demos$/);
+  await expect(page.getByRole('heading', { name: 'Demos' })).toBeVisible();
   // Demo source is collapsed by default; expand a card to reveal it.
   await page.getByRole('button', { name: 'Show code' }).first().click();
   await expect(page.locator('main')).toContainText('createSortableLists');
   await expect(
     page.getByRole('heading', { name: 'Two-column board' })
   ).toBeVisible();
+});
+
+test('search box finds a section and navigates to it', async ({ page }) => {
+  await page.goto('/');
+
+  await page.getByLabel('Search documentation').fill('isAttached');
+  const result = page.getByRole('option').first();
+  await expect(result).toBeVisible();
+  await expect(result).toContainText('Platform');
+  await result.click();
+  await expect(page).toHaveURL(/\/platform#core-port$/);
+});
+
+test('llms.txt feeds list every docs page', async ({ page }) => {
+  const llms = await (await page.request.get('/llms.txt')).text();
+  expect(llms).toContain('# @x0k/svelte-dnd');
+  expect(llms).toContain('](https://x0k.github.io/svelte-dnd/platform)');
+  expect(llms).toContain('](https://x0k.github.io/svelte-dnd/api)');
+
+  const full = await (await page.request.get('/llms-full.txt')).text();
+  expect(full).toContain('## Core port');
+  expect(full).toContain('isAttached');
 });
 
 test('docs navigation reaches the API reference and changelog pages', async ({

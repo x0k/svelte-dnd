@@ -79,7 +79,7 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "vite build && pagefind --site build",
     "build:package": "svelte-kit sync && svelte-package && publint",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
@@ -119,6 +119,7 @@
     "globals": "^17.15.0",
     "mdsvex": "^1.2.0",
     "oxfmt": "^0.82.0",
+    "pagefind": "^1.6.0",
     "playwright": "^1.66.0",
     "publint": "^0.3.25",
     "shiki": "^4.6.1",

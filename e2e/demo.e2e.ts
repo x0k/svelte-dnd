@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test('dragging an item moves it to the other column', async ({ page }) => {
-  await page.goto('/');
-  // The board sits below the documentation intro; bring it into the
-  // viewport so bounding-box mouse coordinates land on the items.
+  await page.goto('/demos');
+  // Bring the board into the viewport so bounding-box mouse
+  // coordinates land on the items.
   await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const first = page.locator('.column').first();
@@ -37,7 +37,7 @@ test('dragging an item moves it to the other column', async ({ page }) => {
 test('dropping over the bottom half of an item places the dragged item after it', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/demos');
   await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
@@ -85,9 +85,9 @@ test('dropping over the bottom half of an item places the dragged item after it'
 test('dropping over the top half of an item reorders precisely within its column', async ({
   page,
 }) => {
-  await page.goto('/');
-  // The board sits below the documentation intro; bring it into the
-  // viewport so bounding-box mouse coordinates land on the items.
+  await page.goto('/demos');
+  // Bring the board into the viewport so bounding-box mouse
+  // coordinates land on the items.
   await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const first = page.locator('.column').first();
@@ -129,7 +129,7 @@ test('dropping over the top half of an item reorders precisely within its column
 test('cancelling a live board reorder with Escape restores both columns', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/demos');
   await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
@@ -173,7 +173,7 @@ test('dragging out of the columns reverts the preview and cancels on release', a
   page,
 }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
-  await page.goto('/');
+  await page.goto('/demos');
   await page.locator('.column').first().scrollIntoViewIfNeeded();
 
   const columns = page.locator('.column');
@@ -226,7 +226,7 @@ test('dragging out of the columns reverts the preview and cancels on release', a
 });
 
 test('dragging the resizer updates the pane width', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/demos');
 
   await expect(page.getByText('320px').first()).toBeVisible();
 

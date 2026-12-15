@@ -46,7 +46,7 @@ if (status(dnd) === 'dragging') {
 
 | Function | Description |
 | --- | --- |
-| `createDnd(options)` | Create a context. Options: `platform` (required — see `Platform`; its `resolveTarget` capability is the targeting strategy), `plugins`, `modifiers`. |
+| `createDnd(options)` | Create a context. Options: `platform` (required — see the Platform page; its `resolveTarget` capability is the targeting strategy), `plugins`, `modifiers`. |
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
 | `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |

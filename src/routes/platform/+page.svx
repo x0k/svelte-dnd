@@ -1,0 +1,75 @@
+# Platform
+
+A *platform* is the object passed to `createDnd({ platform })`: how to measure elements in the target environment, and the targeting strategy. The core has no built-in default — the DOM adapter is an opt-in subpath, so contexts with a custom renderer (or a custom resolver) never bundle DOM code they don't use.
+
+Types carry the platform, not a separate element type: a context is `Dnd<Data, Plat>`, and its element type is derived from the platform (`PlatformElement<Plat>`, via `rectOf`'s parameter). Plugins read the platform back with `platformOf(dnd)`.
+
+## Core port
+
+Every platform provides these three capabilities:
+
+| Capability | Description |
+| --- | --- |
+| `rectOf(element)` | The element's rect, for collision detection, sensor activation shapes and plugin geometry. |
+| `isAttached(element)` | Whether the element is currently in the measured tree, so its rect is meaningful. Targeting eligibility requires it (a detached DOM element measures as a zero rect at the origin). A platform with no detached state returns `true`. |
+| `resolveTarget(dnd, op)` | The targeting strategy; returning `undefined` means "no target". The default (priority, then detector score) is `resolveTarget` from `@x0k/svelte-dnd/targeting`, measured with this platform's `rectOf`, so it always agrees with `collisions()` and `accepts()`. |
+
+To customize targeting, override `resolveTarget` on the platform object you pass; to change the measurement itself, patch `rectOf` before passing it (see [Collision & targeting](/collision-targeting) for the details). Capabilities are called as methods on the platform object, so method-style platforms keep their `this`.
+
+## DOM platform
+
+Star-import the adapter as the whole platform object — it implements every capability group:
+
+```ts
+import { createDnd } from '@x0k/svelte-dnd';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
+
+const dnd = createDnd({ platform, /* … */ });
+```
+
+Or cherry-pick only the functions your extensions require — e.g. a context with no plugins that uses the sortable preset needs just the core port plus `layoutRectOf`:
+
+```ts
+import { rectOf, isAttached, resolveTarget, layoutRectOf } from '@x0k/svelte-dnd/platforms/dom';
+
+const dnd = createDnd({
+  platform: { rectOf, isAttached, resolveTarget, layoutRectOf },
+});
+```
+
+`layoutRect` (the same function under its short name) is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability.
+
+## Capability groups
+
+Beyond the core port, platform capabilities are shared named groups (`model.ts`): `ScrollCapabilities`, `PointerInputCapabilities`, `KeyInputCapabilities`, `ElementCapabilities`, `FeedbackCapabilities`, `AnnouncerCapabilities` and `LayoutCapabilities`. Each plugin composes the requirement it needs as its platform type intersected with the groups' functions for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
+
+| Requirement | Used by |
+| --- | --- |
+| `PointerInputCapabilities` + `KeyInputCapabilities` | `pointerSensor` |
+| `KeyInputCapabilities` + `ElementCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
+| `FeedbackCapabilities` + `ElementCapabilities` | `ghost` |
+| `ScrollCapabilities` | `autoscroll` |
+| `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
+
+So a cherry-picked platform must carry every group its plugins require; star-importing `platforms/dom` satisfies all of them. The built-in plugins are generic functions over the context's payload and platform, so instances can be created and stored before any context exists (`const sensor = pointerSensor()`) and shared across contexts.
+
+Sensors never touch the environment directly: they subscribe through the platform and receive normalized gestures (`PointerGesture`, `KeyGesture`, activation gestures), and forward the platform's native event opaquely as the `event` of move/drop payloads (`NativeEvent`) — the library itself never inspects it. DOM code that knows it runs on the DOM platform can cast it back to `PointerEvent`/`KeyboardEvent`.
+
+## Writing a custom platform
+
+Implement the core port for your renderer, plus the groups your extensions need (`platforms/dom` is the reference implementation — every export is named after the capability key it implements):
+
+```ts
+import { createDnd, type Platform } from '@x0k/svelte-dnd';
+import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+
+const myPlatform: Platform<MyElement> = {
+  rectOf: (el) => measure(el),
+  isAttached: () => true, // this renderer has no detached state
+  resolveTarget, // the default strategy, measured with this rectOf
+};
+
+const dnd = createDnd({ platform: myPlatform });
+```
+
+The platform object is injected configuration, not state — it is stored as-is and handed to plugins via `platformOf(dnd)`, so one platform object can back several contexts.

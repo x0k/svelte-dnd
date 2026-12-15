@@ -3,10 +3,13 @@
   import { resolve } from '$app/paths';
   import favicon from '#lib/assets/favicon.svg';
   import './layout.css';
+  import Search from './components/Search.svelte';
 
   const TITLES: Record<string, string> = {
     '/': '@x0k/svelte-dnd',
+    '/demos': 'Demos · @x0k/svelte-dnd',
     '/api': 'API reference · @x0k/svelte-dnd',
+    '/platform': 'Platform · @x0k/svelte-dnd',
     '/plugins': 'Plugins & modifiers · @x0k/svelte-dnd',
     '/sortable': 'Sortable · @x0k/svelte-dnd',
     '/collision-targeting': 'Collision & targeting · @x0k/svelte-dnd',
@@ -18,7 +21,9 @@
 
   const links = [
     { href: '/', label: 'Overview' },
+    { href: '/demos', label: 'Demos' },
     { href: '/api', label: 'API reference' },
+    { href: '/platform', label: 'Platform' },
     { href: '/plugins', label: 'Plugins & modifiers' },
     { href: '/sortable', label: 'Sortable' },
     { href: '/collision-targeting', label: 'Collision & targeting' },
@@ -68,6 +73,9 @@
     >
       @x0k/svelte-dnd
     </a>
+    <div class="flex min-w-0 flex-1 justify-center">
+      <Search />
+    </div>
     <div class="flex shrink-0 items-center gap-1">
       <a
         href="https://github.com/x0k/svelte-dnd"
