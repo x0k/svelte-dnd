@@ -1,10 +1,9 @@
 const dnd = createDnd<Item>({
   resolveTarget,
   plugins: [
-    pointerSensor(),
-    keyboardSensor(),
-    ghost({ portalTo: () => portalEl }),
-    autoscroll(),
+    pointerSensor({ threshold: 4, delay: 0 }),
+    keyboardSensor({ step: 24 }),
+    ghost({ portalTo: () => portalEl, class: ['dragging'], zIndex: 9999 }),
+    autoscroll({ edgeZone: 40, maxSpeed: 600 }),
   ],
-  modifiers: [restrictToAxis('y')],
 });

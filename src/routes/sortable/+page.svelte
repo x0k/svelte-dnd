@@ -2,6 +2,7 @@
   import CodeBlock from '../components/CodeBlock.svelte';
 
   import sortableSetupHtml from '../snippets/sortable-setup.ts?shiki';
+  import sortableListsHtml from '../snippets/sortable-lists.ts?shiki';
   import sortableUsageHtml from '../snippets/sortable-usage.svelte?shiki';
 </script>
 
@@ -17,17 +18,21 @@
   <CodeBlock html={sortableSetupHtml} />
   <CodeBlock html={sortableUsageHtml} />
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
-    Use
+    Several lists: use
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >createSortableLists(dnd, &#123; lists, onListsChange &#125;)</code
+      >createSortableLists</code
     >
-    for several lists, and
+    instead —
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
       >sortable.list(listId)</code
     >
-    for a container droppable covering empty/overshoot areas.
+    returns a container droppable for a list's empty area and the overshoot just past
+    its ends; attach it to the list container element:
+  </p>
+  <CodeBlock html={sortableListsHtml} />
+  <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
       >sortable.item(item)</code

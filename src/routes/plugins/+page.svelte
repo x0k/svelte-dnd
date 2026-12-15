@@ -2,6 +2,7 @@
   import CodeBlock from '../components/CodeBlock.svelte';
 
   import customPluginHtml from '../snippets/custom-plugin.ts?shiki';
+  import modifiersExampleHtml from '../snippets/modifiers-example.ts?shiki';
   import pluginsExampleHtml from '../snippets/plugins-example.ts?shiki';
 </script>
 
@@ -75,6 +76,11 @@
       >.
     </li>
   </ul>
+  <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
+    Modifiers rewrite move points before collision — context-level first, then
+    per-draggable:
+  </p>
+  <CodeBlock html={modifiersExampleHtml} />
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     A custom plugin is the same shape — a function receiving the context:
   </p>
