@@ -1,3 +1,6 @@
+import { createDnd, createDraggable } from '#lib/index.js';
+import { restrictToAxis, snapToGrid } from '#lib/modifiers.js';
+
 // Context-level: applies to every drag in this context.
 const dnd = createDnd<Item>({
   resolveTarget,

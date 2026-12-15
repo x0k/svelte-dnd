@@ -1,3 +1,5 @@
+import { createDraggable, deltaOf } from '#lib/index.js';
+
 let startWidth = 0;
 
 const resizer = createDraggable(dnd, {

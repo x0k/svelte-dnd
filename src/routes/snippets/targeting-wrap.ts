@@ -1,3 +1,4 @@
+import { createDnd } from '#lib/index.js';
 import { resolveTarget } from '#lib/targeting.js';
 
 const dnd = createDnd({

@@ -1,3 +1,7 @@
+import { createDnd, status, subscribe } from '#lib/index.js';
+import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+import { resolveTarget } from '#lib/targeting.js';
+
 const dnd = createDnd<Item>({
   resolveTarget,
   plugins: [pointerSensor()],

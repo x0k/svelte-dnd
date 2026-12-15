@@ -1,3 +1,10 @@
+import { createDnd } from '#lib/index.js';
+import { autoscroll } from '#lib/plugins/autoscroll.js';
+import { ghost } from '#lib/plugins/ghost.js';
+import { keyboardSensor } from '#lib/plugins/keyboard-sensor.js';
+import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+import { resolveTarget } from '#lib/targeting.js';
+
 const dnd = createDnd<Item>({
   resolveTarget,
   plugins: [

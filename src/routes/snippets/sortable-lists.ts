@@ -1,3 +1,5 @@
+import { createSortableLists } from '#lib/sortable.js';
+
 const sortable = createSortableLists(dnd, {
   lists: () => columns,
   onListsChange: (next) => {
