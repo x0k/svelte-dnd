@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDnd,
+  createDroppable,
   payloadOf,
   drag,
   drop,
@@ -12,8 +13,11 @@ import {
   stopDrag,
   targetIdOf,
   type Draggable,
-} from './index.ts';
-import { createSortableList, createSortableLists } from './plugins/sortable.ts';
+} from '#lib/index.js';
+import {
+  createSortableList,
+  createSortableLists,
+} from '#lib/plugins/sortable.js';
 
 interface Item {
   id: string;
@@ -206,5 +210,25 @@ describe('sortable (multi list)', () => {
     }
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
+  });
+});
+
+describe('sortable reserved droppable ids', () => {
+  it('throws when a consumer droppable already uses a sortable-owned id', () => {
+    const dnd = createDnd<Item>();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const consumer = createDroppable(dnd, { id: 'sortable-item:a' });
+    drop(consumer)(el);
+
+    const sortable = createSortableList(dnd, {
+      items: () => [{ id: 'a' }],
+      onItemsChange: () => {},
+    });
+    expect(() => sortable.item({ id: 'a' })).toThrow(/sortable-item:a/);
+
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    el.remove();
   });
 });

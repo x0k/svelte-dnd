@@ -131,18 +131,7 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
         if (key === 'ArrowRight') activePoint.x += delta;
         if (key === 'ArrowUp') activePoint.y -= delta;
         if (key === 'ArrowDown') activePoint.y += delta;
-        moveDrag(
-          dnd,
-          KEYBOARD_POINTER_ID,
-          activePoint,
-          new PointerEvent('pointermove', {
-            clientX: activePoint.x,
-            clientY: activePoint.y,
-            bubbles: true,
-            isPrimary: true,
-            pointerId: KEYBOARD_POINTER_ID,
-          })
-        );
+        moveDrag(dnd, KEYBOARD_POINTER_ID, activePoint);
       } else if (isPickKey && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
@@ -168,8 +157,12 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
     }
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
-      const previousTabIndex = el.tabIndex;
-      if (previousTabIndex < 0) {
+      // Remember the exact attribute so cleanup can restore it precisely
+      // (removing it entirely when it was absent, not leaving "-1").
+      const hadTabIndex = el.hasAttribute('tabindex');
+      const previousTabIndex = hadTabIndex ? el.getAttribute('tabindex') : null;
+      const raisedTabIndex = !hadTabIndex || Number(previousTabIndex) < 0;
+      if (raisedTabIndex) {
         el.tabIndex = 0;
       }
 
@@ -217,7 +210,13 @@ export function keyboardSensor(options: KeyboardSensorOptions = {}): DndPlugin {
       el.addEventListener('keydown', onKeyDown);
       return () => {
         el.removeEventListener('keydown', onKeyDown);
-        el.tabIndex = previousTabIndex;
+        if (raisedTabIndex && el.tabIndex === 0) {
+          if (hadTabIndex) {
+            el.setAttribute('tabindex', previousTabIndex as string);
+          } else {
+            el.removeAttribute('tabindex');
+          }
+        }
         if (activeId === draggable.id) {
           stopDrag(dnd, KEYBOARD_POINTER_ID, { canceled: true });
         }

@@ -1,13 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import {
-    createDnd,
-    createDraggable,
-    deltaOf,
-    drag,
-  } from '../../lib/index.ts';
-  import { pointerSensor } from '../../lib/plugins/pointer-sensor.ts';
+  import { createDnd, createDraggable, deltaOf, drag } from '#lib/index.js';
+  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
   // target and no ghost. Its own context, so it cannot interact with the board.

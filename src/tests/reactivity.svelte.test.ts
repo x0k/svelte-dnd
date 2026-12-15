@@ -2,7 +2,7 @@ import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it } from 'vitest';
 
-import { createDnd, createDroppable, drop, elementOf } from './index.ts';
+import { createDnd, createDroppable, drop, elementOf } from '#lib/index.js';
 import ReactiveProbe from '../test-fixtures/ReactiveProbe.svelte';
 
 function fire(

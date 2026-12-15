@@ -21,9 +21,12 @@ npm i svelte-dragdealer
   base interface when different kinds of items travel through one context.
 - **Free functions.** Behavior is tree-shakable: sensors, feedback and
   autoscroll are plugins; per-entity behavior is supplied as option hooks.
-- **Multi-pointer ready.** Every active drag is an operation keyed by
+- **Multi-pointer core.** Every active drag is an operation keyed by
   `pointerId`; `operations(dnd)` exposes all of them, `operation(dnd)` is
-  the common single-drag case.
+  the common single-drag case. The bundled `pointerSensor` tracks only
+  the primary pointer; concurrent operations are for custom or
+  programmatic sensors (drive them with `moveDrag`/`stopDrag` by
+  `pointerId`).
 
 ## Quick start
 
@@ -97,19 +100,19 @@ creating/subscribing on a disposed context throws rather than half-working.
 
 ### Context
 
-| Function                                                                     | Description                                                                                |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `createDnd(options?)`                                                        | Creates a context. Options: `plugins`, `resolveTarget`, `modifiers`.                       |
-| `status(dnd)`                                                                | `'idle' \| 'dragging'` (reactive).                                                         |
-| `operations(dnd)` / `operation(dnd)`                                         | All / first active `DragOperation`.                                                        |
-| `draggables(dnd)` / `droppables(dnd)`                                        | Reactive registry views (`ReadonlyMap`).                                                   |
-| `subscribe(dnd, type, handler)`                                              | Monitor: `beforeStart`, `start`, `move`, `over`, `beforeDrop`, `drop`, `cancel`, `finish`. |
-| `subscribeRegistry(dnd, listener)`                                           | Notified when entities attach/detach (what sensors use).                                   |
-| `startDrag(dnd, init)` / `moveDrag(...)` / `stopDrag(dnd, pointerId, opts?)` | Actions for sensors and programmatic drags.                                                |
-| `resolveTarget(dnd, op)`                                                     | Default targeting strategy; compose with it in custom resolvers.                           |
-| `collisions(dnd, op)`                                                        | Full ranked detector scores (priority, then score), not just the winner.                   |
-| `inspectDnd(dnd)`                                                            | Plain-data snapshot (status, operations, entity ids) for logging/tests.                    |
-| `ownerOf(entity \| op)`                                                      | The owning `Dnd`.                                                                          |
+| Function                                                                     | Description                                                                                    |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `createDnd(options?)`                                                        | Creates a context. Options: `plugins`, `resolveTarget`, `modifiers`.                           |
+| `status(dnd)`                                                                | `'idle' \| 'dragging'` (reactive).                                                             |
+| `operations(dnd)` / `operation(dnd)`                                         | All / first active `DragOperation`.                                                            |
+| `draggables(dnd)` / `droppables(dnd)`                                        | Reactive registry views (`ReadonlyMap`).                                                       |
+| `subscribe(dnd, type, handler)`                                              | Monitor: `beforeStart`, `start`, `move`, `over`, `beforeDrop`, `drop`, `cancel`, `finish`.     |
+| `subscribeRegistry(dnd, listener)`                                           | Notified when entities attach/detach and when a draggable's handles change (what sensors use). |
+| `startDrag(dnd, init)` / `moveDrag(...)` / `stopDrag(dnd, pointerId, opts?)` | Actions for sensors and programmatic drags.                                                    |
+| `resolveTarget(dnd, op)`                                                     | Default targeting strategy; compose with it in custom resolvers.                               |
+| `collisions(dnd, op)`                                                        | Full ranked detector scores (priority, then score), not just the winner.                       |
+| `inspectDnd(dnd)`                                                            | Plain-data snapshot (status, operations, entity ids) for logging/tests.                        |
+| `ownerOf(entity \| op)`                                                      | The owning `Dnd`.                                                                              |
 
 `beforeDrop.preventDefault()` downgrades a drop to a cancel;
 `beforeStart.preventDefault()` vetoes a drag start entirely. Event payloads
@@ -120,16 +123,16 @@ Refresh a stale activation shape mid-drag with `updateShape(op, shape)`.
 
 ### Entities
 
-| Function                                                                             | Description                                                                                          |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `createDraggable(dnd, options)`                                                      | Options: `id`, `data?: () => Item \| undefined` (lazy), `disabled?: () => boolean`, hooks below.     |
-| `createDroppable(dnd, options)`                                                      | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?: () => boolean`, hooks below.          |
-| `drag(entity)` / `drop(entity)`                                                      | Attachments binding an element to the role.                                                          |
-| `dragHandle(entity)`                                                                 | Attachment binding a handle element (apply to several elements for several handles).                 |
-| `elementOf(entity)` / `handleOf(entity)` / `handlesOf(entity)` / `payloadOf(entity)` | Entity reads (`handleOf` = first handle; `data` and drop payloads are live `DeepReadonly<T>` views). |
-| `isDragged(e)` / `isOver(e)`                                                         | Reactive predicates for templates.                                                                   |
-| `isDisabled(e)`                                                                      | Disabled state, read lazily from options.                                                            |
-| `accepts(droppable, draggable)`                                                      | Would this droppable accept that draggable right now?                                                |
+| Function                                                                             | Description                                                                                                                                                 |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createDraggable(dnd, options)`                                                      | Options: `id`, `data?: () => Item \| undefined` (lazy), `disabled?: () => boolean`, hooks below.                                                            |
+| `createDroppable(dnd, options)`                                                      | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?: () => boolean`, hooks below.                                                                 |
+| `drag(entity)` / `drop(entity)`                                                      | Attachments binding an element to the role.                                                                                                                 |
+| `dragHandle(entity)`                                                                 | Attachment binding a handle element (apply to several; may live outside the draggable's subtree — sensors bind it directly and rebind when handles change). |
+| `elementOf(entity)` / `handleOf(entity)` / `handlesOf(entity)` / `payloadOf(entity)` | Entity reads (`handleOf` = first handle; `data` and drop payloads are live `DeepReadonly<T>` views).                                                        |
+| `isDragged(e)` / `isOver(e)`                                                         | Reactive predicates for templates.                                                                                                                          |
+| `isDisabled(e)`                                                                      | Disabled state, read lazily from options.                                                                                                                   |
+| `accepts(droppable, draggable)`                                                      | Would targeting consider this droppable for that draggable right now (connected, enabled, `accepts` predicate passes — eligibility only, not the hit test)? |
 
 Hooks receive a single context object:
 `onStart({ draggable, op })`, `onMove({ draggable, op, event })`,
@@ -152,7 +155,14 @@ target `onLeave` → (new target `onEnter`/`over`, if re-resolution at stop
 lands somewhere the pointer never entered) → monitor `beforeDrop` →
 source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor
 `finish`. `finish` (and deregistration) are guaranteed even if a hook
-throws — the error then propagates to the caller/sensor.
+throws — the error then propagates to the caller/sensor — and the
+`finish` reason reflects the actual outcome: `'drop'` only once drop
+delivery (`drop` monitor / target `onDrop`) has begun, `'cancel'` if a
+hook throws before that. Inside `onEnter`/`over` the operation's target
+is already the new droppable (`targetOf(op)` / `isOver(...)` agree);
+inside `onLeave` it is still the droppable being left. Reentrant
+`stopDrag`/`moveDrag` calls for an operation that is already stopping
+are ignored.
 
 Factories memoize by `id` per context (get-or-create): calling
 `createDraggable` again for the same item (e.g.
@@ -177,7 +187,7 @@ context over an unbounded id space.
 Per-droppable `detect` option; built-ins `rectContains` (default hit test,
 first hit wins ties), `rectIntersection` (negative overlap area, for large
 draggables) and `closestCenter` (nearest centre, never misses) — import them
-from `svelte-dragdealer/lib/collision`.
+from `svelte-dragdealer/collision`.
 A detector returns a score (lower wins) or `null` (miss). Resolution ranks
 by the droppable's `priority` option first (higher wins, default `0`) —
 the nesting knob: give a container a higher priority than the items inside
@@ -208,9 +218,11 @@ const dnd = createDnd({
 A plugin is `(dnd) => Unsubscribe`, receiving only the public function API.
 Plugin contract: a factory must not throw after acquiring resources unless
 it cleans them up itself first, and the returned cleanup must be idempotent
-and must not throw — disposal runs cleanups in plugin order without
-isolating failures, so a throwing cleanup propagates and later cleanups
-may not run.
+and must not throw. Disposal first stops active operations (while the
+context is still alive, so `finish` handlers can still subscribe or create
+entities during teardown), then marks the context disposed and runs
+cleanups in plugin order without isolating failures — a throwing hook or
+cleanup propagates and later work may not run. Plugins own their errors.
 Bundled plugins are published as subpath entry points
 (`svelte-dragdealer/plugins/pointer-sensor`, `…/ghost`, `…/autoscroll`,
 `…/keyboard-sensor`) and are deliberately not re-exported from the barrel.
@@ -220,14 +232,16 @@ public API above.
 
 - `pointerSensor({ threshold = 4, delay = 0, interactive? })` — pointer
   events, activation threshold/delay (delay activates on a timer once
-  crossed, without needing another move), drag handles, interactive-element
-  ignoring, Escape/contextmenu cancel, click suppression after a drag.
+  crossed, without needing another move), drag handles (bound directly,
+  inside or outside the draggable's subtree), interactive-element
+  ignoring, Escape/contextmenu cancel, click suppression after a
+  completed drop (bounded, and cleared when the plugin is disposed).
   Moves are coalesced to one collision pass per animation frame.
 - **Modifiers** rewrite move points before collision (context-level via
   `createDnd({ modifiers })`, then per-draggable via its `modifiers`
   option) — the operation-level transform pipeline monitor subscribers
   cannot provide from outside. Factories exported from
-  `svelte-dragdealer/lib/modifiers`: `restrictToAxis('x' | 'y')`,
+  `svelte-dragdealer/modifiers`: `restrictToAxis('x' | 'y')`,
   `snapToGrid(size)`.
 - `keyboardSensor({ step = 24, announce = true })` — Space/Enter picks up,
   arrows move (Shift = ×4), Space/Enter drops, Escape cancels; polite
@@ -246,9 +260,12 @@ in your `{#each}`; in multi-list mode `sortable.list(listId)` returns the
 container droppable for empty/overshoot areas. Placement is midpoint-precise
 and live by default (set `live: false` for drop-only), measured from layout
 boxes, and a cancel restores the order snapshot taken at drag start
-(per-pointer snapshots, so concurrent drags don't clobber each other).
+(snapshots are per-pointer; cancelling one of several concurrent drags
+restores the whole lists and can overwrite another drag's live
+reorders — concurrent sortable drags are not supported). Dispose the
+sortable (`sortable[Symbol.dispose]()`) before the context.
 Underneath it use the immutable list utilities from
-`svelte-dragdealer/lib/list` directly when you roll your own:
+`svelte-dragdealer/list` directly when you roll your own:
 `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)`,
 `removeItem(items, id)` — each returns a new array, or the original
 reference when the move is a no-op.
@@ -333,12 +350,18 @@ decided by the consumer in `onDrop`.
 
 **Type-filtered drops**: `createDroppable<Item, Accepted>(dnd, { accepts, onDrop })`
 narrows the payload type by predicate; `accepts(droppable, draggable)`
-exposes the same check for `isReady`-style UI (“would this accept the
-current drag?”).
+exposes the full targeting-eligibility check (predicate, disabled
+state, connection — not the hit test) for `isReady`-style UI (“would
+this accept the current drag right now?”).
 
 ## Behavior notes
 
 - Escape and contextmenu cancel **all** concurrent drags.
+- The `move` monitor and move hooks carry a pointer `event` only for
+  pointer-driven moves; keyboard/programmatic moves carry none (read
+  `currentPointOf(op)`). `drop`/`cancel`/`finish` payloads carry the
+  event that stopped the drag when the sensor supplied one
+  (`StopOperationOptions.event`).
 - Drops are delivered synchronously (`flushSync`); `data` is the live
   payload as a `DeepReadonly<T>` view (identity preserved, mutation
   prevented at compile time) — snapshot it yourself with `$state.snapshot`

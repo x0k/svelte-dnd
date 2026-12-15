@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { closestCenter } from './helpers/collision.ts';
+import { closestCenter } from '#lib/helpers/collision.js';
 import {
   accepts,
   collisions,
@@ -39,11 +39,11 @@ import {
   targetOf,
   targetIdOf,
   updateShape,
-} from './index.ts';
-import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
-import { ghost } from './plugins/ghost.ts';
-import { keyboardSensor } from './plugins/keyboard-sensor.ts';
-import { pointerSensor } from './plugins/pointer-sensor.ts';
+} from '#lib/index.js';
+import { restrictToAxis, snapToGrid } from '#lib/helpers/modifiers.js';
+import { ghost } from '#lib/plugins/ghost.js';
+import { keyboardSensor } from '#lib/plugins/keyboard-sensor.js';
+import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
 import type {
   DeepReadonly,
   Dnd,
@@ -51,7 +51,7 @@ import type {
   Draggable,
   DndPlugin,
   DroppableOptions,
-} from './index.ts';
+} from '#lib/index.js';
 
 interface Item {
   value: number;
@@ -282,6 +282,112 @@ describe('dnd', () => {
 
     dispose();
   });
+
+  it('should start drags from handles outside the draggable subtree, including late-attached ones', async () => {
+    const { dnd, draggable, sourceEl, dispose } = setup([pointerSensor()]);
+    const handleEl = document.createElement('span');
+    handleEl.style.touchAction = 'pan-y';
+    document.body.appendChild(handleEl);
+
+    const detachHandle = dragHandle(draggable)(handleEl) as () => void;
+    // A late-attached handle is bound (and touch-action managed) at once.
+    expect(handleEl.style.touchAction).toBe('none');
+
+    fire(handleEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    expect(status(dnd)).toBe('idle');
+
+    // While a handle exists, the draggable body alone does not start drags.
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+
+    // Consumer touch-action changes made while bound survive detach.
+    handleEl.style.touchAction = 'auto';
+    detachHandle();
+    expect(handleEl.style.touchAction).toBe('auto');
+    expect([...handlesOf(draggable)]).toEqual([]);
+
+    // The detached handle no longer starts drags; the body works again.
+    fire(handleEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+
+    handleEl.remove();
+    dispose();
+  });
+
+  it('should suppress only the click following a completed drop', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+    const fireClick = () =>
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const startDragViaPointer = async () => {
+      fire(sourceEl, 'pointerdown', 10, 10);
+      await moveWindow(80, 80);
+      expect(status(dnd)).toBe('dragging');
+    };
+
+    // Drop: the following click is suppressed exactly once.
+    await startDragViaPointer();
+    fire(window, 'pointerup', 80, 80);
+    expect(status(dnd)).toBe('idle');
+    fireClick();
+    expect(clicks).toEqual([]);
+    fireClick();
+    expect(clicks).toEqual(['click']);
+
+    // Cancel (Escape): no click follows, so nothing may be suppressed.
+    await startDragViaPointer();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(status(dnd)).toBe('idle');
+    fireClick();
+    expect(clicks).toEqual(['click', 'click']);
+
+    document.body.removeEventListener('click', onClick);
+    dispose();
+  });
+
+  it('should not suppress clicks after disposal or once suppression times out', async () => {
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+    const fireClick = () =>
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const dropViaPointer = async (sourceEl: HTMLElement) => {
+      fire(sourceEl, 'pointerdown', 10, 10);
+      await moveWindow(80, 80);
+      fire(window, 'pointerup', 80, 80);
+    };
+
+    // Disposal clears a pending suppression.
+    const first = setup([pointerSensor()]);
+    await dropViaPointer(first.sourceEl);
+    first.dispose();
+    fireClick();
+    expect(clicks).toEqual(['click']);
+
+    // A pending suppression also expires on its own.
+    const second = setup([pointerSensor()]);
+    await dropViaPointer(second.sourceEl);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    fireClick();
+    expect(clicks).toEqual(['click', 'click']);
+
+    document.body.removeEventListener('click', onClick);
+    second.dispose();
+  }, 5000);
 
   it('should support beforeDrop prevention', async () => {
     const onDrop = vi.fn();
@@ -578,6 +684,7 @@ describe('dnd', () => {
     const dp = createDroppable(dnd, dpOptions);
     const dg = createDraggable(dnd, { id: 'g' });
     const el = document.createElement('div');
+    document.body.appendChild(el);
     drop(dp)(el);
     drag(dg)(el);
 
@@ -585,13 +692,17 @@ describe('dnd', () => {
     expect(draggables(dnd).get('g')).toBe(dg);
     expect([...droppables(dnd).values()]).toEqual([dp]);
     expect(isDisabled(dp)).toBe(false);
+    expect(accepts(dp, dg)).toBe(true);
+    // `accepts` reflects targeting eligibility, disabled state included.
     dpOptions.disabled = () => true;
     expect(isDisabled(dp)).toBe(true);
+    expect(accepts(dp, dg)).toBe(false);
     dpOptions.disabled = undefined;
     expect(elementOf(dp)).toBe(el);
     expect(accepts(dp, dg)).toBe(true);
 
     dnd[Symbol.dispose]();
+    el.remove();
   });
 
   it('should evaluate disabled readers lazily', () => {
@@ -1210,6 +1321,64 @@ describe('dnd', () => {
     itemEl.remove();
   });
 
+  it('should forward the stop event to drop/cancel/finish monitors', () => {
+    const seen: { type: string; event: Event | undefined }[] = [];
+    const { dnd, dispose } = setup();
+    subscribe(dnd, 'drop', ({ event }) => seen.push({ type: 'drop', event }));
+    subscribe(dnd, 'cancel', ({ event }) =>
+      seen.push({ type: 'cancel', event })
+    );
+    subscribe(dnd, 'finish', ({ event, reason }) =>
+      seen.push({ type: `finish:${reason}`, event })
+    );
+    const shape = { left: 0, top: 0, width: 50, height: 50 };
+
+    const upEvent = new MouseEvent('pointerup');
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1, { event: upEvent });
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape' });
+    startDrag(dnd, {
+      pointerId: 2,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape,
+    });
+    stopDrag(dnd, 2, { canceled: true, event: escEvent });
+
+    expect(seen).toEqual([
+      { type: 'drop', event: upEvent },
+      { type: 'finish:drop', event: upEvent },
+      { type: 'cancel', event: escEvent },
+      { type: 'finish:cancel', event: escEvent },
+    ]);
+    dispose();
+  });
+
+  it('should emit move monitors for eventless moves', () => {
+    const events: (PointerEvent | undefined)[] = [];
+    const { dnd, dispose } = setup();
+    subscribe(dnd, 'move', ({ event }) => events.push(event));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(events).toEqual([undefined]);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
   it('should reject creation/subscription on a disposed context', () => {
     const dnd = createDnd<Item>();
     dnd[Symbol.dispose]();
@@ -1245,6 +1414,142 @@ describe('dnd', () => {
     expect(status(dnd)).toBe('idle');
     expect(finishReason).toBe('drop');
 
+    dispose();
+  });
+
+  it('should expose the new target inside onEnter and over handlers', () => {
+    const seenInEnter: (string | undefined)[] = [];
+    const seenInOver: (string | undefined)[] = [];
+    const seenInLeave: (string | undefined)[] = [];
+    const { dnd, droppable, dispose } = setup([], {
+      onEnter: ({ op }) => seenInEnter.push(targetIdOf(op)),
+      onLeave: ({ op }) => seenInLeave.push(targetIdOf(op)),
+    });
+    subscribe(dnd, 'over', ({ op }) => seenInOver.push(targetIdOf(op)));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(seenInEnter).toEqual(['dst']);
+    expect(seenInOver).toEqual(['dst']);
+    expect(isOver(droppable)).toBe(true);
+
+    moveDrag(dnd, 1, { x: 400, y: 400 });
+    // During `onLeave` the previous target is still current.
+    expect(seenInLeave).toEqual(['dst']);
+    expect(seenInOver).toEqual(['dst', undefined]);
+    expect(isOver(droppable)).toBe(false);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
+  it('should expose the stop-resolved target inside onEnter at stop time', () => {
+    const seen: (string | undefined)[] = [];
+    const { dnd, targetEl, dispose } = setup([], {
+      onEnter: ({ op }) => seen.push(targetIdOf(op)),
+    });
+    subscribe(dnd, 'over', ({ op }) => seen.push(targetIdOf(op)));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 400, y: 400 });
+    // Slide the target under the pointer without another move.
+    targetEl.style.left = '350px';
+    targetEl.style.top = '350px';
+    stopDrag(dnd, 1);
+
+    // `onEnter` first, then the `over` monitor — both see the new target.
+    expect(seen).toEqual(['dst', 'dst']);
+    dispose();
+  });
+
+  it('should ignore a reentrant stopDrag while a stop is in flight', () => {
+    let drops = 0;
+    const finishes: string[] = [];
+    const { dnd, dispose } = setup();
+    subscribe(dnd, 'drop', () => {
+      drops++;
+      // Reentrant stop from inside the in-flight stop: must be a no-op.
+      stopDrag(dnd, 1);
+    });
+    subscribe(dnd, 'finish', ({ reason }) => finishes.push(reason));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1);
+
+    expect(drops).toBe(1);
+    expect(finishes).toEqual(['drop']);
+    expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
+  it('should finish as cancel when onBeforeDrop throws', () => {
+    let dropped = false;
+    let finishReason: string | undefined;
+    const { dnd, dispose } = setup([], {
+      onDrop: () => {
+        dropped = true;
+      },
+    });
+    createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+      onBeforeDrop: () => {
+        throw new Error('boom');
+      },
+    });
+    subscribe(dnd, 'finish', ({ reason }) => {
+      finishReason = reason;
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(() => stopDrag(dnd, 1)).toThrow('boom');
+
+    expect(dropped).toBe(false);
+    expect(finishReason).toBe('cancel');
+    expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
+  it('should let finish handlers use the context while disposal stops drags', () => {
+    const { dnd, dispose } = setup();
+    let created = false;
+    subscribe(dnd, 'finish', () => {
+      createDraggable(dnd, { id: 'late' });
+      created = true;
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    dnd[Symbol.dispose]();
+
+    expect(created).toBe(true);
+    expect(() => createDraggable(dnd, { id: 'later' })).toThrow(/disposed/);
     dispose();
   });
 
@@ -1342,6 +1647,35 @@ describe('dnd', () => {
     expect(document.activeElement).toBe(sourceEl);
 
     dispose();
+  });
+
+  it('should restore the absence of a tabindex attribute on cleanup', () => {
+    const { sourceEl, detachSource, dispose } = setup([keyboardSensor()]);
+    // The sensor raised the property so the element can pick up a drag.
+    expect(sourceEl.hasAttribute('tabindex')).toBe(true);
+    expect(sourceEl.tabIndex).toBe(0);
+
+    detachSource();
+    // No attribute was there before binding, so none may remain after.
+    expect(sourceEl.hasAttribute('tabindex')).toBe(false);
+    dispose();
+  });
+
+  it('should preserve an explicit negative tabindex on cleanup', () => {
+    const dnd = createDnd<Item>({ plugins: [keyboardSensor()] });
+    const el = document.createElement('div');
+    el.setAttribute('tabindex', '-1');
+    document.body.appendChild(el);
+
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const detach = drag(draggable)(el) as () => void;
+    expect(el.tabIndex).toBe(0);
+
+    detach();
+    expect(el.getAttribute('tabindex')).toBe('-1');
+
+    dnd[Symbol.dispose]();
+    el.remove();
   });
 
   it('should support sharing one sensor instance across contexts', () => {

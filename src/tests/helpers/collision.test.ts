@@ -6,7 +6,7 @@ import {
   midpoint,
   rectContains,
   rectIntersection,
-} from './collision.ts';
+} from '#lib/helpers/collision.js';
 
 const rect = {
   left: 0,

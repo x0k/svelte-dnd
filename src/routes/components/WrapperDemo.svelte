@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import { createDnd, subscribe } from '../../lib/index.ts';
-  import { pointerSensor } from '../../lib/plugins/pointer-sensor.ts';
-  import { createSortableList } from '../../lib/plugins/sortable.ts';
+  import { createDnd, subscribe } from '#lib/index.js';
+  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import { createSortableList } from '#lib/plugins/sortable.js';
 
   import SortableRow from './SortableRow.svelte';
 
@@ -29,8 +29,8 @@
   });
 
   onDestroy(() => {
-    dnd[Symbol.dispose]();
     sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
   });
 </script>
 

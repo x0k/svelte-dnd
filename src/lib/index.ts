@@ -43,9 +43,9 @@ export {
 // Auxiliary modules are intentionally not re-exported here: they are
 // published as package subpath entry points (see the `exports` map in
 // package.json) — collision detectors/geometry
-// (`svelte-dragdealer/lib/collision`), list utilities
-// (`svelte-dragdealer/lib/list`), modifiers
-// (`svelte-dragdealer/lib/modifiers`), and plugins
+// (`svelte-dragdealer/collision`), list utilities
+// (`svelte-dragdealer/list`), modifiers
+// (`svelte-dragdealer/modifiers`), and plugins
 // (`svelte-dragdealer/plugins/*`). This barrel stays core-only.
 export type {
   Collision,

@@ -144,16 +144,22 @@ export const drag = createAttachment(registerDraggable, unregisterDraggable);
  * Binds a handle element (apply to several elements for several handles).
  * When any handle is present, `pointerSensor` only starts a drag for
  * pointerdowns inside one of them (instead of ignoring interactive
- * elements anywhere inside the draggable).
+ * elements anywhere inside the draggable). Handles may live inside or
+ * outside the draggable's subtree — sensors bind them directly — and
+ * attaching/detaching one rebinds sensors via a `handles` registry
+ * event, so late-attached handles work without remounting.
  */
 export function dragHandle<Item>(
   draggable: Draggable<Item>
 ): Attachment<HTMLElement> {
   return (node) => {
+    const internals = draggable[OWNER][INTERNALS];
     const state = draggable[STATE] as DraggableStateImpl<Item, Item>;
     state.handles.add(node);
+    internals.notifyHandlesChanged(draggable);
     return () => {
       state.handles.delete(node);
+      internals.notifyHandlesChanged(draggable);
     };
   };
 }
@@ -218,12 +224,23 @@ export function payloadOf<Item>(
   return draggable?.[STATE].options.data?.() as DeepReadonly<Item> | undefined;
 }
 
-/** Whether a droppable would accept a draggable right now. */
+/**
+ * Whether targeting would consider this droppable for that draggable
+ * right now: the droppable is connected and enabled, and its `accepts`
+ * predicate (default: always) passes. This is the eligibility check
+ * targeting applies before measuring — the hit test itself depends on
+ * the pointer position and is not included.
+ */
 export function accepts<Item>(
   droppable: Droppable<Item>,
   draggable: Draggable<Item>
 ): boolean {
-  return droppable[STATE].options.accepts?.(draggable) ?? true;
+  const droppableState = droppable[STATE];
+  return (
+    Boolean(droppableState.element?.isConnected) &&
+    !(droppableState.options.disabled?.() ?? false) &&
+    (droppableState.options.accepts?.(draggable) ?? true)
+  );
 }
 
 // ── Disabled state ──

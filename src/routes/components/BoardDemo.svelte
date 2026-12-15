@@ -3,11 +3,11 @@
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
 
-  import { createDnd, drag, drop, isDragged, isOver } from '../../lib/index.ts';
-  import { ghost } from '../../lib/plugins/ghost.ts';
-  import { autoscroll } from '../../lib/plugins/autoscroll.ts';
-  import { pointerSensor } from '../../lib/plugins/pointer-sensor.ts';
-  import { createSortableLists } from '../../lib/plugins/sortable.ts';
+  import { createDnd, drag, drop, isDragged, isOver } from '#lib/index.js';
+  import { ghost } from '#lib/plugins/ghost.js';
+  import { autoscroll } from '#lib/plugins/autoscroll.js';
+  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import { createSortableLists } from '#lib/plugins/sortable.js';
 
   interface Item {
     id: string;
@@ -53,8 +53,8 @@
   });
 
   onDestroy(() => {
-    dnd[Symbol.dispose]();
     sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
   });
 </script>
 

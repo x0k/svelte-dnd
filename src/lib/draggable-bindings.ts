@@ -5,7 +5,8 @@ import type { Dnd, Draggable, Unsubscribe } from './model.ts';
 /**
  * Shared per-draggable binding lifecycle for sensors: binds every currently
  * registered draggable, follows registry add/remove, rebinds when a
- * replacement node attaches, and cleans everything up on disposal.
+ * replacement node attaches or the entity's handles change, and cleans
+ * everything up on disposal.
  * `bindOne` runs per element and may return a per-element cleanup.
  *
  * Internal helper (not re-exported from the barrel): it exists so sensor
@@ -54,6 +55,13 @@ export function withDraggableBindings<Data>(
   }
 
   const unsubscribeRegistry = subscribeRegistry(dnd, (event) => {
+    if (event.type === 'handles') {
+      // The entity's handle set changed: rebind so per-element listeners
+      // and styles follow the current handles. No-ops when unbound.
+      unbind(event.entity.id);
+      bind(event.entity);
+      return;
+    }
     if (event.type !== 'draggable') {
       return;
     }

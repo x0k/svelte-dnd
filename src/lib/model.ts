@@ -232,6 +232,8 @@ export interface Droppable<Item = unknown, Data = Item> {
  */
 export interface OperationState {
   targetId: string | undefined;
+  /** Reentrancy guard: true while `stopDrag` owns this operation. */
+  stopping: boolean;
   current: { x: number; y: number };
   initial: { x: number; y: number };
   shape: Shape;
@@ -250,7 +252,9 @@ export interface DragOperation<Data = unknown> {
 
 export type RegistryEvent<Data> =
   | { type: 'draggable'; entity: Draggable<Data, Data>; added: boolean }
-  | { type: 'droppable'; entity: Droppable<Data, Data>; added: boolean };
+  | { type: 'droppable'; entity: Droppable<Data, Data>; added: boolean }
+  /** A draggable's handle set changed (a `dragHandle` attached/detached). */
+  | { type: 'handles'; entity: Draggable<Data, Data> };
 
 export type RegistryListener<Data> = (event: RegistryEvent<Data>) => void;
 
@@ -265,6 +269,10 @@ export interface StartOperationInit {
 
 export interface StopOperationOptions {
   canceled?: boolean;
+  /**
+   * The event that caused the stop (e.g. `pointerup`, Escape), forwarded
+   * to `drop`/`cancel`/`finish` monitor payloads when present.
+   */
   event?: Event;
 }
 
@@ -277,12 +285,16 @@ export interface TargetResolver<Data> {
 export interface DndEventMap<Data> {
   beforeStart: { op: DragOperation<Data>; preventDefault(): void };
   start: { op: DragOperation<Data> };
-  move: { op: DragOperation<Data>; event: PointerEvent };
+  move: { op: DragOperation<Data>; event?: PointerEvent };
   over: { op: DragOperation<Data>; targetId: string | undefined };
   beforeDrop: { op: DragOperation<Data>; preventDefault(): void };
-  drop: { op: DragOperation<Data>; data: DeepReadonly<Data> | undefined };
-  cancel: { op: DragOperation<Data> };
-  finish: { op: DragOperation<Data>; reason: StopReason };
+  drop: {
+    op: DragOperation<Data>;
+    data: DeepReadonly<Data> | undefined;
+    event?: Event;
+  };
+  cancel: { op: DragOperation<Data>; event?: Event };
+  finish: { op: DragOperation<Data>; reason: StopReason; event?: Event };
 }
 
 export type DndEventType = keyof DndEventMap<unknown>;
@@ -303,9 +315,11 @@ export type DndEventHandler<K extends DndEventType, Data> = (
  * Contract: the factory must not throw after acquiring resources unless it
  * cleans them up itself first (setup failure is fatal — earlier plugins are
  * not rolled back), and the returned cleanup must be idempotent and must
- * not throw. Disposal runs cleanups in plugin order without isolating
- * failures: a throwing cleanup propagates out of `Symbol.dispose` and
- * remaining cleanups may not run.
+ * not throw. Disposal first stops active operations (while the context is
+ * still alive, so `finish` handlers can use it during teardown), then marks
+ * the context disposed and runs cleanups in plugin order without isolating
+ * failures: a throwing hook or cleanup propagates out of `Symbol.dispose`
+ * and remaining stop/cleanup work may not run. Plugins own their errors.
  */
 export type DndPlugin<Data = unknown> = (dnd: Dnd<Data>) => Unsubscribe;
 
@@ -332,6 +346,8 @@ export interface DndInternals<Data> {
   removeDraggable(entity: Draggable<Data, Data>): void;
   addDroppable(entity: Droppable<Data, Data>): void;
   removeDroppable(entity: Droppable<Data, Data>): void;
+  /** Notifies registry listeners that a draggable's handles changed. */
+  notifyHandlesChanged(entity: Draggable<Data, Data>): void;
   subscribeRegistry(listener: RegistryListener<Data>): Unsubscribe;
   /** Whether any handler is registered for `type`. */
   has(type: DndEventType): boolean;

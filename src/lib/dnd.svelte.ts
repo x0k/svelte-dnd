@@ -49,6 +49,8 @@ export type DndOptions<Data> = CreateDndOptions<Data>;
 
 class OperationStateImpl implements OperationState {
   targetId = $state.raw<string | undefined>(undefined);
+  /** Reentrancy guard: true while `stopDrag` owns this operation. */
+  stopping = false;
   // Deep $state: the point object is mutated in place on every move;
   // field reads stay reactive.
   current: { x: number; y: number };
@@ -226,6 +228,12 @@ export function createDnd<Data>(
         notify({ type: 'droppable', entity, added: false });
       }
     },
+    notifyHandlesChanged(entity) {
+      // No `assertAlive`: handle detachments also fire during teardown,
+      // after the context is disposed. Sensors unsubscribe on dispose,
+      // so late notifications simply reach nobody.
+      notify({ type: 'handles', entity });
+    },
     subscribeRegistry(listener) {
       assertAlive('subscribe to the registry');
       registryListeners.add(listener);
@@ -274,10 +282,11 @@ export function createDnd<Data>(
       if (state.disposed) {
         return;
       }
-      state.disposed = true;
+      // Stop operations before marking disposed (see `DndPlugin`).
       for (const pointerId of state.operations.keys()) {
         stopDrag(instance, pointerId, CANCELED_STOP);
       }
+      state.disposed = true;
       for (const cleanup of state.cleanups.splice(0)) {
         cleanup();
       }
@@ -368,6 +377,11 @@ export function moveDrag<Data>(
     return;
   }
   const opState = op[OP_STATE];
+  if (opState.stopping) {
+    // A stop is already in flight for this operation (a hook re-entered
+    // `moveDrag` while stopping); the outer stop owns it.
+    return;
+  }
   const sourceEntity = state.draggables.get(op.sourceId);
   // Modifier pipeline (context-level, then per-draggable): rewrites the
   // point before it is stored, so collision and feedback see the
@@ -382,7 +396,7 @@ export function moveDrag<Data>(
   }
   opState.current.x = transformed.x;
   opState.current.y = transformed.y;
-  if (event && state.has('move')) {
+  if (state.has('move')) {
     emit(dnd, { type: 'move', op, event });
   }
   const next = state.resolveTargetOption(dnd, op);
@@ -392,23 +406,24 @@ export function moveDrag<Data>(
       ? state.droppables.get(opState.targetId)
       : undefined;
   if (opState.targetId !== nextId) {
-    if (sourceEntity) {
-      if (prev) {
-        prev[STATE].options.onLeave?.({
-          droppable: prev,
-          draggable: sourceEntity,
-          op,
-        });
-      }
-      if (next) {
-        next[STATE].options.onEnter?.({
-          droppable: next,
-          draggable: sourceEntity,
-          op,
-        });
-      }
+    if (sourceEntity && prev) {
+      prev[STATE].options.onLeave?.({
+        droppable: prev,
+        draggable: sourceEntity,
+        op,
+      });
     }
+    // Assign before `onEnter`/`over` so handlers observing the operation
+    // (`targetOf(op)`, `isOver(droppable)`) see the new target. During
+    // `onLeave` above the previous target is still current.
     opState.targetId = nextId;
+    if (sourceEntity && next) {
+      next[STATE].options.onEnter?.({
+        droppable: next,
+        draggable: sourceEntity,
+        op,
+      });
+    }
     emit(dnd, { type: 'over', op, targetId: nextId });
     if (sourceEntity && next) {
       next[STATE].options.onMove?.({
@@ -450,6 +465,11 @@ export function moveDrag<Data>(
  * transforms were still displacing its visual rect). A target first
  * resolved here still receives `onEnter`/`over` (balanced by `onLeave`
  * if `beforeDrop` then vetoes the drop).
+ *
+ * Reentrant calls for an operation that is already stopping are ignored
+ * (the outer stop owns it). The `finish` reason reflects the actual
+ * outcome: `'drop'` only once drop delivery has begun, `'cancel'` if a
+ * hook throws before that point.
  */
 export function stopDrag<Data>(
   dnd: Dnd<Data>,
@@ -462,20 +482,28 @@ export function stopDrag<Data>(
     return;
   }
   const opState = op[OP_STATE];
+  if (opState.stopping) {
+    return;
+  }
+  opState.stopping = true;
   const sourceEntity = state.draggables.get(op.sourceId);
   const prevTarget =
     opState.targetId !== undefined
       ? state.droppables.get(opState.targetId)
       : undefined;
   let targetEntity = prevTarget;
-  if (!opts.canceled && sourceEntity) {
-    targetEntity = state.resolveTargetOption(dnd, op);
-  }
-
-  let reason: 'drop' | 'cancel' =
-    !opts.canceled && targetEntity && sourceEntity ? 'drop' : 'cancel';
+  // Actual outcome for `finish`: stays 'cancel' until drop delivery begins
+  // below, so a hook throwing earlier cannot finish as a phantom 'drop'.
+  let outcome: 'drop' | 'cancel' = 'cancel';
 
   try {
+    if (!opts.canceled && sourceEntity) {
+      targetEntity = state.resolveTargetOption(dnd, op);
+    }
+
+    let reason: 'drop' | 'cancel' =
+      !opts.canceled && targetEntity && sourceEntity ? 'drop' : 'cancel';
+
     if (sourceEntity) {
       if (prevTarget) {
         prevTarget[STATE].options.onLeave?.({
@@ -484,6 +512,10 @@ export function stopDrag<Data>(
           op,
         });
       }
+      // Assign before `onEnter`/`over` so handlers observing the operation
+      // (`targetOf(op)`, `isOver(droppable)`) see the stop-resolved target;
+      // during `onLeave` above the previous target is still current.
+      opState.targetId = targetEntity?.id;
       // A target first resolved here (never entered by a move) still gets
       // its `onEnter`/`over`, so enter/leave stay balanced.
       const enteredAtStop =
@@ -496,7 +528,6 @@ export function stopDrag<Data>(
         });
         emit(dnd, { type: 'over', op, targetId: enteredAtStop.id });
       }
-      opState.targetId = targetEntity?.id;
 
       if (reason === 'drop') {
         let prevented = false;
@@ -521,6 +552,7 @@ export function stopDrag<Data>(
       }
 
       if (reason === 'drop' && targetEntity) {
+        const dropTarget = targetEntity;
         const data = sourceEntity[STATE].options.data?.() as
           | DeepReadonly<Data>
           | undefined;
@@ -529,24 +561,31 @@ export function stopDrag<Data>(
           draggable: sourceEntity,
           op,
         });
-        emit(dnd, { type: 'drop', op, data });
+        // Drop delivery begins here: from this point the outcome is
+        // 'drop', even if a drop handler throws.
+        outcome = 'drop';
+        emit(dnd, { type: 'drop', op, data, event: opts.event });
         flushSync(() => {
-          targetEntity[STATE].options.onDrop?.({
+          dropTarget[STATE].options.onDrop?.({
             data: data as never,
-            droppable: targetEntity,
+            droppable: dropTarget,
             draggable: sourceEntity as never,
             op,
           });
         });
       } else {
-        emit(dnd, { type: 'cancel', op });
+        emit(dnd, { type: 'cancel', op, event: opts.event });
       }
     } else {
-      emit(dnd, { type: 'cancel', op });
+      emit(dnd, { type: 'cancel', op, event: opts.event });
     }
   } finally {
-    mutableMap(state.operations).delete(pointerId);
-    emit(dnd, { type: 'finish', op, reason });
+    // Delete only if the registry still holds this operation: a reentrant
+    // `startDrag` may have replaced it under the same pointer id.
+    if (mutableMap(state.operations).get(pointerId) === op) {
+      mutableMap(state.operations).delete(pointerId);
+    }
+    emit(dnd, { type: 'finish', op, reason: outcome, event: opts.event });
   }
 }
 

@@ -4,7 +4,12 @@ import {
   layoutRect,
   rectContains,
 } from '../helpers/collision.ts';
-import { currentPointOf, draggables, subscribe } from '../dnd.svelte.ts';
+import {
+  currentPointOf,
+  draggables,
+  droppables,
+  subscribe,
+} from '../dnd.svelte.ts';
 import {
   createDraggable,
   createDroppable,
@@ -57,10 +62,11 @@ export interface SortableList<Item> {
     droppable: Droppable<Item, Item>;
   };
   /**
-   * Unsubscribes the snapshot/restore handlers. Call when tearing down
-   * (e.g. after disposing the context in `onDestroy`); the handlers are
-   * otherwise tied to the context's lifetime. Mirrors `Dnd` disposal:
-   * `using sortable = createSortableList(...)` also works.
+   * Unsubscribes the snapshot/restore handlers. Call when tearing down,
+   * **before** disposing the context in `onDestroy` (disposing the
+   * context first would fire these handlers during teardown); the
+   * handlers are otherwise tied to the context's lifetime. Mirrors
+   * `Dnd` disposal: `using sortable = createSortableList(...)` also works.
    */
   [Symbol.dispose](): void;
 }
@@ -91,17 +97,21 @@ const SINGLE_LIST = '';
  * end; beyond that (or outside the cross-axis range) there is no
  * target, the live preview reverts to the snapshot, and releasing
  * there cancels. A cancel restores the snapshot taken at drag start
- * (snapshots are keyed by pointer, so concurrent drags don't clobber
- * each other). All
- * geometry is measured from layout boxes, so in-flight FLIP animations
- * don't skew placement.
+ * (snapshots are keyed by pointer; cancelling one of several concurrent
+ * drags restores the whole lists from that pointer's snapshot and can
+ * overwrite another drag's live reorders — concurrent sortable drags
+ * are not supported). All geometry is measured from layout boxes, so
+ * in-flight FLIP animations don't skew placement.
  *
  * Items are identified by their `id` property — a string, like all
  * entity ids in this package — which must match the draggable id you
  * attach: `sortable.item(item)` creates the draggable with
  * `id: item.id` and `data: () => item`. (The standalone list utilities
  * accept any `PropertyKey` id; the preset needs string ids because its
- * droppable ids are derived from them.)
+ * droppable ids are derived from them.) The preset reserves the
+ * droppable ids `sortable-item:<itemId>` and `sortable-list:<listId>`
+ * in the context; attaching a consumer droppable under one of those ids
+ * makes the preset throw instead of silently replacing its options.
  */
 export function createSortableList<Item extends { readonly id: string }>(
   dnd: Dnd<Item>,
@@ -304,6 +314,20 @@ function createSortableCore<Item extends { readonly id: string }>(
     };
   }
 
+  // Droppable ids created by this preset instance (see the reserved-id
+  // note on `createSortableList`): peek the registry before first
+  // creation per id so a consumer droppable under the same id is
+  // reported instead of having its options silently replaced.
+  const ownedDroppableIds = new Set<string>();
+  function assertDroppableIdFree(id: string): void {
+    if (!ownedDroppableIds.has(id) && droppables(dnd).has(id)) {
+      throw new Error(
+        `svelte-dragdealer: droppable id "${id}" is already in use in this context (sortable-owned ids are reserved)`
+      );
+    }
+    ownedDroppableIds.add(id);
+  }
+
   // Snapshot per pointer at drag start; immutable moves never mutate the
   // snapshot arrays, so a cancel just re-emits them.
   const snapshots = new Map<number, Record<string, readonly Item[]>>();
@@ -341,8 +365,10 @@ function createSortableCore<Item extends { readonly id: string }>(
         // stay fresh (options replacement on re-create also covers this).
         data: () => lookupItem(item.id) ?? item,
       });
+      const droppableId = `sortable-item:${item.id}`;
+      assertDroppableIdFree(droppableId);
       const droppable: Droppable<Item, Item> = createDroppable(dnd, {
-        id: `sortable-item:${item.id}`,
+        id: droppableId,
         detect: makeDetect(() => elementOf(droppable)),
         // onMove only (no onEnter): moveDrag fires onMove immediately
         // after onEnter on the entering move, and placing twice in one
@@ -359,8 +385,10 @@ function createSortableCore<Item extends { readonly id: string }>(
       return { draggable, droppable };
     },
     list(listId) {
+      const droppableId = `sortable-list:${listId}`;
+      assertDroppableIdFree(droppableId);
       const droppable: Droppable<Item, Item> = createDroppable(dnd, {
-        id: `sortable-list:${listId}`,
+        id: droppableId,
         priority: 1,
         detect: makeDetect(() => elementOf(droppable)),
         onMove: ({ draggable: dragged, op }) => {

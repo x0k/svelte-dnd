@@ -49,22 +49,38 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
   return (dnd): Unsubscribe => {
     const activePointers = new Map<string, number>();
     const activeDrags = new Set<() => void>();
-    let clickSuppressionPending = false;
+    let suppressClickHandler: ((event: Event) => void) | undefined;
+    let suppressClickTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function clearSuppressedClick() {
+      if (suppressClickHandler) {
+        window.removeEventListener('click', suppressClickHandler, {
+          capture: true,
+        });
+        suppressClickHandler = undefined;
+      }
+      if (suppressClickTimer !== undefined) {
+        clearTimeout(suppressClickTimer);
+        suppressClickTimer = undefined;
+      }
+    }
 
     function suppressClick() {
-      if (clickSuppressionPending) {
+      if (suppressClickHandler) {
         return;
       }
-      clickSuppressionPending = true;
-      window.addEventListener(
-        'click',
-        (e) => {
-          clickSuppressionPending = false;
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        },
-        { once: true, capture: true }
-      );
+      suppressClickHandler = (event) => {
+        clearSuppressedClick();
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      };
+      window.addEventListener('click', suppressClickHandler, {
+        capture: true,
+      });
+      // Bound the suppression: a real click follows its pointerup within
+      // a frame or so, so anything later is an unrelated click that must
+      // not be eaten. Also cleared by the plugin cleanup below.
+      suppressClickTimer = setTimeout(clearSuppressedClick, 1000);
     }
 
     function onPointerDown(
@@ -260,7 +276,11 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         cleanup();
         if (wasStarted) {
           stopDrag(dnd, pointerId, { canceled, event });
-          suppressClick();
+          // Only a completed pointerup drop is followed by a click;
+          // cancels (Escape/contextmenu/pointercancel) produce none.
+          if (!canceled) {
+            suppressClick();
+          }
         }
       };
 
@@ -318,17 +338,30 @@ export function pointerSensor(options: PointerSensorOptions = {}): DndPlugin {
         target.style.touchAction = 'none';
       }
       const listener = (e: PointerEvent) => onPointerDown(draggable, el, e);
-      el.addEventListener('pointerdown', listener);
+      // Bind handles directly: they may live outside the draggable's
+      // subtree (a handle inside it bubbles to `el` as well; the
+      // `activePointers` guard in `onPointerDown` dedupes that path).
+      for (const target of gestureTargets) {
+        target.addEventListener('pointerdown', listener);
+      }
       return () => {
-        el.removeEventListener('pointerdown', listener);
+        for (const target of gestureTargets) {
+          target.removeEventListener('pointerdown', listener);
+        }
+        // Restore only the values we set; leave consumer changes made
+        // while bound untouched.
         for (let i = 0; i < gestureTargets.length; i++) {
-          gestureTargets[i].style.touchAction = previousTouchActions[i] ?? '';
+          const target = gestureTargets[i];
+          if (target.style.touchAction === 'none') {
+            target.style.touchAction = previousTouchActions[i] ?? '';
+          }
         }
       };
     });
 
     return () => {
       offBindings();
+      clearSuppressedClick();
       for (const cleanup of [...activeDrags]) {
         cleanup();
       }
