@@ -2,6 +2,7 @@
   import CodeBlock from '../components/CodeBlock.svelte';
 
   import sortableSetupHtml from '../snippets/sortable-setup.ts?shiki';
+  import sortableUsageHtml from '../snippets/sortable-usage.svelte?shiki';
 </script>
 
 <h1 class="mb-4 text-3xl font-bold">Sortable preset</h1>
@@ -14,6 +15,7 @@
     is a factory, rather than a plugin, covering the common list case:
   </p>
   <CodeBlock html={sortableSetupHtml} />
+  <CodeBlock html={sortableUsageHtml} />
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     Use
     <code

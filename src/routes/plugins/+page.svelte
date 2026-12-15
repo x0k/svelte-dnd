@@ -1,3 +1,10 @@
+<script lang="ts">
+  import CodeBlock from '../components/CodeBlock.svelte';
+
+  import customPluginHtml from '../snippets/custom-plugin.ts?shiki';
+  import pluginsExampleHtml from '../snippets/plugins-example.ts?shiki';
+</script>
+
 <h1 class="mb-4 text-3xl font-bold">Plugins</h1>
 <section id="plugins" class="scroll-mt-24">
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
@@ -10,6 +17,7 @@
     the context disposed, then runs cleanups in plugin order — plugins own their
     errors.
   </p>
+  <CodeBlock html={pluginsExampleHtml} />
   <ul
     class="mb-4 list-disc space-y-3 pl-6 leading-7 text-neutral-800 dark:text-neutral-200"
   >
@@ -67,4 +75,8 @@
       >.
     </li>
   </ul>
+  <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
+    A custom plugin is the same shape — a function receiving the context:
+  </p>
+  <CodeBlock html={customPluginHtml} />
 </section>

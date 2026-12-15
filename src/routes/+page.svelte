@@ -1,11 +1,13 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import BoardDemo from './components/BoardDemo.svelte';
+  import CodeBlock from './components/CodeBlock.svelte';
   import DemoCard from './components/DemoCard.svelte';
   import ResizerDemo from './components/ResizerDemo.svelte';
 
   import boardDemoHtml from './components/BoardDemo.svelte?shiki';
   import resizerDemoHtml from './components/ResizerDemo.svelte?shiki';
+  import lazyFlagsHtml from './snippets/lazy-flags.ts?shiki';
 </script>
 
 <div
@@ -197,5 +199,6 @@
       temporary during remounts/FLIP); scope contexts per surface instead of
       keeping one forever-global context over an unbounded id space.
     </p>
+    <CodeBlock html={lazyFlagsHtml} />
   </section>
 </div>

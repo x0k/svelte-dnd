@@ -1,3 +1,10 @@
+<script lang="ts">
+  import CodeBlock from '../components/CodeBlock.svelte';
+
+  import contextExampleHtml from '../snippets/context-example.ts?shiki';
+  import entitiesExampleHtml from '../snippets/entities-example.ts?shiki';
+</script>
+
 <h1 class="mb-3 text-3xl font-bold">API reference</h1>
 <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
   Entry points, the context and entity functions, hooks and monitors.
@@ -175,6 +182,7 @@
   <h2 class="mt-16 mb-5 text-2xl font-bold">API</h2>
 
   <h3 id="api-context" class="mt-10 mb-3 text-lg font-semibold">Context</h3>
+  <CodeBlock html={contextExampleHtml} />
   <div class="mb-4 overflow-x-auto">
     <table class="w-full border-collapse text-sm">
       <thead>
@@ -374,6 +382,7 @@
   </p>
 
   <h3 id="api-entities" class="mt-10 mb-3 text-lg font-semibold">Entities</h3>
+  <CodeBlock html={entitiesExampleHtml} />
   <div class="mb-4 overflow-x-auto">
     <table class="w-full border-collapse text-sm">
       <thead>
@@ -508,38 +517,43 @@
     </table>
   </div>
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
-    Hooks receive one context object: draggables get
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onStart(&#123; draggable, op &#125;)</code
-    >,
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onMove(&#123; draggable, op, event &#125;)</code
-    >
-    and
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onBeforeDrop(&#123; data, draggable, op &#125;)</code
-    >; droppables get
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onEnter</code
-    >
-    /
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onLeave(&#123; droppable, draggable, op &#125;)</code
-    >,
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onMove(&#123; droppable, draggable, op, event &#125;)</code
-    >
-    and
-    <code
-      class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
-      >onDrop(&#123; data, droppable, draggable, op &#125;)</code
-    >.
+    Hooks receive one context object:
+  </p>
+  <ul
+    class="mb-5 list-disc space-y-2 pl-6 leading-7 text-neutral-800 dark:text-neutral-200"
+  >
+    <li>
+      <strong>Draggable:</strong>
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onStart(&#123; draggable, op &#125;)</code
+      >,
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onMove(&#123; draggable, op, event &#125;)</code
+      >,
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onBeforeDrop(&#123; data, draggable, op &#125;)</code
+      >
+    </li>
+    <li>
+      <strong>Droppable:</strong>
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onEnter / onLeave(&#123; droppable, draggable, op &#125;)</code
+      >,
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onMove(&#123; droppable, draggable, op, event &#125;)</code
+      >,
+      <code
+        class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+        >onDrop(&#123; data, droppable, draggable, op &#125;)</code
+      >
+    </li>
+  </ul>
+  <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
       >draggable</code
@@ -553,8 +567,7 @@
     <code
       class="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[0.9em] text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
       >undefined</code
-    >
-    when the source provides no payload.
+    > when the source provides no payload.
   </p>
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     <strong>Hooks vs monitor.</strong> Hooks are per-entity behavior — they fire

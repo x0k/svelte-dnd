@@ -1,6 +1,8 @@
 <script lang="ts">
   import CodeBlock from '../components/CodeBlock.svelte';
 
+  import monitorAttachHtml from '../snippets/monitor-attach.svelte?shiki';
+  import resizerExampleHtml from '../snippets/resizer-example.ts?shiki';
   import sortableRowHtml from '../snippets/sortable-row.svelte?shiki';
 </script>
 
@@ -20,6 +22,7 @@
     >:
   </p>
   <CodeBlock html={sortableRowHtml} />
+  <CodeBlock html={monitorAttachHtml} />
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     Parents just render
     <code
@@ -82,6 +85,7 @@
       >
       plugin so nothing is cloned.
     </li>
+    <CodeBlock html={resizerExampleHtml} />
     <li>
       <strong>Move semantics</strong> (tabs, tree nodes): unmount/removal
       happens in the draggable's

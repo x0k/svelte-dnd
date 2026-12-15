@@ -1,6 +1,8 @@
 <script lang="ts">
   import CodeBlock from '../components/CodeBlock.svelte';
 
+  import detectExampleHtml from '../snippets/detect-example.ts?shiki';
+  import geometryExampleHtml from '../snippets/geometry-example.ts?shiki';
   import targetingWrapHtml from '../snippets/targeting-wrap.ts?shiki';
 </script>
 
@@ -47,6 +49,7 @@
     >) — the nesting knob: give a container a higher priority than the items
     inside it instead of encoding that in detector scores.
   </p>
+  <CodeBlock html={detectExampleHtml} />
   <p class="mb-5 leading-7 text-neutral-800 dark:text-neutral-200">
     Targeting is a required
     <code
@@ -99,4 +102,5 @@
     >
     (first rect whose midpoint is past the point, for precise placement).
   </p>
+  <CodeBlock html={geometryExampleHtml} />
 </section>
