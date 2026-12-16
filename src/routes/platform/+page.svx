@@ -1,3 +1,7 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+</script>
+
 # Platform
 
 A *platform* is the object passed to `createDnd({ platform })`: how to measure elements in the target environment, and the targeting strategy. The core has no built-in default — the DOM adapter is an opt-in subpath, so contexts with a custom renderer (or a custom resolver) never bundle DOM code they don't use.
@@ -14,7 +18,7 @@ Every platform provides these three capabilities:
 | `isAttached(element)` | Whether the element is currently in the measured tree, so its rect is meaningful. Targeting eligibility requires it (a detached DOM element measures as a zero rect at the origin). A platform with no detached state returns `true`. |
 | `resolveTarget(dnd, op)` | The targeting strategy; returning `undefined` means "no target". The default (priority, then detector score) is `resolveTarget` from `@x0k/svelte-dnd/targeting`, measured with this platform's `rectOf`, so it always agrees with `collisions()` and `accepts()`. |
 
-To customize targeting, override `resolveTarget` on the platform object you pass; to change the measurement itself, patch `rectOf` before passing it (see [Collision & targeting](/collision-targeting) for the details). Capabilities are called as methods on the platform object, so method-style platforms keep their `this`.
+To customize targeting, override `resolveTarget` on the platform object you pass; to change the measurement itself, patch `rectOf` before passing it (see [Collision & targeting]({resolve('/collision-targeting')}) for the details). Capabilities are called as methods on the platform object, so method-style platforms keep their `this`.
 
 ## DOM platform
 
