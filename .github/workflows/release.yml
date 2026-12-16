@@ -9,14 +9,8 @@ name: Release
 #      to `pnpm publish`).
 #
 # Publishing uses npm trusted publishing (OIDC) — no NPM_TOKEN secret.
-# A trusted publisher can only be configured for a package that
-# already exists on npm, so a new package is bootstrapped once with
-# `pnpm release:bootstrap @x0k/svelte-dnd` (stages a throwaway
-# `0.0.0-bootstrap` draft, then configures the trusted publisher for
-# this workflow). Land the first real release (0.0.1, via
-# workflow_dispatch or a push to main) within two days of
-# bootstrapping — the trusted publisher expires otherwise — then run
-# `pnpm release:cleanup @x0k/svelte-dnd`. See scripts/release/README.md.
+# The trusted publisher is configured for this workflow on the
+# existing `@x0k/svelte-dnd` package.
 
 on:
   push:
@@ -50,9 +44,6 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-
-      - name: Check npm registry prerequisites
-        run: node scripts/release/preflight.ts
 
       - run: pnpm install --frozen-lockfile
 

@@ -94,10 +94,7 @@
     "test:e2e": "playwright test",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "pnpm run build:package && changeset publish",
-    "release:check": "node scripts/release/preflight.ts",
-    "release:bootstrap": "node scripts/release/bootstrap.ts",
-    "release:cleanup": "node scripts/release/bootstrap.ts --cleanup"
+    "release": "pnpm run build:package && changeset publish"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",

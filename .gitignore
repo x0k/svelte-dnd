@@ -28,6 +28,3 @@ test-results
 
 # Nix
 .direnv
-
-# Release bootstrap scratch manifests (scripts/release)
-.tmp
