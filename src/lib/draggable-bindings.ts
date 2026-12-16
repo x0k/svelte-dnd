@@ -1,3 +1,5 @@
+import { untrack } from 'svelte';
+
 import { draggables, subscribeRegistry } from './dnd.svelte.ts';
 import { elementOf } from './entities.svelte.ts';
 import type {
@@ -32,31 +34,43 @@ export function withDraggableBindings<
   const boundEls = new Map<string, PlatformElement<Plat>>();
 
   function unbind(id: string): void {
-    const cleanup = cleanups.get(id);
-    if (!cleanup) {
-      return;
-    }
-    cleanups.delete(id);
-    boundEls.delete(id);
-    cleanup();
+    // Untracked: cleanups may read entity state (element/handles) and must
+    // not subscribe whatever reactive context triggered the unbind (e.g. an
+    // attachment effect) to that state.
+    untrack(() => {
+      const cleanup = cleanups.get(id);
+      if (!cleanup) {
+        return;
+      }
+      cleanups.delete(id);
+      boundEls.delete(id);
+      cleanup();
+    });
   }
 
   function bind(draggable: Draggable<unknown, unknown, Plat>): void {
-    const el = elementOf(draggable);
-    if (!el) {
-      return;
-    }
-    if (cleanups.has(draggable.id)) {
-      // Already bound: keep it only if still bound to the current element
-      // (a replacement node may have attached).
-      if (boundEls.get(draggable.id) === el) {
+    // Untracked: registry notifications fire synchronously from the
+    // `drag`/`dragHandle` attachments (i.e. inside their effects), so
+    // reading `elementOf`/`handlesOf` (via `bindOne`) here would subscribe
+    // those effects to the very state the attachments write — an
+    // effect_update_depth_exceeded loop.
+    untrack(() => {
+      const el = elementOf(draggable);
+      if (!el) {
         return;
       }
-      unbind(draggable.id);
-    }
-    const cleanup = bindOne(draggable, el);
-    boundEls.set(draggable.id, el);
-    cleanups.set(draggable.id, cleanup ?? (() => {}));
+      if (cleanups.has(draggable.id)) {
+        // Already bound: keep it only if still bound to the current element
+        // (a replacement node may have attached).
+        if (boundEls.get(draggable.id) === el) {
+          return;
+        }
+        unbind(draggable.id);
+      }
+      const cleanup = bindOne(draggable, el);
+      boundEls.set(draggable.id, el);
+      cleanups.set(draggable.id, cleanup ?? (() => {}));
+    });
   }
 
   for (const draggable of draggables(dnd).values()) {
