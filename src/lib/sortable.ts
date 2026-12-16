@@ -41,8 +41,7 @@ export type ItemOfLists<
 > = Lists[keyof Lists][number];
 
 export interface SortableMultiOptions<
-  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>> =
-    Record<string, readonly { readonly id: string }[]>,
+  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>>,
 > {
   /** Multi-list mode: list id -> current items, read on every move. */
   lists: () => Lists;
@@ -78,7 +77,7 @@ export interface SortableCommonOptions {
   live?: boolean;
 }
 
-export interface SortableList<Item, Plat extends AnyPlatform = AnyPlatform> {
+export interface SortableList<Item, Plat extends AnyPlatform> {
   /**
    * The draggable/droppable pair for an item — attach both in your
    * template (`{@attach drag(entities.draggable)}`,
@@ -102,7 +101,7 @@ export interface SortableList<Item, Plat extends AnyPlatform = AnyPlatform> {
 /** Multi-list sortable: a single-list sortable plus container droppables. */
 export interface SortableLists<
   Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > extends SortableList<Item, Plat> {
   /**
    * Container droppable for a list: covers the empty list and the area
@@ -146,7 +145,7 @@ const SINGLE_LIST = '';
  */
 export function createSortableList<
   Item extends { readonly id: string },
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
   options: SortableSingleOptions<Item> & SortableCommonOptions
@@ -165,9 +164,8 @@ export function createSortableList<
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
 export function createSortableLists<
-  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>> =
-    Record<string, readonly { readonly id: string }[]>,
-  Plat extends AnyPlatform = AnyPlatform,
+  Lists extends Readonly<Record<string, readonly { readonly id: string }[]>>,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<ItemOfLists<Lists>, LayoutPlatform<Plat>>,
   options: SortableMultiOptions<Lists> & SortableCommonOptions
@@ -185,7 +183,7 @@ export function createSortableLists<
 
 function createSortableCore<
   Item extends { readonly id: string },
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
   readLists: () => Record<string, readonly Item[]>,

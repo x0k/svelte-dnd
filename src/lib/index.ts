@@ -76,7 +76,6 @@ export type {
   CreateAnnouncer,
   CollisionDetector,
   CollisionInput,
-  DeepReadonly,
   DraggableBeforeDropContext,
   DraggableHookContext,
   DraggableMoveContext,

@@ -146,7 +146,7 @@ export function pointerSensor(
     }
 
     function onPointerDown(
-      draggable: Draggable<unknown, unknown, Plat>,
+      draggable: Draggable<unknown, Data, Plat>,
       el: El,
       e: PointerGesture<El>
     ) {

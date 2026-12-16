@@ -114,8 +114,8 @@ export function keyboardSensor(
     function labelOf(
       id: string,
       entity:
-        | Draggable<unknown, unknown, Plat>
-        | Droppable<unknown, unknown, Plat>
+        | Draggable<unknown, Data, Plat>
+        | Droppable<unknown, Data, Plat>
         | undefined
     ): string {
       const el = entity ? elementOf(entity) : undefined;

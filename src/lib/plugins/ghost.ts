@@ -21,7 +21,7 @@ import type {
   Unsubscribe,
 } from '../model.ts';
 
-export interface GhostPluginOptions<Portal = unknown> {
+export interface GhostPluginOptions<Portal> {
   /**
    * Where clones are appended. Defaults to the platform's root
    * element. The portal element's type is inferred from this
@@ -72,7 +72,7 @@ export type GhostPlugin = <Data, Plat extends AnyPlatform>(
  * finish. The original element is left untouched — hide or fade it via
  * `isDragged` in your template if you want.
  */
-export function ghost<Portal = unknown>(
+export function ghost<Portal>(
   options: GhostPluginOptions<Portal> = {}
 ): GhostPlugin {
   const extraClasses = options.class ?? [];

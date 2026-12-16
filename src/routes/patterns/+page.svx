@@ -9,6 +9,7 @@ The function API composes into components without any library-provided component
 ```svelte
 <script lang="ts">
   import { drag, drop, isDragged } from '@x0k/svelte-dnd';
+  import type { AnyPlatform } from '@x0k/svelte-dnd';
   import type { SortableList } from '@x0k/svelte-dnd/sortable';
 
   interface Item {
@@ -17,7 +18,8 @@ The function API composes into components without any library-provided component
     locked?: boolean;
   }
 
-  let { sortable, item }: { sortable: SortableList<Item>; item: Item } = $props();
+  let { sortable, item }: { sortable: SortableList<Item, AnyPlatform>; item: Item } =
+    $props();
   const entities = $derived(sortable.item(item));
 </script>
 
@@ -52,7 +54,7 @@ Parents just render `<SortableRow {sortable} {item} />` per item in a keyed `{#e
 
 These mirror the motivating consumers (a tiling UI and a form-schema builder previously built on a class-based DnD core and on dnd-kit):
 
-- **Continuous drags without a drop** (split-pane resizers): a draggable with `onStart` / `onMove` hooks and no droppable; read `deltaOf(op)` or `positionOf(op)` in `onMove`. Use a context without the `ghost` plugin so nothing is cloned.
+- **Continuous drags without a drop** (split-pane resizers): a draggable with `onStart` / `onMove` hooks and no droppable (and no `data` needed when its payload type includes `undefined`, as in an untyped context); read `deltaOf(op)` or `positionOf(op)` in `onMove`. Use a context without the `ghost` plugin so nothing is cloned.
 
   ```ts
   import { createDraggable, deltaOf } from '@x0k/svelte-dnd';
@@ -78,7 +80,7 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
 ## Behavior notes
 
 - Escape and contextmenu cancel **all** concurrent drags.
-- Drops are delivered synchronously (same call stack), without an implicit Svelte flush before target `onDrop`; call `flushSync()` yourself if you need post-mutation DOM there. `data` is a live `DeepReadonly<T>` view (identity preserved) — snapshot it yourself with `$state.snapshot` in a handler if you need a detached copy.
+- Drops are delivered synchronously (same call stack), without an implicit Svelte flush before target `onDrop`; call `flushSync()` yourself if you need post-mutation DOM there. `data` is the live value returned by `data()` (passed by reference, identity preserved, not cloned or frozen) — snapshot it yourself with `$state.snapshot` if you need a detached copy. It is statically non-optional for concrete payload types, and includes `undefined` only when the payload type does.
 - Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
 - **Drop-time layout:** during a drop, source `onBeforeDrop` runs, then target `onDrop` runs in the same call stack. State mutations from `onBeforeDrop` (e.g. source removal) are visible to `onDrop`, but the DOM still reflects the pre-mutation layout until Svelte's normal flush. If drop-zone calculations read DOM rects, measure and store them earlier (`onEnter`/`onMove`, keyed by `op`) and reuse them in `onDrop`; alternatively, call `flushSync()` from `svelte` in `onBeforeDrop` (or at the top of `onDrop`) if you explicitly want post-removal/reflowed geometry.
 - Entity caches hold draggables/droppables by id for the context's lifetime unless disposed: call `entity[Symbol.dispose]()` when an id is no longer used (or scope contexts to surfaces) so removed tiles/tabs don't retain cached entities and their option closures. Disposal cancels active operations using that entity and lets a later `createDraggable`/`createDroppable` with the same id return a fresh instance.

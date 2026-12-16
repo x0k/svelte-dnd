@@ -11,7 +11,6 @@ import {
 import { INTERNALS, OWNER, PLATFORM, STATE } from './internals.ts';
 import type {
   AnyPlatform,
-  DeepReadonly,
   Dnd,
   DndInternals,
   DragOperation,
@@ -30,21 +29,20 @@ import type {
 // stable, hooks/`data`/`disabled` stay fresh across re-renders).
 
 class DraggableStateImpl<
-  Item,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
-> implements DraggableEntityState<Item, Data, Plat> {
+  Plat extends AnyPlatform,
+> implements DraggableEntityState<Data, Plat> {
   element = $state.raw<PlatformElement<Plat> | undefined>(undefined);
   handles = new SvelteSet<PlatformElement<Plat>>();
   disposed = $state(false);
 
-  constructor(public options: DraggableOptions<Item, Data, Plat>) {}
+  constructor(public options: DraggableOptions<Data, Data, Plat>) {}
 }
 
 class DroppableStateImpl<
   Item,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > implements DroppableEntityState<Item, Item, Data, Plat> {
   element = $state.raw<PlatformElement<Plat> | undefined>(undefined);
   disposed = $state(false);
@@ -77,7 +75,23 @@ function cancelOperations<Data, Plat extends AnyPlatform>(
   }
 }
 
-function createDisposer<
+interface EntityCacheView {
+  get(id: string): unknown;
+  delete(id: string): boolean;
+}
+
+interface DisposableDraggableState {
+  element: unknown;
+  handles: { clear(): void };
+  options: unknown;
+}
+
+interface DisposableDroppableState {
+  element: unknown;
+  options: unknown;
+}
+
+function disposeEntity<
   Data,
   Plat extends AnyPlatform,
   E extends {
@@ -86,30 +100,29 @@ function createDisposer<
     readonly [STATE]: { disposed: boolean };
   },
 >(
-  getCache: (internals: DndInternals<Data, Plat>) => Map<string, E>,
+  entity: E,
+  getCache: (internals: DndInternals<Data, Plat>) => EntityCacheView,
   unregister: (dnd: Dnd<Data, Plat>, entity: E) => void,
   matches: (op: DragOperation<Data, Plat>, entity: E) => boolean,
   clear: (entity: E) => void
-): (entity: E) => void {
-  return (entity) => {
-    const state = entity[STATE];
-    if (state.disposed) {
-      return;
-    }
-    state.disposed = true;
-    const dnd = entity[OWNER];
-    const internals = dnd[INTERNALS];
-    const cache = getCache(internals);
-    if (cache.get(entity.id) === entity) {
-      cache.delete(entity.id);
-    }
-    try {
-      cancelOperations(dnd, (op) => matches(op, entity));
-    } finally {
-      clear(entity);
-      unregister(dnd, entity);
-    }
-  };
+): void {
+  const state = entity[STATE];
+  if (state.disposed) {
+    return;
+  }
+  state.disposed = true;
+  const dnd = entity[OWNER];
+  const internals = dnd[INTERNALS];
+  const cache = getCache(internals);
+  if (cache.get(entity.id) === entity) {
+    cache.delete(entity.id);
+  }
+  try {
+    cancelOperations(dnd, (op) => matches(op, entity));
+  } finally {
+    clear(entity);
+    unregister(dnd, entity);
+  }
 }
 
 /**
@@ -123,9 +136,9 @@ function createDisposer<
  * call with that id returns a fresh entity). Throws on a disposed context.
  */
 export function createDraggable<
-  Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Item extends Data,
+  Data,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<Data, Plat>,
   options: DraggableOptions<Item, Data, Plat>
@@ -136,16 +149,17 @@ export function createDraggable<
       '@x0k/svelte-dnd: cannot create a draggable on a disposed context'
     );
   }
+  const storedOptions = options as DraggableOptions<Data, Data, Plat>;
   const existing = internals.draggableCache.get(options.id);
   if (existing) {
     if (!existing[STATE].disposed) {
-      (existing as Draggable<Item, Data, Plat>)[STATE].options = options;
+      (existing as Draggable<Item, Data, Plat>)[STATE].options = storedOptions;
       return existing as Draggable<Item, Data, Plat>;
     }
     internals.draggableCache.delete(options.id);
   }
   const cache = internals.draggableCache;
-  const state = new DraggableStateImpl<Item, Data, Plat>(options);
+  const state = new DraggableStateImpl<Data, Plat>(storedOptions);
   const entity: Draggable<Item, Data, Plat> = {
     id: options.id,
     [OWNER]: dnd,
@@ -165,9 +179,9 @@ export function createDraggable<
  */
 export function createDroppable<
   Item extends Data,
-  Accepted extends Item = Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Accepted extends Item,
+  Data,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<Data, Plat>,
   options: DroppableOptions<Item, Accepted, Data, Plat>
@@ -203,45 +217,38 @@ export function createDroppable<
   return entity;
 }
 
-const disposeDraggable = createDisposer(
-  (internals) => internals.draggableCache,
-  unregisterDraggable,
-  (op, draggable) => op.sourceId === draggable.id,
-  (draggable) => {
-    const state = draggable[STATE] as DraggableStateImpl<
-      unknown,
-      unknown,
-      AnyPlatform
-    >;
-    state.element = undefined;
-    state.handles.clear();
-    state.options = EMPTY_DRAGGABLE_OPTIONS as DraggableOptions<
-      unknown,
-      unknown,
-      AnyPlatform
-    >;
-  }
-);
+function disposeDraggable<Item extends Data, Data, Plat extends AnyPlatform>(
+  entity: Draggable<Item, Data, Plat>
+): void {
+  disposeEntity<Data, Plat, Draggable<Item, Data, Plat>>(
+    entity,
+    (internals) => internals.draggableCache,
+    unregisterDraggable,
+    (op, draggable) => op.sourceId === draggable.id,
+    (draggable) => {
+      const state = draggable[STATE] as unknown as DisposableDraggableState;
+      state.element = undefined;
+      state.handles.clear();
+      state.options = EMPTY_DRAGGABLE_OPTIONS;
+    }
+  );
+}
 
-const disposeDroppable = createDisposer(
-  (internals) => internals.droppableCache,
-  unregisterDroppable,
-  (op, droppable) => targetIdOf(op) === droppable.id,
-  (droppable) => {
-    const state = droppable[STATE] as DroppableStateImpl<
-      unknown,
-      unknown,
-      AnyPlatform
-    >;
-    state.element = undefined;
-    state.options = EMPTY_DROPPABLE_OPTIONS as DroppableOptions<
-      unknown,
-      unknown,
-      unknown,
-      AnyPlatform
-    >;
-  }
-);
+function disposeDroppable<Item extends Data, Data, Plat extends AnyPlatform>(
+  entity: Droppable<Item, Data, Plat>
+): void {
+  disposeEntity<Data, Plat, Droppable<Item, Data, Plat>>(
+    entity,
+    (internals) => internals.droppableCache,
+    unregisterDroppable,
+    (op, droppable) => targetIdOf(op) === droppable.id,
+    (droppable) => {
+      const state = droppable[STATE] as unknown as DisposableDroppableState;
+      state.element = undefined;
+      state.options = EMPTY_DROPPABLE_OPTIONS;
+    }
+  );
+}
 
 // ── Attachments ──
 
@@ -292,25 +299,25 @@ export const drag = createAttachment(
  * attaching/detaching one rebinds sensors via a `handles` registry
  * event, so late-attached handles work without remounting.
  */
-export function dragHandle<Item, Data, Plat extends AnyPlatform>(
+export function dragHandle<Item extends Data, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): EntityAttachment<PlatformElement<Plat>> {
   return (node) => {
     const internals = draggable[OWNER][INTERNALS];
-    const state = draggable[STATE] as DraggableStateImpl<Item, Data, Plat>;
+    const state = draggable[STATE] as DraggableStateImpl<Data, Plat>;
     if (state.disposed) {
       throw new Error(
         '@x0k/svelte-dnd: cannot attach a handle to a disposed draggable'
       );
     }
     state.handles.add(node);
-    internals.notifyHandlesChanged(draggable as Draggable<Data, Data, Plat>);
+    internals.notifyHandlesChanged(draggable);
     return () => {
       if (state.disposed) {
         return;
       }
       state.handles.delete(node);
-      internals.notifyHandlesChanged(draggable as Draggable<Data, Data, Plat>);
+      internals.notifyHandlesChanged(draggable);
     };
   };
 }
@@ -324,7 +331,7 @@ export const drop = createAttachment(
 
 // ── Accessors ──
 
-export function isDragged<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function isDragged<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): boolean {
   const state = draggable[STATE];
@@ -334,7 +341,7 @@ export function isDragged<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
   );
 }
 
-export function isOver<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function isOver<Item, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>
 ): boolean {
   const state = droppable[STATE];
@@ -344,7 +351,7 @@ export function isOver<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
   );
 }
 
-export function elementOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function elementOf<Item, Data, Plat extends AnyPlatform>(
   entity?: Draggable<Item, Data, Plat> | Droppable<Item, Data, Plat>
 ): PlatformElement<Plat> | undefined {
   const state = entity?.[STATE];
@@ -354,7 +361,7 @@ export function elementOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
 const EMPTY_HANDLES: ReadonlySet<never> = new Set();
 
 /** All handle elements bound to a draggable (empty when it has none). */
-export function handlesOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function handlesOf<Item, Data, Plat extends AnyPlatform>(
   draggable?: Draggable<Item, Data, Plat>
 ): ReadonlySet<PlatformElement<Plat>> {
   const state = draggable?.[STATE];
@@ -362,19 +369,19 @@ export function handlesOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /** First bound handle element, if any (see `handlesOf` for all handles). */
-export function handleOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function handleOf<Item, Data, Plat extends AnyPlatform>(
   draggable?: Draggable<Item, Data, Plat>
 ): PlatformElement<Plat> | undefined {
   return handlesOf(draggable).values().next().value;
 }
 
-/** Live payload of a draggable, as a read-only view (same view drop delivers). */
-export function payloadOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+/** Live payload of a draggable (the same value drop delivers). */
+export function payloadOf<Item, Data, Plat extends AnyPlatform>(
   draggable?: Draggable<Item, Data, Plat>
-): DeepReadonly<Item> | undefined {
+): Item | undefined {
   const state = draggable?.[STATE];
   return state && !state.disposed
-    ? (state.options.data?.() as DeepReadonly<Item> | undefined)
+    ? (state.options.data?.() as Item | undefined)
     : undefined;
 }
 
@@ -386,7 +393,7 @@ export function payloadOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
  * targeting applies before measuring — the hit test itself depends
  * on the pointer position and is not included.
  */
-export function accepts<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function accepts<Item, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>,
   draggable: Draggable<Item, Data, Plat>
 ): boolean {
@@ -407,7 +414,7 @@ export function accepts<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
 // ── Disabled state ──
 
 /** Disabled state, evaluated lazily from the entity's options on every call. */
-export function isDisabled<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
+export function isDisabled<Item, Data, Plat extends AnyPlatform>(
   entity?: Draggable<Item, Data, Plat> | Droppable<Item, Data, Plat>
 ): boolean {
   const state = entity?.[STATE];
