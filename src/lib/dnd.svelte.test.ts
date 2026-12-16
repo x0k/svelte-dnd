@@ -2,6 +2,7 @@ import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { closestCenter, rectIntersection } from './helpers/collision.ts';
+import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
 import {
   accepts,
   createDnd,
@@ -38,17 +39,12 @@ import {
   targetIdOf,
   updateShape,
 } from './index.ts';
-import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
-import { collisions } from './targeting.ts';
 import * as platform from './platforms/dom.ts';
 import { resolveTarget, layoutRect } from './platforms/dom.ts';
+import { collisions } from './targeting.ts';
 
 type DomPlatform = typeof platform;
 
-import { autoscroll } from './plugins/autoscroll.ts';
-import { ghost } from './plugins/ghost.ts';
-import { keyboardSensor } from './plugins/keyboard-sensor.ts';
-import { pointerSensor } from './plugins/pointer-sensor.ts';
 import type {
   DeepReadonly,
   Dnd,
@@ -59,6 +55,10 @@ import type {
   NativeEvent,
   Platform,
 } from './index.ts';
+import { autoscroll } from './plugins/autoscroll.ts';
+import { ghost } from './plugins/ghost.ts';
+import { keyboardSensor } from './plugins/keyboard-sensor.ts';
+import { pointerSensor } from './plugins/pointer-sensor.ts';
 
 interface Item {
   value: number;

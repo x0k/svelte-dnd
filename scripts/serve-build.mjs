@@ -1,9 +1,9 @@
+import { readFile, stat } from 'node:fs/promises';
 // Minimal static server for the prerendered `build/` output, used by
 // the Playwright webServer. `vite preview` serves SvelteKit's server
 // output and cannot see post-build assets dropped into `build/`
 // (the Pagefind index), so e2e serves the deployed artifact itself.
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

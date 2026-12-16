@@ -1,5 +1,5 @@
-import { expectTypeOf, test } from 'vitest';
 import type { Renderer } from 'svelte/renderer';
+import { expectTypeOf, test } from 'vitest';
 
 import {
   createDnd,

@@ -15,12 +15,12 @@ import {
   targetIdOf,
   type Draggable,
 } from './index.ts';
+import * as platform from './platforms/dom.ts';
 import {
   createSortableList,
   createSortableLists,
   type SortableList,
 } from './sortable.ts';
-import * as platform from './platforms/dom.ts';
 
 interface Item {
   id: string;

@@ -29,6 +29,7 @@ const changelog = import.meta.glob<DocumentText>('../../CHANGELOG.md', {
 /** Nav order, for stable search/llms.txt ordering. */
 const ROUTE_ORDER = [
   '/',
+  '/concepts',
   '/demos',
   '/api',
   '/platform',

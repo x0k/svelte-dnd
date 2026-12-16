@@ -15,11 +15,11 @@
 <section
   class="mb-10 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800"
 >
-  <h2
+  <div
     class="border-b border-neutral-200 px-4 py-3 text-base font-semibold dark:border-neutral-800"
   >
     {title}
-  </h2>
+  </div>
   <div class="px-4 py-6">
     {@render children()}
   </div>

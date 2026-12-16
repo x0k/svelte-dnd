@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
 import type { Renderer } from 'svelte/renderer';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Closest, LayoutRectOf, PointerGesture } from '../model.ts';
 import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';

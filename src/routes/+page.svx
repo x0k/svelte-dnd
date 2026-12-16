@@ -1,42 +1,5 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import Readme from '../../README.md';
 </script>
 
 <Readme />
-
-## Core concepts
-
-### Opaque records
-
-`Dnd`, `Draggable`, `Droppable` and `DragOperation` expose no public properties or methods (identity fields `id`, `pointerId` and `sourceId` aside). All state lives under private symbols that are not re-exported from the entry point; the free-function API (see the <a href={resolve('/api')}>API reference</a>) is the only way in.
-
-Advanced plugin authors can deliberately import the symbol keys from `@x0k/svelte-dnd/internals`.
-
-### One payload type per context
-
-One payload type per context (`createDnd({ platform, itemType: itemType<Data>() })`) — use a union or a base interface when different kinds of items travel through one context.
-
-### Free functions
-
-Sensors, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks.
-
-### Multi-pointer core
-
-Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `stopDrag` by `pointerId`.
-
-### Stable identity, lazy reads
-
-Factories are get-or-create by id per context: calling `createDraggable` again for the same item (e.g. `$derived(...)` in an `{#each}`) returns the stable instance and _replaces_ its stored options, so fresh hooks and `data` closures take effect immediately. `data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time:
-
-```ts
-import { createDraggable } from '@x0k/svelte-dnd';
-
-const draggable = createDraggable(dnd, {
-  id: item.id,
-  data: () => item,
-  disabled: () => item.locked,
-});
-```
-
-Entity identity caches live until the entity is disposed with `entity[Symbol.dispose]()` or the context is disposed (detaching is temporary during remounts/FLIP). Dispose ids when their component/item goes away, or scope contexts per surface instead of keeping one forever-global context over an unbounded id space. Disposing cancels active operations using the entity and lets a later `createDraggable`/`createDroppable` with the same id create a fresh record.

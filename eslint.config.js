@@ -1,4 +1,5 @@
 import path from 'node:path';
+
 import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
