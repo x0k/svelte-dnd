@@ -76,7 +76,8 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
     const clones = new Map<number, { clone: El; offMove: Unsubscribe }>();
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
-      const el = elementOf(sourceOf(op));
+      const source = sourceOf(op);
+      const el = source && elementOf(source);
       if (!el) {
         return;
       }

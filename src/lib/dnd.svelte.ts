@@ -23,6 +23,7 @@ import type {
   Draggable,
   DragModifier,
   Droppable,
+  Entity,
   NativeEvent,
   OperationState,
   Point,
@@ -857,10 +858,7 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
 
 /** The `Dnd` owning an entity or an operation. */
 export function ownerOf<Item, Data, Plat extends AnyPlatform>(
-  entity:
-    | Draggable<Item, Data, Plat>
-    | Droppable<Item, Data, Plat>
-    | DragOperation<Data, Plat>
+  entity: Entity<Item, Data, Plat> | DragOperation<Data, Plat>
 ): Dnd<Data, Plat> {
   const opDnd = (entity as Partial<DragOperation<Data, Plat>>)[OP_DND];
   if (opDnd) {

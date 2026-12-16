@@ -109,7 +109,9 @@ describe('sortable (single list)', () => {
     items = items.map((item) =>
       item.id === 'a' ? { ...item, tag: 'new' } : item
     );
-    expect(payloadOf(draggablesById.get('a'))).toEqual(
+    const draggable = draggablesById.get('a');
+    expect(draggable).toBeDefined();
+    expect(payloadOf(draggable!)).toEqual(
       expect.objectContaining({ id: 'a', tag: 'new' })
     );
 

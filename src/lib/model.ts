@@ -519,6 +519,28 @@ export interface DroppableDropContext<
 }
 
 /**
+ * The `data` option shape for a draggable: required when `Item` cannot
+ * be `undefined`, optional when it can.
+ */
+export type DraggableDataOption<Item> = undefined extends Item
+  ? {
+      /**
+       * Lazy payload provider, read at drop time and passed by reference to
+       * drop hooks and the `drop` monitor event. Optional for drag-only
+       * sources whose `Item` includes `undefined`; drop hooks then receive
+       * `undefined`.
+       */
+      data?: () => Item;
+    }
+  : {
+      /**
+       * Lazy payload provider, read at drop time and passed by reference to
+       * drop hooks and the `drop` monitor event.
+       */
+      data: () => Item;
+    };
+
+/**
  * Options for a draggable. `data` is required when `Item` cannot be
  * `undefined`, and optional when it can; drop hooks receive
  * `undefined` for payloads that allow it.
@@ -553,23 +575,7 @@ export type DraggableOptions<Item, Data, Plat extends AnyPlatform> = {
    * earlier (`onEnter`/`onMove`, keyed by `op`).
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
-} & (undefined extends Item
-  ? {
-      /**
-       * Lazy payload provider, read at drop time and passed by reference to
-       * drop hooks and the `drop` monitor event. Optional for drag-only
-       * sources whose `Item` includes `undefined`; drop hooks then receive
-       * `undefined`.
-       */
-      data?: () => Item;
-    }
-  : {
-      /**
-       * Lazy payload provider, read at drop time and passed by reference to
-       * drop hooks and the `drop` monitor event.
-       */
-      data: () => Item;
-    });
+} & DraggableDataOption<Item>;
 
 /**
  * `Item` is the payload this droppable works with; `Accepted` narrows it
@@ -689,6 +695,11 @@ export interface Droppable<Item, Data, Plat extends AnyPlatform> {
   readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
   [Symbol.dispose](): void;
 }
+
+/** A draggable or droppable entity sharing the same payload and platform types. */
+export type Entity<Item, Data, Plat extends AnyPlatform> =
+  | Draggable<Item, Data, Plat>
+  | Droppable<Item, Data, Plat>;
 
 // ── Drag operation ──
 

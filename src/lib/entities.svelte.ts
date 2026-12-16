@@ -20,6 +20,7 @@ import type {
   Droppable,
   DroppableEntityState,
   DroppableOptions,
+  Entity,
   EntityAttachment,
   PlatformElement,
 } from './model.ts';
@@ -260,7 +261,7 @@ function disposeDroppable<Item extends Data, Data, Plat extends AnyPlatform>(
 function createAttachment<
   D,
   Plat extends AnyPlatform,
-  E extends Draggable<D, D, Plat> | Droppable<D, D, Plat>,
+  E extends Entity<D, D, Plat>,
 >(
   register: (dnd: Dnd<D, Plat>, entity: E) => void,
   unregister: (dnd: Dnd<D, Plat>, entity: E) => void,
@@ -352,35 +353,35 @@ export function isOver<Item, Data, Plat extends AnyPlatform>(
 }
 
 export function elementOf<Item, Data, Plat extends AnyPlatform>(
-  entity?: Draggable<Item, Data, Plat> | Droppable<Item, Data, Plat>
+  entity: Entity<Item, Data, Plat>
 ): PlatformElement<Plat> | undefined {
-  const state = entity?.[STATE];
-  return state && !state.disposed ? state.element : undefined;
+  const state = entity[STATE];
+  return !state.disposed ? state.element : undefined;
 }
 
 const EMPTY_HANDLES: ReadonlySet<never> = new Set();
 
 /** All handle elements bound to a draggable (empty when it has none). */
 export function handlesOf<Item, Data, Plat extends AnyPlatform>(
-  draggable?: Draggable<Item, Data, Plat>
+  draggable: Draggable<Item, Data, Plat>
 ): ReadonlySet<PlatformElement<Plat>> {
-  const state = draggable?.[STATE];
-  return state && !state.disposed ? state.handles : EMPTY_HANDLES;
+  const state = draggable[STATE];
+  return !state.disposed ? state.handles : EMPTY_HANDLES;
 }
 
 /** First bound handle element, if any (see `handlesOf` for all handles). */
 export function handleOf<Item, Data, Plat extends AnyPlatform>(
-  draggable?: Draggable<Item, Data, Plat>
+  draggable: Draggable<Item, Data, Plat>
 ): PlatformElement<Plat> | undefined {
   return handlesOf(draggable).values().next().value;
 }
 
 /** Live payload of a draggable (the same value drop delivers). */
 export function payloadOf<Item, Data, Plat extends AnyPlatform>(
-  draggable?: Draggable<Item, Data, Plat>
+  draggable: Draggable<Item, Data, Plat>
 ): Item | undefined {
-  const state = draggable?.[STATE];
-  return state && !state.disposed
+  const state = draggable[STATE];
+  return !state.disposed
     ? (state.options.data?.() as Item | undefined)
     : undefined;
 }
@@ -415,10 +416,8 @@ export function accepts<Item, Data, Plat extends AnyPlatform>(
 
 /** Disabled state, evaluated lazily from the entity's options on every call. */
 export function isDisabled<Item, Data, Plat extends AnyPlatform>(
-  entity?: Draggable<Item, Data, Plat> | Droppable<Item, Data, Plat>
+  entity: Entity<Item, Data, Plat>
 ): boolean {
-  const state = entity?.[STATE];
-  return state && !state.disposed
-    ? (state.options.disabled?.() ?? false)
-    : false;
+  const state = entity[STATE];
+  return !state.disposed ? (state.options.disabled?.() ?? false) : false;
 }

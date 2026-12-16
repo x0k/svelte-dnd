@@ -581,8 +581,9 @@ describe('dnd', () => {
   it('should thread payload types from the context', () => {
     const typedPlugin: DndPlugin<Item, DomPlatform> = (dnd) => {
       const op = operation(dnd);
-      if (op) {
-        expectTypeOf(payloadOf(sourceOf(op))).toEqualTypeOf<Item | undefined>();
+      const source = op && sourceOf(op);
+      if (source) {
+        expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
       }
       return () => {};
     };
@@ -607,14 +608,19 @@ describe('dnd', () => {
       point: { x: 0, y: 0 },
       shape: { left: 0, top: 0, width: 0, height: 0 },
     });
-    expectTypeOf(payloadOf(sourceOf(op))).toEqualTypeOf<Item | undefined>();
-    expect(sourceOf(op)?.id).toBe('x');
+    const source = sourceOf(op);
+    expect(source).toBeDefined();
+    if (source) {
+      expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
+      expect(source.id).toBe('x');
+    }
 
     let finished = false;
     const offFinish = subscribe(dnd, 'finish', ({ op: finishOp }) => {
-      expectTypeOf(payloadOf(sourceOf(finishOp))).toEqualTypeOf<
-        Item | undefined
-      >();
+      const finishSource = sourceOf(finishOp);
+      if (finishSource) {
+        expectTypeOf(payloadOf(finishSource)).toEqualTypeOf<Item | undefined>();
+      }
       finished = true;
     });
     stopDrag(dnd, 1);
