@@ -3738,4 +3738,162 @@ describe('dnd', () => {
     elA.remove();
     elB.remove();
   });
+
+  it('should dispose entities deterministically and evict them from the cache', () => {
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const el = document.createElement('div');
+    const handleEl = document.createElement('span');
+    document.body.append(el);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    const detachDrag = drag(draggable)(el) as () => void;
+    const detachHandle = dragHandle(draggable)(handleEl) as () => void;
+    const detachDrop = drop(droppable)(el) as () => void;
+
+    expect(draggables(dnd).get('src')).toBe(draggable);
+    expect(elementOf(draggable)).toBe(el);
+    expect(handleOf(draggable)).toBe(handleEl);
+    expect(payloadOf(draggable)).toEqual({ value: 1 });
+
+    // Symbol-only disposal is idempotent and releases bound state.
+    draggable[Symbol.dispose]();
+    draggable[Symbol.dispose]();
+    expect(draggables(dnd).has('src')).toBe(false);
+    expect(elementOf(draggable)).toBeUndefined();
+    expect(handlesOf(draggable).size).toBe(0);
+    expect(handleOf(draggable)).toBeUndefined();
+    expect(payloadOf(draggable)).toBeUndefined();
+    expect(isDragged(draggable)).toBe(false);
+    expect(() => drag(draggable)(el)).toThrow(/disposed/);
+    expect(() => dragHandle(draggable)(handleEl)).toThrow(/disposed/);
+
+    // The id can be reused with a fresh entity; stale attachment cleanups
+    // must not unregister the replacement.
+    const fresh = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 2 }),
+    });
+    expect(fresh).not.toBe(draggable);
+    const detachFresh = drag(fresh)(el) as () => void;
+    detachDrag();
+    detachHandle();
+    expect(draggables(dnd).get('src')).toBe(fresh);
+    expect(elementOf(fresh)).toBe(el);
+    expect(payloadOf(fresh)).toEqual({ value: 2 });
+
+    // isDragged on the disposed record stays false even when a new entity
+    // with the same id is being dragged.
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 0, y: 0 },
+      shape: { left: 0, top: 0, width: 10, height: 10 },
+    });
+    expect(isDragged(fresh)).toBe(true);
+    expect(isDragged(draggable)).toBe(false);
+    stopDrag(dnd, 1, { canceled: true });
+
+    droppable[Symbol.dispose]();
+    droppable[Symbol.dispose]();
+    expect(droppables(dnd).has('dst')).toBe(false);
+    expect(elementOf(droppable)).toBeUndefined();
+    expect(isOver(droppable)).toBe(false);
+    expect(() => drop(droppable)(el)).toThrow(/disposed/);
+    const freshDrop = createDroppable(dnd, { id: 'dst' });
+    expect(freshDrop).not.toBe(droppable);
+    const detachFreshDrop = drop(freshDrop)(el) as () => void;
+    detachDrop();
+    expect(droppables(dnd).get('dst')).toBe(freshDrop);
+
+    detachFresh();
+    detachFreshDrop();
+    dnd[Symbol.dispose]();
+    expect(draggables(dnd).size).toBe(0);
+    expect(droppables(dnd).size).toBe(0);
+    el.remove();
+  });
+
+  it('should cancel active drags when their source or target is disposed', async () => {
+    const { dnd, draggable, droppable, sourceEl, dispose } = setup([
+      pointerSensor(),
+    ]);
+    let reason: string | undefined;
+    subscribe(dnd, 'finish', ({ reason: r }) => {
+      reason = r;
+    });
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(250, 250);
+    expect(status(dnd)).toBe('dragging');
+    expect(isDragged(draggable)).toBe(true);
+    expect(isOver(droppable)).toBe(true);
+
+    draggable[Symbol.dispose]();
+    expect(reason).toBe('cancel');
+    expect(status(dnd)).toBe('idle');
+    expect(operations(dnd).size).toBe(0);
+    expect(isDragged(draggable)).toBe(false);
+    expect(isOver(droppable)).toBe(false);
+    fire(window, 'pointerup', 250, 250);
+
+    // Disposing a target cancels the operation currently targeting it.
+    const second = createDraggable(dnd, { id: 'src2' });
+    const secondEl = document.createElement('div');
+    secondEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.append(secondEl);
+    const detachSecond = drag(second)(secondEl) as () => void;
+
+    fire(secondEl, 'pointerdown', 10, 10, 2);
+    await moveWindow(250, 250, 2);
+    expect(targetOf(operation(dnd)!)?.id).toBe('dst');
+    expect(isOver(droppable)).toBe(true);
+
+    droppable[Symbol.dispose]();
+    expect(reason).toBe('cancel');
+    expect(status(dnd)).toBe('idle');
+    expect(operations(dnd).size).toBe(0);
+    expect(isOver(droppable)).toBe(false);
+    fire(window, 'pointerup', 250, 250, 2);
+
+    const fresh = createDroppable(dnd, { id: 'dst' });
+    expect(fresh).not.toBe(droppable);
+    expect(isOver(fresh)).toBe(false);
+
+    detachSecond();
+    dispose();
+    secondEl.remove();
+  });
+
+  it('should dispose cached entities when the context is disposed', () => {
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const el = document.createElement('div');
+    document.body.append(el);
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    drag(draggable)(el);
+    drop(droppable)(el);
+    expect(elementOf(draggable)).toBe(el);
+    expect(elementOf(droppable)).toBe(el);
+
+    dnd[Symbol.dispose]();
+    expect(elementOf(draggable)).toBeUndefined();
+    expect(elementOf(droppable)).toBeUndefined();
+    expect(draggables(dnd).size).toBe(0);
+    expect(droppables(dnd).size).toBe(0);
+    expect(() => drag(draggable)(el)).toThrow(/disposed/);
+    expect(() => drop(droppable)(el)).toThrow(/disposed/);
+    // Entity disposal after context disposal remains idempotent.
+    draggable[Symbol.dispose]();
+    droppable[Symbol.dispose]();
+    el.remove();
+  });
 });

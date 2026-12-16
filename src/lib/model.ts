@@ -522,6 +522,10 @@ export interface DraggableOptions<
    * Called on a successful drop, after `beforeDrop` prevention has passed
    * and before the target's `onDrop` runs — e.g. to unmount the source
    * node from its old parent. `ctx.data` is the live payload as a read-only view.
+   *
+   * Pending Svelte updates produced here (such as removing the source from
+   * its parent) are flushed synchronously via `flushSync` before the target's
+   * `onDrop` runs, so the target observes post-removal/reflowed DOM geometry.
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
 }
@@ -539,6 +543,13 @@ export interface DropHooks<
   onEnter?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   onMove?(ctx: DroppableMoveContext<Item, Data, Plat>): void;
   onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
+  /**
+   * Called when the drag is dropped on this target. Runs after the source's
+   * `onBeforeDrop` and after `flushSync` flushes pending Svelte updates from
+   * that hook, so the DOM may already be reflowed/post-removal here. If drop
+   * geometry is computed from DOM rects, capture it earlier (for example in
+   * `onEnter`/`onMove`, keyed by `op`) instead of remeasuring in `onDrop`.
+   */
   onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
 
@@ -578,6 +589,7 @@ export interface DraggableEntityState<
   element: PlatformElement<Plat> | undefined;
   handles: ReadonlySet<PlatformElement<Plat>>;
   options: DraggableOptions<Item, Data, Plat>;
+  disposed: boolean;
 }
 
 export interface DroppableEntityState<
@@ -588,6 +600,7 @@ export interface DroppableEntityState<
 > {
   element: PlatformElement<Plat> | undefined;
   options: DroppableOptions<Item, Accepted, Data, Plat>;
+  disposed: boolean;
 }
 
 /**
@@ -595,6 +608,12 @@ export interface DroppableEntityState<
  * context's payload type. They are usually the same — `Item` differs only
  * when a draggable carries a narrower subtype than the context union.
  * `El` is the context's element type (the platform's node type).
+ *
+ * Dispose deterministically via `draggable[Symbol.dispose]()` (or
+ * `using draggable = createDraggable(...)`): it cancels active operations
+ * using this source, clears its attached element/handles/options,
+ * unregisters it, and evicts it from the context's id cache so a later
+ * `createDraggable` with the same id returns a fresh entity. Idempotent.
  */
 export interface Draggable<
   Item = unknown,
@@ -604,11 +623,18 @@ export interface Draggable<
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
   readonly [STATE]: DraggableEntityState<Item, Data, Plat>;
+  [Symbol.dispose](): void;
 }
 
 /**
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data` — see `Draggable`).
+ *
+ * Dispose deterministically via `droppable[Symbol.dispose]()` (or
+ * `using droppable = createDroppable(...)`): it cancels active operations
+ * currently targeting this droppable, clears its attached element/options,
+ * unregisters it, and evicts it from the context's id cache so a later
+ * `createDroppable` with the same id returns a fresh entity. Idempotent.
  */
 export interface Droppable<
   Item = unknown,
@@ -618,6 +644,7 @@ export interface Droppable<
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
   readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
+  [Symbol.dispose](): void;
 }
 
 // ── Drag operation ──

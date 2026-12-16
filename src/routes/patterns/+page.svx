@@ -71,7 +71,7 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
   ```
 
 - **Move semantics** (tabs, tree nodes): unmount/removal happens in the draggable's `onBeforeDrop`, after `beforeDrop` prevention and before the target's `onDrop`. Snapshot payloads in `onStart` and return them from `data: () => snapshot`.
-- **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onMove` from `positionOf(op).current` and `elementOf(target)`, store it in `$state`, branch on it in `onDrop`.
+- **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onEnter`/`onMove` from `positionOf(op).current` and `elementOf(target)`, and store it keyed by `op` in `$state`; branch on that captured value in `onDrop`. Do not recompute from DOM rects in `onDrop` — source removal in `onBeforeDrop` is flushed via `flushSync` before `onDrop`, so the layout may already have reflowed. Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
 - **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
 - **Type-filtered drops**: write the narrowing as an `accepts` type-guard predicate (narrowing to `Draggable<Accepted, …>`) — the predicate carries the narrower payload type into `onDrop`'s `data` (no type arguments needed); `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
 
@@ -80,5 +80,7 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
 - Escape and contextmenu cancel **all** concurrent drags.
 - Drops are delivered synchronously (`flushSync`); `data` is a live `DeepReadonly<T>` view (identity preserved) — snapshot it yourself with `$state.snapshot` in a handler if you need a detached copy.
 - Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
+- **Drop-time layout:** during a drop, source `onBeforeDrop` runs, then `stopDrag` calls `flushSync`, flushing pending Svelte updates from source removal, and only then target `onDrop` runs. Target `onDrop` therefore sees post-removal/reflowed DOM geometry. If drop-zone calculations read DOM rects, measure and store them earlier (`onEnter`/`onMove`, keyed by `op`) and reuse them in `onDrop` rather than remeasuring in `onDrop`.
+- Entity caches hold draggables/droppables by id for the context's lifetime unless disposed: call `entity[Symbol.dispose]()` when an id is no longer used (or scope contexts to surfaces) so removed tiles/tabs don't retain cached entities and their option closures. Disposal cancels active operations using that entity and lets a later `createDraggable`/`createDroppable` with the same id return a fresh instance.
 - Operations are keyed by `pointerId`; starting a drag for a pointer (or source) that already has one cancels the previous operation — one active drag per pointer and per source.
 - The `move` monitor and move hooks carry a pointer `event` only for pointer-driven moves; keyboard/programmatic moves carry none (read `currentPointOf(op)`). `drop` / `cancel` / `finish` payloads carry the stopping event when the sensor supplied one.

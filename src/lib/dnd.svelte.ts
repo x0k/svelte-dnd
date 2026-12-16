@@ -232,7 +232,8 @@ export function unregisterDroppable<
  * `subscribe`, `startDrag`, ...).
  *
  * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`) to
- * cancel active drags and run plugin cleanups.
+ * cancel active drags, dispose cached entities (clearing their registrations
+ * and caches), and run plugin cleanups.
  */
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
@@ -384,6 +385,14 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       for (const cleanup of state.cleanups.splice(0)) {
         cleanup();
       }
+      for (const draggable of [...state.draggableCache.values()]) {
+        draggable[Symbol.dispose]();
+      }
+      for (const droppable of [...state.droppableCache.values()]) {
+        droppable[Symbol.dispose]();
+      }
+      state.draggableCache.clear();
+      state.droppableCache.clear();
     },
   };
 
@@ -562,8 +571,12 @@ export function moveDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
  * Stops a drag operation. On a successful drop the payload is read as a
  * live read-only view (`DeepReadonly`), the source's `onBeforeDrop` hook
  * runs, and only then the target's `onDrop` is delivered synchronously
- * (`flushSync`). A `beforeDrop` subscriber calling `preventDefault()`
- * downgrades the stop to a cancel.
+ * (`flushSync`). Pending Svelte updates (for example removing the source
+ * from its old parent in `onBeforeDrop`) are flushed before the target's
+ * `onDrop` runs, so `onDrop` observes post-removal/reflowed DOM geometry;
+ * capture any drop-zone geometry earlier (`onEnter`/`onMove`, keyed by
+ * `op`) rather than remeasuring in `onDrop`. A `beforeDrop` subscriber
+ * calling `preventDefault()` downgrades the stop to a cancel.
  *
  * Unless canceled, the target is re-resolved at the current point before
  * deciding drop vs cancel: hooks run during `moveDrag` can move droppables

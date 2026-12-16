@@ -47,6 +47,7 @@ if (status(dnd) === 'dragging') {
 | Function | Description |
 | --- | --- |
 | `createDnd(options)` | Create a context. Options: `platform` (required — see the Platform page; its `resolveTarget` capability is the targeting strategy), `plugins`, `modifiers`. |
+| `dnd[Symbol.dispose]()` | Cancel active drags, dispose all cached entities (unregister and clear them), and run plugin cleanups. Idempotent; works with `using`. |
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
 | `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |
@@ -85,6 +86,7 @@ const droppable = createDroppable(dnd, {
 | --- | --- |
 | `createDraggable(dnd, options)` | Options: `id`, `data?`, `disabled?`, `modifiers?`, hooks below. |
 | `createDroppable(dnd, options)` | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?`, hooks below. |
+| `entity[Symbol.dispose]()` | Deterministically dispose an entity: clears its attached element/handles/options, unregisters it, evicts it from the context's id cache, and cancels active operations using it as a source (draggable) or current target (droppable). A later `create*` with the same id returns a fresh entity. Idempotent; works with `using`. |
 | `drag(entity)` / `drop(entity)` | Attachments binding an element to a role. |
 | `dragHandle(entity)` | Attachment binding a handle element (several allowed; may live outside the draggable's subtree). |
 | `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are live `DeepReadonly<T>` views. |
@@ -104,5 +106,7 @@ Hooks receive one context object:
 Within a move the order is monitor `move` → target `onLeave` / `onEnter` / `onMove` → source `onMove` (inside `onEnter`, the operation's target is already the new droppable; inside `onLeave` it is still the one being left).
 
 Within a stop: target `onLeave` → monitor `beforeDrop` → source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor `finish`.
+
+On a successful drop, pending Svelte updates are flushed synchronously via `flushSync` after source `onBeforeDrop` (and the monitor `drop` event) and before target `onDrop`. Thus target `onDrop` sees post-removal/reflowed DOM geometry: if a drop-zone calculation depends on DOM rects, capture the geometry earlier in `onEnter`/`onMove` keyed by `op` and reuse it in `onDrop` instead of remeasuring after the source unmounts.
 
 `finish` is guaranteed even if a hook throws — the error then propagates to the caller/sensor, and the `finish` reason reflects the actual outcome (`'drop'` only once drop delivery has begun). Reentrant `stopDrag` / `moveDrag` for an operation that is already stopping are ignored.

@@ -90,16 +90,21 @@ test('createDnd type inference', () => {
   // (the predicate is the carrier, like `itemType` for the context)
   // — and the results stay usable with `drag`/`drop`.
   const sampleItem: Item = { id: 'x', v: 1 };
-  drag(createDraggable(pinned, { id: 'x', data: () => sampleItem }));
-  drop(
-    createDroppable(pinned, {
-      id: 'y',
-      accepts: (_d): _d is Draggable<SubItem, Item, typeof platform> => false,
-      onDrop: ({ data }) => {
-        expectTypeOf(data).toEqualTypeOf<DeepReadonly<SubItem> | undefined>();
-      },
-    })
-  );
+  const sampleDraggable = createDraggable(pinned, {
+    id: 'x',
+    data: () => sampleItem,
+  });
+  drag(sampleDraggable);
+  const sampleDroppable = createDroppable(pinned, {
+    id: 'y',
+    accepts: (_d): _d is Draggable<SubItem, Item, typeof platform> => false,
+    onDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<DeepReadonly<SubItem> | undefined>();
+    },
+  });
+  drop(sampleDroppable);
+  expectTypeOf(sampleDraggable[Symbol.dispose]).toEqualTypeOf<() => void>();
+  expectTypeOf(sampleDroppable[Symbol.dispose]).toEqualTypeOf<() => void>();
 
   // Stored plugin instances: created away from the `plugins` array,
   // so no contextual inference reaches the factory call — the

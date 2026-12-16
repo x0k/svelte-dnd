@@ -39,4 +39,4 @@ const draggable = createDraggable(dnd, {
 });
 ```
 
-Entity identity caches live as long as the context (detaching is temporary during remounts/FLIP); scope contexts per surface instead of keeping one forever-global context over an unbounded id space.
+Entity identity caches live until the entity is disposed with `entity[Symbol.dispose]()` or the context is disposed (detaching is temporary during remounts/FLIP). Dispose ids when their component/item goes away, or scope contexts per surface instead of keeping one forever-global context over an unbounded id space. Disposing cancels active operations using the entity and lets a later `createDraggable`/`createDroppable` with the same id create a fresh record.
