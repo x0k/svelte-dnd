@@ -45,13 +45,13 @@ const dnd = createDnd({
 
 ## Capability groups
 
-Beyond the core port, platform capabilities are shared named groups (`model.ts`): `ScrollCapabilities`, `PointerInputCapabilities`, `KeyInputCapabilities`, `ElementCapabilities`, `FeedbackCapabilities`, `AnnouncerCapabilities` and `LayoutCapabilities`. Each plugin composes the requirement it needs as its platform type intersected with the groups' functions for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
+Beyond the core port, platform capabilities are small capability groups (`model.ts`). Core defines primitive operations; each plugin composes exactly the requirement it needs as its platform type intersected with those groups for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
 
 | Requirement | Used by |
 | --- | --- |
-| `PointerInputCapabilities` + `KeyInputCapabilities` | `pointerSensor` |
-| `KeyInputCapabilities` + `ElementCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
-| `FeedbackCapabilities` + `ElementCapabilities` | `ghost` |
+| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `TouchActionCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
+| `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
+| `CloneCapabilities` + `RootElementCapabilities` + `AttributeTraversalCapabilities` + `ClassCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` + `AttributeWriteCapabilities` | `ghost` |
 | `ScrollCapabilities` | `autoscroll` |
 | `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
 

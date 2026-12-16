@@ -1,4 +1,3 @@
-import type { Attachment } from 'svelte/attachments';
 import { SvelteSet } from 'svelte/reactivity';
 
 import {
@@ -22,6 +21,7 @@ import type {
   Droppable,
   DroppableEntityState,
   DroppableOptions,
+  EntityAttachment,
   PlatformElement,
 } from './model.ts';
 
@@ -258,7 +258,7 @@ function createAttachment<
   register: (dnd: Dnd<D, Plat>, entity: E) => void,
   unregister: (dnd: Dnd<D, Plat>, entity: E) => void,
   kind: 'draggable' | 'droppable'
-): (entity: E) => Attachment<PlatformElement<Plat> & EventTarget> {
+): (entity: E) => EntityAttachment<PlatformElement<Plat>> {
   return (entity) => (node) => {
     const state = entity[STATE];
     if (state.disposed) {
@@ -294,7 +294,7 @@ export const drag = createAttachment(
  */
 export function dragHandle<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
-): Attachment<PlatformElement<Plat> & EventTarget> {
+): EntityAttachment<PlatformElement<Plat>> {
   return (node) => {
     const internals = draggable[OWNER][INTERNALS];
     const state = draggable[STATE] as DraggableStateImpl<Item, Data, Plat>;

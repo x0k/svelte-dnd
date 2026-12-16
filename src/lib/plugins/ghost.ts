@@ -9,10 +9,15 @@ import {
 import { elementOf } from '../entities.svelte.ts';
 import type {
   AnyPlatform,
+  AttributeTraversalCapabilities,
+  AttributeWriteCapabilities,
+  ClassCapabilities,
+  CloneCapabilities,
   Dnd,
-  ElementCapabilities,
-  FeedbackCapabilities,
   PlatformElement,
+  RootElementCapabilities,
+  StyleCapabilities,
+  TreeMutationCapabilities,
   Unsubscribe,
 } from '../model.ts';
 
@@ -32,18 +37,22 @@ export interface GhostPluginOptions<Portal = unknown> {
 
 /**
  * The platform capabilities ghost requires: the core `Platform` plus
- * the shared `FeedbackCapabilities` and `ElementCapabilities` groups
- * (defined once in `model.ts` alongside the other capability groups;
- * the element group is shared with the keyboard sensor for attribute
- * access). All element manipulation goes through these — cloning,
- * id-stripping, styling, classes, portal append and removal — so the
- * plugin is platform-independent given an adapter (the DOM adapter in
- * `platforms/dom` provides them). Carried by the plugin type
- * (`GhostPlugin` below).
+ * the cloning, root-lookup, attribute, class/style and tree-mutation
+ * capability groups it uses. The plugin composes this requirement itself
+ * from the primitive groups in `model.ts`; all element manipulation goes
+ * through these — cloning, id-stripping, styling, classes, portal append
+ * and removal — so the plugin is platform-independent given an adapter
+ * (the DOM adapter in `platforms/dom` provides them). Carried by the
+ * plugin type (`GhostPlugin` below).
  */
 export type GhostPlatform<Plat extends AnyPlatform> = Plat &
-  FeedbackCapabilities<PlatformElement<Plat>> &
-  ElementCapabilities<PlatformElement<Plat>>;
+  CloneCapabilities<PlatformElement<Plat>> &
+  RootElementCapabilities<PlatformElement<Plat>> &
+  AttributeTraversalCapabilities<PlatformElement<Plat>> &
+  ClassCapabilities<PlatformElement<Plat>> &
+  StyleCapabilities<PlatformElement<Plat>> &
+  TreeMutationCapabilities<PlatformElement<Plat>> &
+  AttributeWriteCapabilities<PlatformElement<Plat>>;
 
 /**
  * The ghost plugin type: generic over the context's payload and
