@@ -267,22 +267,19 @@ describe('createRendererPlatform', () => {
     expect(element.listeners.get('pointerdown')?.size ?? 0).toBe(0);
   });
 
-  it('uses an explicit onPointerDown instead of a normalizer', () => {
+  it('uses an explicit onPointerDown directly', () => {
     const { renderer } = createTestRenderer();
     const element = renderer.createElement('card');
     const handler = vi.fn();
     const direct = vi.fn(() => () => {});
-    const normalizer = vi.fn(() => null);
 
     const platform = createRendererPlatform(renderer, {
       rectOf: () => rect,
       onPointerDown: direct,
-      pointerGestureOf: normalizer,
     });
 
     platform.onPointerDown(element, handler);
     expect(direct).toHaveBeenCalledWith(element, handler);
-    expect(normalizer).not.toHaveBeenCalled();
   });
 
   it('passes through supplied target-specific capabilities', () => {

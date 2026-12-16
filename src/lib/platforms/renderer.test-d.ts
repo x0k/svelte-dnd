@@ -153,6 +153,15 @@ test('onPointerDown is conditionally required', () => {
   expectTypeOf(full).toExtend<PointerCapabilities>();
 });
 
+test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
+  // @ts-expect-error pointerGestureOf and onPointerDown cannot both be supplied
+  createRendererPlatform(renderer, {
+    rectOf,
+    pointerGestureOf,
+    onPointerDown,
+  });
+});
+
 test('attachments accept non-EventTarget renderer nodes', () => {
   const platform: Platform<ElementNode> = {
     rectOf,

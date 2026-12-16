@@ -46,6 +46,7 @@ import type {
   OnPointerDown,
   Platform,
   PointerCaptureCapabilities,
+  PointerDownCapabilities,
   PointerGesture,
   RectOf,
   RemoveAttribute,
@@ -103,6 +104,23 @@ export type RendererPlatformCapabilityOptions<El> = Partial<
 >;
 
 /**
+ * How `onPointerDown` is obtained, if at all: either derive it from a
+ * raw-event normalizer, supply it directly, or omit both for a platform
+ * without pointer input. Supplying both is a type error.
+ */
+type RendererPointerOptions<El> =
+  | {
+      /** Bridges raw renderer pointerdown payloads into normalized gestures. */
+      pointerGestureOf?: PointerGestureOf<El>;
+      onPointerDown?: undefined;
+    }
+  | {
+      /** Explicit `pointerdown` subscription. */
+      onPointerDown?: OnPointerDown<El>;
+      pointerGestureOf?: undefined;
+    };
+
+/**
  * Options for {@linkcode createRendererPlatform}.
  *
  * `rectOf` is required: the renderer contract has no layout, so the
@@ -117,11 +135,8 @@ export type RendererPlatformOptions<N extends RendererNodes> = {
   isAttached?: IsAttached<N['element']>;
   /** Defaults to the generic `resolveTarget` from `@x0k/svelte-dnd/targeting`. */
   resolveTarget?: GenericResolveTarget<Platform<N['element']>>;
-  /** Bridges raw renderer pointerdown payloads into normalized gestures. */
-  pointerGestureOf?: PointerGestureOf<N['element']>;
-  /** Explicit `pointerdown` subscription; wins over `pointerGestureOf`. */
-  onPointerDown?: OnPointerDown<N['element']>;
-} & RendererPlatformCapabilityOptions<N['element']>;
+} & RendererPointerOptions<N['element']> &
+  RendererPlatformCapabilityOptions<N['element']>;
 
 /** Capabilities derived from the renderer tree/attribute API. */
 export interface RendererDerivedCapabilities<El>
@@ -168,6 +183,19 @@ export type RendererPlatform<El, O> = Platform<El> &
   RendererDerivedCapabilities<El> &
   SuppliedCapabilities<El, O> &
   ConditionalOnPointerDown<El, O>;
+
+/**
+ * The shape the platform object is built up as: core and derived
+ * capabilities with the optional supplied capabilities and
+ * `onPointerDown` layered on. Every supplied key and `onPointerDown`
+ * stays optional while building; the caller only knows which of them
+ * were actually supplied from the generic options type, so the final
+ * narrowing to {@linkcode RendererPlatform} happens at the return.
+ */
+type RendererPlatformBuilder<El> = Platform<El> &
+  RendererDerivedCapabilities<El> &
+  RendererPlatformCapabilityOptions<El> &
+  Partial<PointerDownCapabilities<El>>;
 
 function cssPropertyName(key: string): string {
   return key.startsWith('--')
@@ -322,7 +350,7 @@ export function createRendererPlatform<
     );
   };
 
-  const platform: Record<string, unknown> = {
+  const platform: RendererPlatformBuilder<El> = {
     rectOf,
     isAttached: isAttached ?? (() => true),
     resolveTarget: (resolveTargetOption ??
@@ -348,10 +376,11 @@ export function createRendererPlatform<
     }) satisfies RemoveElement<El>,
   };
 
-  for (const key of Object.keys(rest)) {
-    const value = (rest as Record<string, unknown>)[key];
+  const supplied: RendererPlatformCapabilityOptions<El> = rest;
+  for (const key of Object.keys(supplied) as (keyof typeof supplied)[]) {
+    const value = supplied[key];
     if (value !== undefined) {
-      platform[key] = value;
+      Object.assign(platform, { [key]: value });
     }
   }
 
@@ -373,5 +402,7 @@ export function createRendererPlatform<
     platform.onPointerDown = pointerDown;
   }
 
+  // `onPointerDown` and the supplied capabilities are known to be
+  // present from the options type `O`, but only conditionally at runtime.
   return platform as RendererPlatform<El, O>;
 }
