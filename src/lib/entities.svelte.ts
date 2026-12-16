@@ -14,6 +14,7 @@ import type {
   AnyPlatform,
   DeepReadonly,
   Dnd,
+  DndInternals,
   DragOperation,
   Draggable,
   DraggableEntityState,
@@ -61,26 +62,54 @@ function cancelOperations<Data, Plat extends AnyPlatform>(
   predicate: (op: DragOperation<Data, Plat>) => boolean
 ): void {
   const internals = dnd[INTERNALS];
-  const matches = [...internals.operations.values()].filter(predicate);
-  let firstError: unknown;
-  let failed = false;
+  const matches: DragOperation<Data, Plat>[] = [];
+  for (const op of internals.operations.values()) {
+    if (predicate(op)) {
+      matches.push(op);
+    }
+  }
   for (const op of matches) {
     // Skip if an earlier cancellation hook already stopped/replaced it.
     if (internals.operations.get(op.pointerId) !== op) {
       continue;
     }
-    try {
-      stopDrag(dnd, op.pointerId, { canceled: true });
-    } catch (error) {
-      if (!failed) {
-        failed = true;
-        firstError = error;
-      }
+    stopDrag(dnd, op.pointerId, { canceled: true });
+  }
+}
+
+function createDisposer<
+  Data,
+  Plat extends AnyPlatform,
+  E extends {
+    readonly id: string;
+    readonly [OWNER]: Dnd<Data, Plat>;
+    readonly [STATE]: { disposed: boolean };
+  },
+>(
+  getCache: (internals: DndInternals<Data, Plat>) => Map<string, E>,
+  unregister: (dnd: Dnd<Data, Plat>, entity: E) => void,
+  matches: (op: DragOperation<Data, Plat>, entity: E) => boolean,
+  clear: (entity: E) => void
+): (entity: E) => void {
+  return (entity) => {
+    const state = entity[STATE];
+    if (state.disposed) {
+      return;
     }
-  }
-  if (failed) {
-    throw firstError;
-  }
+    state.disposed = true;
+    const dnd = entity[OWNER];
+    const internals = dnd[INTERNALS];
+    const cache = getCache(internals);
+    if (cache.get(entity.id) === entity) {
+      cache.delete(entity.id);
+    }
+    try {
+      cancelOperations(dnd, (op) => matches(op, entity));
+    } finally {
+      clear(entity);
+      unregister(dnd, entity);
+    }
+  };
 }
 
 /**
@@ -174,65 +203,45 @@ export function createDroppable<
   return entity;
 }
 
-function disposeDraggable<Item, Data, Plat extends AnyPlatform>(
-  draggable: Draggable<Item, Data, Plat>
-): void {
-  const state = draggable[STATE] as DraggableStateImpl<Item, Data, Plat>;
-  if (state.disposed) {
-    return;
-  }
-  state.disposed = true;
-  const dnd = draggable[OWNER];
-  const internals = dnd[INTERNALS];
-  if (internals.draggableCache.get(draggable.id) === draggable) {
-    internals.draggableCache.delete(draggable.id);
-  }
-  try {
-    cancelOperations(dnd, (op) => op.sourceId === draggable.id);
-  } finally {
+const disposeDraggable = createDisposer(
+  (internals) => internals.draggableCache,
+  unregisterDraggable,
+  (op, draggable) => op.sourceId === draggable.id,
+  (draggable) => {
+    const state = draggable[STATE] as DraggableStateImpl<
+      unknown,
+      unknown,
+      AnyPlatform
+    >;
     state.element = undefined;
     state.handles.clear();
     state.options = EMPTY_DRAGGABLE_OPTIONS as DraggableOptions<
-      Item,
-      Data,
-      Plat
+      unknown,
+      unknown,
+      AnyPlatform
     >;
-    unregisterDraggable(
-      dnd,
-      draggable as unknown as Draggable<Data, Data, Plat>
-    );
   }
-}
+);
 
-function disposeDroppable<Item, Data, Plat extends AnyPlatform>(
-  droppable: Droppable<Item, Data, Plat>
-): void {
-  const state = droppable[STATE] as DroppableStateImpl<Item, Data, Plat>;
-  if (state.disposed) {
-    return;
-  }
-  state.disposed = true;
-  const dnd = droppable[OWNER];
-  const internals = dnd[INTERNALS];
-  if (internals.droppableCache.get(droppable.id) === droppable) {
-    internals.droppableCache.delete(droppable.id);
-  }
-  try {
-    cancelOperations(dnd, (op) => targetIdOf(op) === droppable.id);
-  } finally {
+const disposeDroppable = createDisposer(
+  (internals) => internals.droppableCache,
+  unregisterDroppable,
+  (op, droppable) => targetIdOf(op) === droppable.id,
+  (droppable) => {
+    const state = droppable[STATE] as DroppableStateImpl<
+      unknown,
+      unknown,
+      AnyPlatform
+    >;
     state.element = undefined;
     state.options = EMPTY_DROPPABLE_OPTIONS as DroppableOptions<
-      Item,
-      Item,
-      Data,
-      Plat
+      unknown,
+      unknown,
+      unknown,
+      AnyPlatform
     >;
-    unregisterDroppable(
-      dnd,
-      droppable as unknown as Droppable<Data, Data, Plat>
-    );
   }
-}
+);
 
 // ── Attachments ──
 
@@ -241,45 +250,38 @@ function disposeDroppable<Item, Data, Plat extends AnyPlatform>(
  * on cleanup only if this node is still the current one (a replacement node
  * may have attached before this cleanup runs).
  */
-function attachEntity<
+function createAttachment<
   D,
   Plat extends AnyPlatform,
   E extends Draggable<D, D, Plat> | Droppable<D, D, Plat>,
 >(
   register: (dnd: Dnd<D, Plat>, entity: E) => void,
   unregister: (dnd: Dnd<D, Plat>, entity: E) => void,
-  entity: E,
-  node: PlatformElement<Plat>,
   kind: 'draggable' | 'droppable'
-): () => void {
-  const state = entity[STATE];
-  if (state.disposed) {
-    throw new Error(`@x0k/svelte-dnd: cannot attach a disposed ${kind}`);
-  }
-  const dnd = entity[OWNER];
-  state.element = node;
-  register(dnd, entity);
-  return () => {
-    if (state.element === node) {
-      state.element = undefined;
-      unregister(dnd, entity);
+): (entity: E) => Attachment<PlatformElement<Plat> & EventTarget> {
+  return (entity) => (node) => {
+    const state = entity[STATE];
+    if (state.disposed) {
+      throw new Error(`@x0k/svelte-dnd: cannot attach a disposed ${kind}`);
     }
+    const dnd = entity[OWNER];
+    state.element = node;
+    register(dnd, entity);
+    return () => {
+      if (state.element === node) {
+        state.element = undefined;
+        unregister(dnd, entity);
+      }
+    };
   };
 }
 
 /** Binds the element to a draggable and registers it with its context. */
-export function drag<Item, Data, Plat extends AnyPlatform>(
-  entity: Draggable<Item, Data, Plat>
-): Attachment<PlatformElement<Plat> & EventTarget> {
-  return (node) =>
-    attachEntity(
-      registerDraggable,
-      unregisterDraggable,
-      entity,
-      node,
-      'draggable'
-    );
-}
+export const drag = createAttachment(
+  registerDraggable,
+  unregisterDraggable,
+  'draggable'
+);
 
 /**
  * Binds a handle element (apply to several elements for several handles).
@@ -314,18 +316,11 @@ export function dragHandle<Item, Data, Plat extends AnyPlatform>(
 }
 
 /** Binds the element to a droppable and registers it with its context. */
-export function drop<Item, Data, Plat extends AnyPlatform>(
-  entity: Droppable<Item, Data, Plat>
-): Attachment<PlatformElement<Plat> & EventTarget> {
-  return (node) =>
-    attachEntity(
-      registerDroppable,
-      unregisterDroppable,
-      entity,
-      node,
-      'droppable'
-    );
-}
+export const drop = createAttachment(
+  registerDroppable,
+  unregisterDroppable,
+  'droppable'
+);
 
 // ── Accessors ──
 

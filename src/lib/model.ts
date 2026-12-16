@@ -614,6 +614,8 @@ export interface DroppableEntityState<
  * using this source, clears its attached element/handles/options,
  * unregisters it, and evicts it from the context's id cache so a later
  * `createDraggable` with the same id returns a fresh entity. Idempotent.
+ * A throwing hook during cancellation propagates; the entity is still
+ * cleared and unregistered, but remaining matches are not cancelled.
  */
 export interface Draggable<
   Item = unknown,
@@ -635,6 +637,8 @@ export interface Draggable<
  * currently targeting this droppable, clears its attached element/options,
  * unregisters it, and evicts it from the context's id cache so a later
  * `createDroppable` with the same id returns a fresh entity. Idempotent.
+ * A throwing hook during cancellation propagates; the entity is still
+ * cleared and unregistered, but remaining matches are not cancelled.
  */
 export interface Droppable<
   Item = unknown,

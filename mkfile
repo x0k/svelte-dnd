@@ -20,5 +20,8 @@ f:
 l:
   pnpm run lint
 
+t:
+  pnpm run test
+
 p:
   pnpm run preview
