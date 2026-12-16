@@ -8,14 +8,20 @@ import {
 import { withDraggableBindings } from '../draggable-bindings.ts';
 import { handlesOf, isDisabled } from '../entities.svelte.ts';
 import type {
+  ActivationCapabilities,
   AnyPlatform,
+  ContainmentCapabilities,
   Dnd,
   Draggable,
-  KeyInputCapabilities,
+  GlobalPointerCapabilities,
+  KeyDownCapabilities,
   NativeEvent,
   PlatformElement,
+  PointerCaptureCapabilities,
+  PointerDownCapabilities,
   PointerGesture,
-  PointerInputCapabilities,
+  SelectorCapabilities,
+  TouchActionCapabilities,
   Unsubscribe,
 } from '../model.ts';
 
@@ -51,19 +57,23 @@ const INPUT_SELECTOR =
 
 /**
  * The platform capabilities the pointer sensor requires: the core
- * `Platform` plus the shared `PointerInputCapabilities` and
- * `KeyInputCapabilities` groups (defined once in `model.ts` alongside
- * the other capability groups; the key group is shared with the
- * keyboard sensor). All input goes through these — subscribing to
- * pointer/key/click/contextmenu gestures, selector matching (`closest`/
- * `contains`), pointer capture and `touch-action` — so the sensor is
- * platform-independent given an adapter (the DOM adapter in
+ * `Platform` plus the pointer/key capability groups it uses — subscribing
+ * to pointer/key/click/contextmenu gestures, selector matching (`closest`/
+ * `contains`), pointer capture and `touch-action`. The plugin composes
+ * this requirement itself from the primitive groups in `model.ts`, so the
+ * sensor is platform-independent given an adapter (the DOM adapter in
  * `platforms/dom` provides them). Carried by the plugin type
  * (`PointerSensorPlugin` below).
  */
 export type PointerSensorPlatform<Plat extends AnyPlatform> = Plat &
-  PointerInputCapabilities<PlatformElement<Plat>> &
-  KeyInputCapabilities<PlatformElement<Plat>>;
+  PointerDownCapabilities<PlatformElement<Plat>> &
+  GlobalPointerCapabilities<PlatformElement<Plat>> &
+  ActivationCapabilities &
+  SelectorCapabilities<PlatformElement<Plat>> &
+  ContainmentCapabilities<PlatformElement<Plat>> &
+  PointerCaptureCapabilities<PlatformElement<Plat>> &
+  TouchActionCapabilities<PlatformElement<Plat>> &
+  KeyDownCapabilities<PlatformElement<Plat>>;
 
 /**
  * The pointer sensor plugin type: generic over the context's payload

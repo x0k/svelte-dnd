@@ -41,6 +41,13 @@ export type StopReason = 'drop' | 'cancel';
 export type Unsubscribe = () => void;
 
 /**
+ * Attachment callback shape accepted by `{@attach}`. Unlike Svelte's
+ * `Attachment`, `El` is not constrained to `EventTarget`, so element
+ * nodes of a custom renderer can be bound directly.
+ */
+export type EntityAttachment<El> = (element: El) => void | (() => void);
+
+/**
  * Class instances such as `File`, `Blob`, or `Date` have methods, while plain
  * records do not, so this tells them apart at the type level.
  */
@@ -218,19 +225,18 @@ export type GenericResolveTarget<Plat extends AnyPlatform = AnyPlatform> = <
  * into explicitly.
  *
  * This is the minimal core port (measurement + default targeting).
- * Additional capabilities are grouped into shared capability
- * interfaces further below (`ScrollCapabilities`,
- * `PointerInputCapabilities`, `KeyInputCapabilities`,
- * `ElementCapabilities`, `FeedbackCapabilities`,
- * `AnnouncerCapabilities`, `LayoutCapabilities` — one common place
- * for the method keys, so plugins that need the same operation share
- * the same name and signature). Each plugin composes the platform
- * requirement it needs as its platform type intersected with the
- * groups it needs (e.g. autoscroll's `AutoscrollPlatform<Plat>` is
- * `Plat & ScrollCapabilities<PlatformElement<Plat>>`, sortable's
- * `LayoutPlatform<Plat>` likewise): the plugins array forms the end
- * platform type, which the user provides to `createDnd`. Platform
- * adapters (see `platforms/dom`) satisfy those requirements
+ * Additional capabilities are exposed as small, cohesive capability
+ * interfaces further below (`AttributeReadCapabilities`,
+ * `GlobalPointerCapabilities`, `TreeMutationCapabilities`,
+ * `ScrollCapabilities`, etc. — one common place for method keys so
+ * adapters and plugins share names and signatures). Core does not
+ * bundle them into plugin-shaped requirement interfaces: each plugin
+ * composes the platform requirement it needs from those primitives
+ * (e.g. autoscroll's `AutoscrollPlatform<Plat>` is
+ * `Plat & ScrollCapabilities<PlatformElement<Plat>>`, pointer sensor
+ * intersects the pointer capability groups it uses). The plugins array
+ * forms the end platform type, which the user provides to `createDnd`.
+ * Platform adapters (see `platforms/dom`) satisfy those requirements
  * structurally, without importing plugin types.
  */
 /**
@@ -376,59 +382,112 @@ export interface ScrollCapabilities<El> {
   scrollingElement: ScrollingElement<El>;
 }
 
-/** Pointer input: element/global pointer subscriptions plus the tree,
- * capture and touch-action operations the pointer sensor needs. Key
- * subscriptions are `KeyInputCapabilities` (shared with the keyboard
- * sensor). */
-export interface PointerInputCapabilities<El> {
+/** Element-level pointerdown subscription. */
+export interface PointerDownCapabilities<El> {
   onPointerDown: OnPointerDown<El>;
+}
+
+/** Global pointer move/up/cancel subscriptions. */
+export interface GlobalPointerCapabilities<El> {
   onPointerMove: OnPointerMove<El>;
   onPointerUp: OnPointerUp<El>;
   onPointerCancel: OnPointerCancel<El>;
+}
+
+/** Global activation subscriptions (pointer sensor). */
+export interface ActivationCapabilities {
   onContextMenu: OnContextMenu;
   onClick: OnClick;
+}
+
+/** Selector matching used by pointer targeting. */
+export interface SelectorCapabilities<El> {
   closest: Closest<El>;
+}
+
+/** Tree containment check. */
+export interface ContainmentCapabilities<El> {
   contains: Contains<El>;
+}
+
+/** Pointer capture primitives. */
+export interface PointerCaptureCapabilities<El> {
   capturePointer: CapturePointer<El>;
   releasePointerCapture: ReleasePointerCapture<El>;
+}
+
+/** Touch-action style accessors. */
+export interface TouchActionCapabilities<El> {
   touchActionOf: TouchActionOf<El>;
   setTouchAction: SetTouchAction<El>;
 }
 
-/** Key input: element/global key subscriptions (keyboard sensor pickup
- * and mid-drag keys; pointer sensor Escape cancel). */
-export interface KeyInputCapabilities<El> {
+/** Key-down subscriptions on an element or globally. */
+export interface KeyDownCapabilities<El> {
   onKeyDown: OnKeyDown<El>;
+}
+
+/** Key-up subscriptions on an element or globally. */
+export interface KeyUpCapabilities<El> {
   onKeyUp: OnKeyUp<El>;
 }
 
-/** Element state: attributes, text, tabindex and focus (keyboard
- * sensor labels/tabindex/focus return; ghost clone id-stripping and
- * `aria-hidden`). */
-export interface ElementCapabilities<El> {
+/** Attribute read primitive. */
+export interface AttributeReadCapabilities<El> {
   attributeOf: AttributeOf<El>;
+}
+
+/** Attribute write primitives. */
+export interface AttributeWriteCapabilities<El> {
   setAttribute: SetAttribute<El>;
   removeAttribute: RemoveAttribute<El>;
+}
+
+/** Text content read. */
+export interface TextContentCapabilities<El> {
   textContentOf: TextContentOf<El>;
+}
+
+/** Keyboard focus and tabindex state. */
+export interface FocusCapabilities<El> {
   tabIndexOf: TabIndexOf<El>;
   focusElement: FocusElement<El>;
 }
 
-/** Visual feedback: cloning an element subtree and presenting/moving/
- * removing the clone (ghost). */
-export interface FeedbackCapabilities<El> {
+/** Cloning an element subtree. */
+export interface CloneCapabilities<El> {
   cloneElement: CloneElement<El>;
+}
+
+/** Platform root element lookup. */
+export interface RootElementCapabilities<El> {
+  /** The platform root element, or `null`. */
+  rootElement: RootElement<El>;
+}
+
+/** Descendant traversal by attribute. */
+export interface AttributeTraversalCapabilities<El> {
   /** Descendants of `element` carrying attribute `name` (excluding itself). */
   descendantsWithAttribute: DescendantsWithAttribute<El>;
+}
+
+/** Class mutation helpers. */
+export interface ClassCapabilities<El> {
   addClasses: AddClasses<El>;
+}
+
+/** Inline style mutation helpers. */
+export interface StyleCapabilities<El> {
   setStyles: SetStyles<El>;
+}
+
+/** Tree insertion and removal. */
+export interface TreeMutationCapabilities<El> {
   appendChild: AppendChild<El>;
-  /** The platform root element clones are appended to by default, or `null`. */
-  rootElement: RootElement<El>;
   removeElement: RemoveElement<El>;
 }
 
-/** Screen-reader announcements through a polite live region (keyboard sensor). */
+/** Screen-reader announcements through a polite live region. */
 export interface AnnouncerCapabilities {
   createAnnouncer: CreateAnnouncer;
 }

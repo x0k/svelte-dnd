@@ -167,11 +167,11 @@ test('createDnd type inference', () => {
     isAttached: platform.isAttached,
     resolveTarget: platform.resolveTarget,
   };
-  // @ts-expect-error pointerSensor requires PointerInputCapabilities + KeyInputCapabilities
+  // @ts-expect-error pointerSensor requires its pointer/key capability groups
   createDnd({ platform: minimalPlatform, plugins: [pointerSensor()] });
-  // @ts-expect-error keyboardSensor requires KeyInputCapabilities + ElementCapabilities + AnnouncerCapabilities
+  // @ts-expect-error keyboardSensor requires its key/element/announcer capability groups
   createDnd({ platform: minimalPlatform, plugins: [keyboardSensor()] });
-  // @ts-expect-error ghost requires FeedbackCapabilities + ElementCapabilities
+  // @ts-expect-error ghost requires its feedback/attribute capability groups
   createDnd({ platform: minimalPlatform, plugins: [ghost()] });
   // @ts-expect-error autoscroll requires ScrollCapabilities
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });

@@ -15,13 +15,17 @@ import type {
   Announcer,
   AnnouncerCapabilities,
   AnyPlatform,
+  AttributeReadCapabilities,
+  AttributeWriteCapabilities,
   Dnd,
   Draggable,
   Droppable,
-  ElementCapabilities,
+  FocusCapabilities,
+  KeyDownCapabilities,
   KeyGesture,
-  KeyInputCapabilities,
+  KeyUpCapabilities,
   PlatformElement,
+  TextContentCapabilities,
   Unsubscribe,
 } from '../model.ts';
 
@@ -34,19 +38,20 @@ export interface KeyboardSensorOptions {
 
 /**
  * The platform capabilities the keyboard sensor requires: the core
- * `Platform` plus the shared `KeyInputCapabilities`,
- * `ElementCapabilities` and `AnnouncerCapabilities` groups (defined
- * once in `model.ts` alongside the other capability groups; the key
- * group is shared with the pointer sensor). All input and element
- * access goes through these — key subscriptions, attributes/text/
- * tabindex, focus and the live-region announcer — so the sensor is
- * platform-independent given an adapter (the DOM adapter in
- * `platforms/dom` provides them). Carried by the plugin type
- * (`KeyboardSensorPlugin` below).
+ * `Platform` plus the capability groups it uses — key subscriptions,
+ * attributes/text/tabindex, focus and the live-region announcer. The
+ * plugin composes this requirement itself from the primitive groups in
+ * `model.ts`, so the sensor is platform-independent given an adapter
+ * (the DOM adapter in `platforms/dom` provides them). Carried by the
+ * plugin type (`KeyboardSensorPlugin` below).
  */
 export type KeyboardSensorPlatform<Plat extends AnyPlatform> = Plat &
-  KeyInputCapabilities<PlatformElement<Plat>> &
-  ElementCapabilities<PlatformElement<Plat>> &
+  KeyDownCapabilities<PlatformElement<Plat>> &
+  KeyUpCapabilities<PlatformElement<Plat>> &
+  AttributeReadCapabilities<PlatformElement<Plat>> &
+  AttributeWriteCapabilities<PlatformElement<Plat>> &
+  TextContentCapabilities<PlatformElement<Plat>> &
+  FocusCapabilities<PlatformElement<Plat>> &
   AnnouncerCapabilities;
 
 /**
