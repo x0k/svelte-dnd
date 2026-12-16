@@ -114,8 +114,8 @@ export function keyboardSensor(
     function labelOf(
       id: string,
       entity:
-        | Draggable<unknown, unknown, Plat>
-        | Droppable<unknown, unknown, Plat>
+        | Draggable<unknown, Data, Plat>
+        | Droppable<unknown, Data, Plat>
         | undefined
     ): string {
       const el = entity ? elementOf(entity) : undefined;
@@ -151,7 +151,8 @@ export function keyboardSensor(
       // Return focus to the dragged element (it may have been lost to a
       // live reorder/unmount during the drag).
       if (wasActive) {
-        const el = elementOf(draggables(dnd).get(op.sourceId));
+        const source = draggables(dnd).get(op.sourceId);
+        const el = source && elementOf(source);
         if (el && platform.isAttached(el)) {
           platform.focusElement(el);
         }

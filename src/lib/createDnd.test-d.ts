@@ -11,10 +11,10 @@ import {
   droppables,
   platformOf,
   subscribe,
-  type DeepReadonly,
   type Dnd,
   type DndPlugin,
   type Draggable,
+  type DraggableOptions,
   type Droppable,
 } from './index.ts';
 import * as platform from './platforms/dom.ts';
@@ -75,6 +75,23 @@ test('createDnd type inference', () => {
     plugins: [pointerSensor()],
   });
 
+  // Custom root lookup: must return the platform's element type.
+  createDnd<Item, typeof platform>({
+    platform: {
+      ...platform,
+      rootElement: () => platform.rootElement(),
+    },
+    plugins: [ghost()],
+  });
+  createDnd<Item, typeof platform>({
+    platform: {
+      ...platform,
+      // @ts-expect-error rootElement cannot return null
+      rootElement: () => null,
+    },
+    plugins: [ghost()],
+  });
+
   // Pin `Data` via the `itemType` carrier prop: platform type still
   // inferred, no explicit type arguments.
   const pinned = createDnd({
@@ -93,16 +110,33 @@ test('createDnd type inference', () => {
   const sampleDraggable = createDraggable(pinned, {
     id: 'x',
     data: () => sampleItem,
+    onBeforeDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<Item>();
+      data.v = 2;
+    },
   });
   drag(sampleDraggable);
   const sampleDroppable = createDroppable(pinned, {
     id: 'y',
     accepts: (_d): _d is Draggable<SubItem, Item, typeof platform> => false,
     onDrop: ({ data }) => {
-      expectTypeOf(data).toEqualTypeOf<DeepReadonly<SubItem> | undefined>();
+      expectTypeOf(data).toEqualTypeOf<SubItem>();
+      data.sub = 2;
     },
   });
   drop(sampleDroppable);
+  expectTypeOf<Draggable<SubItem, Item, typeof platform>>().toExtend<
+    Draggable<Item, Item, typeof platform>
+  >();
+  expectTypeOf<Draggable<Item, Item, typeof platform>>().not.toExtend<
+    Draggable<SubItem, Item, typeof platform>
+  >();
+  expectTypeOf<Droppable<SubItem, Item, typeof platform>>().toExtend<
+    Droppable<Item, Item, typeof platform>
+  >();
+  expectTypeOf<Droppable<Item, Item, typeof platform>>().not.toExtend<
+    Droppable<SubItem, Item, typeof platform>
+  >();
   expectTypeOf(sampleDraggable[Symbol.dispose]).toEqualTypeOf<() => void>();
   expectTypeOf(sampleDroppable[Symbol.dispose]).toEqualTypeOf<() => void>();
 
@@ -197,6 +231,68 @@ test('createDnd type inference', () => {
     lists: () => hetero,
     onListsChange: (next) => {
       hetero = next;
+    },
+  });
+});
+
+test('drop data typing follows payload optionality', () => {
+  const dnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
+  });
+
+  // A concrete payload requires a data provider, including through
+  // ordinary inference (omitted data falls back to the context's item type).
+  // @ts-expect-error data is required when Item excludes undefined
+  const missingData: DraggableOptions<Item, Item, typeof platform> = {
+    id: 'missing',
+  };
+  void missingData;
+  // @ts-expect-error data is required by the context's concrete item type
+  createDraggable(dnd, { id: 'missing' });
+
+  // ...and drop hooks receive non-optional data.
+  createDraggable(dnd, {
+    id: 'required',
+    data: () => ({ id: 'x', v: 1 }),
+    onBeforeDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<Item>();
+      expectTypeOf(data.id).toEqualTypeOf<string>();
+    },
+  });
+  createDroppable(dnd, {
+    id: 'target',
+    onDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<Item>();
+      expectTypeOf(data.v).toEqualTypeOf<number>();
+    },
+  });
+  subscribe(dnd, 'drop', ({ data }) => {
+    expectTypeOf(data).toEqualTypeOf<Item>();
+  });
+
+  // When the payload type includes undefined, the provider is optional
+  // and hook data includes undefined.
+  const optionalData: DraggableOptions<
+    Item | undefined,
+    Item | undefined,
+    typeof platform
+  > = { id: 'optional' };
+  void optionalData;
+  const optionalDnd = createDnd({
+    platform,
+    itemType: itemType<Item | undefined>(),
+  });
+  createDraggable(optionalDnd, {
+    id: 'optional',
+    onBeforeDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<Item | undefined>();
+    },
+  });
+  createDroppable(optionalDnd, {
+    id: 'optional-target',
+    onDrop: ({ data }) => {
+      expectTypeOf(data).toEqualTypeOf<Item | undefined>();
     },
   });
 });

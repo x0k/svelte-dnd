@@ -55,7 +55,7 @@ Beyond the core port, platform capabilities are small capability groups (`model.
 | `ScrollCapabilities` | `autoscroll` |
 | `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
 
-So a cherry-picked platform must carry every group its plugins require; star-importing `platforms/dom` satisfies all of them. The built-in plugins are generic functions over the context's payload and platform, so instances can be created and stored before any context exists (`const sensor = pointerSensor()`) and shared across contexts.
+So a cherry-picked platform must carry every group its plugins require; star-importing `platforms/dom` satisfies all of them. A platform's `rootElement()` capability must return its root element; if the platform is queried outside a valid root lifecycle it should throw rather than return `null`, since callers treat a missing root as a lifecycle error. The built-in plugins are generic functions over the context's payload and platform, so instances can be created and stored before any context exists (`const sensor = pointerSensor()`) and shared across contexts.
 
 Sensors never touch the environment directly: they subscribe through the platform and receive normalized gestures (`PointerGesture`, `KeyGesture`, activation gestures), and forward the platform's native event opaquely as the `event` of move/drop payloads (`NativeEvent`) — the library itself never inspects it. DOM code that knows it runs on the DOM platform can cast it back to `PointerEvent`/`KeyboardEvent`.
 

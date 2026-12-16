@@ -30,7 +30,7 @@ Every active drag is an operation keyed by `pointerId`. `operations(dnd)` expose
 
 ## Stable identity, lazy reads
 
-Factories are get-or-create by id per context: calling `createDraggable` again for the same item (e.g. `$derived(...)` in an `{#each}`) returns the stable instance and _replaces_ its stored options, so fresh hooks and `data` closures take effect immediately. `data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time:
+Factories are get-or-create by id per context: calling `createDraggable` again for the same item (e.g. `$derived(...)` in an `{#each}`) returns the stable instance and _replaces_ its stored options, so fresh hooks and `data` closures take effect immediately. `data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time. `data` is required whenever the payload type does not include `undefined`; a source whose payload allows `undefined` may omit it (drop hooks then receive `undefined`):
 
 ```ts
 import { createDraggable } from '@x0k/svelte-dnd';

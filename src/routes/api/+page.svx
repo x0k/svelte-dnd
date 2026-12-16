@@ -89,12 +89,12 @@ const droppable = createDroppable(dnd, {
 
 | Function | Description |
 | --- | --- |
-| `createDraggable(dnd, options)` | Options: `id`, `data?`, `disabled?`, `modifiers?`, hooks below. |
+| `createDraggable(dnd, options)` | Options: `id`, `data`, `disabled?`, `modifiers?`, hooks below. `data` is required unless the payload type includes `undefined`. |
 | `createDroppable(dnd, options)` | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?`, hooks below. |
 | `entity[Symbol.dispose]()` | Deterministically dispose an entity: clears its attached element/handles/options, unregisters it, evicts it from the context's id cache, and cancels active operations using it as a source (draggable) or current target (droppable). A later `create*` with the same id returns a fresh entity. Idempotent; works with `using`. |
 | `drag(entity)` / `drop(entity)` | Attachments binding an element to a role. |
 | `dragHandle(entity)` | Attachment binding a handle element (several allowed; may live outside the draggable's subtree). |
-| `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are live `DeepReadonly<T>` views. |
+| `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are the live values returned by `data()`, passed by reference. |
 | `isDragged(e)` / `isOver(e)` | Reactive predicates for templates. |
 | `isDisabled(e)` | Disabled state, read lazily from options. |
 | `accepts(droppable, draggable)` | Targeting eligibility right now (attached per the platform's `isAttached`, enabled, `accepts` passes) — not the hit test. |
@@ -104,7 +104,7 @@ Hooks receive one context object:
 - **Draggable:** `onStart({ draggable, op })`, `onMove({ draggable, op, event })`, `onBeforeDrop({ data, draggable, op })`
 - **Droppable:** `onEnter / onLeave({ droppable, draggable, op })`, `onMove({ droppable, draggable, op, event })`, `onDrop({ data, droppable, draggable, op })`
 
-`draggable` is always the dragged source; `data` is `undefined` when the source provides no payload.
+`draggable` is always the dragged source. Drop hooks receive non-optional `data` when the source's payload type excludes `undefined`; a payload type that includes `undefined` keeps it optional.
 
 **Hooks vs monitor.** Hooks are per-entity behavior — they fire only for their entity and need no subscription management. The monitor (`subscribe`) is for global observation (plugins, logging, cleanup on `finish`) and the two global vetoes above.
 

@@ -21,15 +21,7 @@ import type {
   Unsubscribe,
 } from '../model.ts';
 
-export interface GhostPluginOptions<Portal = unknown> {
-  /**
-   * Where clones are appended. Defaults to the platform's root
-   * element. The portal element's type is inferred from this
-   * accessor alone; it is cast to the context platform's element
-   * type inside the plugin (a mismatched portal fails at runtime,
-   * in `appendChild`).
-   */
-  portalTo?: () => Portal | null | undefined;
+export interface GhostPluginOptions {
   /** Extra classes added to every clone. */
   class?: string[];
   zIndex?: number;
@@ -42,7 +34,9 @@ export interface GhostPluginOptions<Portal = unknown> {
  * from the primitive groups in `model.ts`; all element manipulation goes
  * through these — cloning, id-stripping, styling, classes, portal append
  * and removal — so the plugin is platform-independent given an adapter
- * (the DOM adapter in `platforms/dom` provides them). Carried by the
+ * (the DOM adapter in `platforms/dom` provides them). Clones are appended
+ * to the platform's `rootElement()`, which must return an element or throw;
+ * override that capability to select a custom portal. Carried by the
  * plugin type (`GhostPlugin` below).
  */
 export type GhostPlatform<Plat extends AnyPlatform> = Plat &
@@ -72,9 +66,7 @@ export type GhostPlugin = <Data, Plat extends AnyPlatform>(
  * finish. The original element is left untouched — hide or fade it via
  * `isDragged` in your template if you want.
  */
-export function ghost<Portal = unknown>(
-  options: GhostPluginOptions<Portal> = {}
-): GhostPlugin {
+export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
   const extraClasses = options.class ?? [];
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, GhostPlatform<Plat>>
@@ -84,15 +76,12 @@ export function ghost<Portal = unknown>(
     const clones = new Map<number, { clone: El; offMove: Unsubscribe }>();
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
-      const el = elementOf(sourceOf(op));
+      const source = sourceOf(op);
+      const el = source && elementOf(source);
       if (!el) {
         return;
       }
-      const portal = (options.portalTo?.() ??
-        platform.rootElement()) as unknown as El | null | undefined;
-      if (!portal) {
-        return;
-      }
+      const portal = platform.rootElement();
       const opShape = shapeOf(op);
       const pos = positionOf(op);
 

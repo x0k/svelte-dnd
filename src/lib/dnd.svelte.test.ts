@@ -46,7 +46,6 @@ import { collisions } from './targeting.ts';
 type DomPlatform = typeof platform;
 
 import type {
-  DeepReadonly,
   Dnd,
   DraggableOptions,
   Draggable,
@@ -102,10 +101,11 @@ function setup(
   droppableOptions: Omit<
     DroppableOptions<Item, Item, Item, DomPlatform>,
     'id'
-  > = {}
+  > = {},
+  dndPlatform: DomPlatform = platform
 ) {
   const dnd = createDnd({
-    platform,
+    platform: dndPlatform,
     plugins,
   });
   const sourceEl = document.createElement('div');
@@ -467,9 +467,7 @@ describe('dnd', () => {
     await moveWindow(260, 260);
     expect(live).toEqual({ x: 260, y: 260 });
     expect(positionOf(op).current).not.toBe(live);
-    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<
-      DeepReadonly<Item> | undefined
-    >();
+    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item | undefined>();
     expect(payloadOf(draggable)).toEqual({ value: 42 });
     expect(isDragged(draggable)).toBe(true);
     expectTypeOf(ownerOf(draggable)).toEqualTypeOf<Dnd<Item, DomPlatform>>();
@@ -486,10 +484,11 @@ describe('dnd', () => {
   it('should spawn and remove a ghost clone', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const { sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal, class: ['ghost-clone', 'extra'] }),
-    ]);
+    const { sourceEl, dispose } = setup(
+      [pointerSensor(), ghost({ class: ['ghost-clone', 'extra'] })],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
     sourceEl.id = 'source-root';
     sourceEl.innerHTML = '<span id="source-child">x</span>';
 
@@ -517,8 +516,8 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
-      platform,
-      plugins: [pointerSensor(), ghost({ portalTo: () => portal })],
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [pointerSensor(), ghost()],
     });
     const sourceEl = document.createElement('div');
     // No CSS reset in this env: padding/border fall outside the px size
@@ -526,7 +525,10 @@ describe('dnd', () => {
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;padding:10px;border:5px solid black;box-sizing:content-box;';
     document.body.append(sourceEl);
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     drag(draggable)(sourceEl);
 
     const sourceRect = sourceEl.getBoundingClientRect();
@@ -552,7 +554,10 @@ describe('dnd', () => {
     document.body.appendChild(second);
 
     const { dnd, droppable, sourceEl, dispose } = setup([pointerSensor()]);
-    const other = createDraggable(dnd, { id: 'other' });
+    const other = createDraggable(dnd, {
+      id: 'other',
+      data: () => ({ value: 1 }),
+    });
     drag(other)(second);
 
     fire(sourceEl, 'pointerdown', 10, 10, 1);
@@ -576,10 +581,9 @@ describe('dnd', () => {
   it('should thread payload types from the context', () => {
     const typedPlugin: DndPlugin<Item, DomPlatform> = (dnd) => {
       const op = operation(dnd);
-      if (op) {
-        expectTypeOf(payloadOf(sourceOf(op))).toEqualTypeOf<
-          DeepReadonly<Item> | undefined
-        >();
+      const source = op && sourceOf(op);
+      if (source) {
+        expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
       }
       return () => {};
     };
@@ -595,9 +599,7 @@ describe('dnd', () => {
       data: () => ({ value: 1 }),
     });
     const detach = drag(draggable)(el) as () => void;
-    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<
-      DeepReadonly<Item> | undefined
-    >();
+    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item | undefined>();
     expect(payloadOf(draggable)).toEqual({ value: 1 });
 
     const op = startDrag(dnd, {
@@ -606,16 +608,19 @@ describe('dnd', () => {
       point: { x: 0, y: 0 },
       shape: { left: 0, top: 0, width: 0, height: 0 },
     });
-    expectTypeOf(payloadOf(sourceOf(op))).toEqualTypeOf<
-      DeepReadonly<Item> | undefined
-    >();
-    expect(sourceOf(op)?.id).toBe('x');
+    const source = sourceOf(op);
+    expect(source).toBeDefined();
+    if (source) {
+      expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
+      expect(source.id).toBe('x');
+    }
 
     let finished = false;
     const offFinish = subscribe(dnd, 'finish', ({ op: finishOp }) => {
-      expectTypeOf(payloadOf(sourceOf(finishOp))).toEqualTypeOf<
-        DeepReadonly<Item> | undefined
-      >();
+      const finishSource = sourceOf(finishOp);
+      if (finishSource) {
+        expectTypeOf(payloadOf(finishSource)).toEqualTypeOf<Item | undefined>();
+      }
       finished = true;
     });
     stopDrag(dnd, 1);
@@ -664,6 +669,7 @@ describe('dnd', () => {
     document.body.append(disabledSource);
     const disabledDraggable = createDraggable(dnd, {
       id: 'disabled-src',
+      data: () => ({ value: 1 }),
       disabled: () => true,
     });
     drag(disabledDraggable)(disabledSource);
@@ -763,7 +769,10 @@ describe('dnd', () => {
       'position:absolute;left:0;top:0;width:100px;height:100px;';
     document.body.append(sourceEl, elA, elB, elC);
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     drag(draggable)(sourceEl);
     const dropAOptions: DroppableOptions<Item, Item, Item, DomPlatform> = {
       id: 'a',
@@ -979,6 +988,7 @@ describe('dnd', () => {
 
     const draggable = createDraggable(dnd, {
       id: 'src',
+      data: () => ({ value: 1 }),
       onBeforeDrop: () => {
         label = 'after';
       },
@@ -1037,6 +1047,7 @@ describe('dnd', () => {
 
     const draggable = createDraggable(dnd, {
       id: 'src',
+      data: () => ({ value: 1 }),
       onBeforeDrop: () => {
         label = 'after';
         flushSync();
@@ -1231,7 +1242,10 @@ describe('dnd', () => {
       'position:absolute;left:200px;top:0;width:100px;height:100px;';
     document.body.append(sourceEl, targetEl);
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const droppable = createDroppable(dnd, { id: 'dst' });
     drag(draggable)(sourceEl);
     drop(droppable)(targetEl);
@@ -1264,6 +1278,7 @@ describe('dnd', () => {
 
     const draggable = createDraggable(dnd, {
       id: 'src',
+      data: () => ({ value: 1 }),
       modifiers: [restrictToAxis('x')],
     });
     const droppable = createDroppable(dnd, { id: 'dst' });
@@ -1460,7 +1475,10 @@ describe('dnd', () => {
     itemEl.style.cssText = containerEl.style.cssText;
     document.body.append(sourceEl, containerEl, itemEl);
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const inner = createDroppable(dnd, { id: 'inner' });
     const outer = createDroppable(dnd, { id: 'outer', priority: 1 });
     drag(draggable)(sourceEl);
@@ -1605,7 +1623,10 @@ describe('dnd', () => {
     document.body.append(sourceEl, containerEl, itemEl);
 
     const innerDetect = vi.fn(() => 0);
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const outer = createDroppable(dnd, { id: 'outer', priority: 1 });
     const inner = createDroppable(dnd, {
       id: 'inner',
@@ -1692,7 +1713,9 @@ describe('dnd', () => {
       platform,
     });
     dnd[Symbol.dispose]();
-    expect(() => createDraggable(dnd, { id: 'x' })).toThrow(/disposed/);
+    expect(() =>
+      createDraggable(dnd, { id: 'x', data: () => ({ value: 1 }) })
+    ).toThrow(/disposed/);
     expect(() => createDroppable(dnd, { id: 'y' })).toThrow(/disposed/);
     expect(() => subscribe(dnd, 'start', () => {})).toThrow(/disposed/);
     expect(() => subscribeRegistry(dnd, () => {})).toThrow(/disposed/);
@@ -1846,7 +1869,7 @@ describe('dnd', () => {
     const { dnd, dispose } = setup();
     let created = false;
     subscribe(dnd, 'finish', () => {
-      createDraggable(dnd, { id: 'late' });
+      createDraggable(dnd, { id: 'late', data: () => ({ value: 1 }) });
       created = true;
     });
 
@@ -1859,7 +1882,9 @@ describe('dnd', () => {
     dnd[Symbol.dispose]();
 
     expect(created).toBe(true);
-    expect(() => createDraggable(dnd, { id: 'later' })).toThrow(/disposed/);
+    expect(() =>
+      createDraggable(dnd, { id: 'later', data: () => ({ value: 1 }) })
+    ).toThrow(/disposed/);
     dispose();
   });
 
@@ -1980,7 +2005,10 @@ describe('dnd', () => {
     el.setAttribute('tabindex', '-1');
     document.body.appendChild(el);
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const detach = drag(draggable)(el) as () => void;
     expect(el.tabIndex).toBe(0);
 
@@ -2148,7 +2176,10 @@ describe('dnd', () => {
     const detachDrop = drop(droppable)(el) as () => void;
     detachDrop();
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const detachHandle = dragHandle(draggable)(handle) as () => void;
     detachHandle();
 
@@ -2170,9 +2201,9 @@ describe('dnd', () => {
     secondEl.style.cssText =
       'position:absolute;left:0;top:60px;width:50px;height:50px;';
     document.body.appendChild(secondEl);
-    const detachSecond = drag(createDraggable(dnd, { id: 'src2' }))(
-      secondEl
-    ) as () => void;
+    const detachSecond = drag(
+      createDraggable(dnd, { id: 'src2', data: () => ({ value: 1 }) })
+    )(secondEl) as () => void;
     const finishes: string[] = [];
     subscribe(dnd, 'finish', ({ op, reason }) =>
       finishes.push(`${op.pointerId}:${op.sourceId}:${reason}`)
@@ -2303,15 +2334,26 @@ describe('dnd', () => {
     targetEl.remove();
   });
 
-  it('should deliver undefined data when the source provides none', () => {
+  it('should deliver undefined data when an optional payload omits data', () => {
+    const dnd = createDnd<Item | undefined, DomPlatform>({ platform });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
     let dropped: unknown = 'sentinel';
-    const { dnd, dispose } = setup([], {
+    const draggable = createDraggable(dnd, { id: 'src' });
+    const droppable = createDroppable(dnd, {
+      id: 'dst',
       onDrop: ({ data }) => {
         dropped = data;
       },
     });
-    // Replace the setup draggable's options with a data-less source.
-    createDraggable(dnd, { id: 'src' });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
 
     startDrag(dnd, {
       pointerId: 1,
@@ -2320,10 +2362,16 @@ describe('dnd', () => {
       shape: { left: 0, top: 0, width: 50, height: 50 },
     });
     moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+    expect(collisions(dnd, operation(dnd)!).map((c) => c.droppable.id)).toEqual(
+      ['dst']
+    );
     stopDrag(dnd, 1);
     expect(dropped).toBeUndefined();
 
-    dispose();
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
   });
 
   it('should fire enter/leave/over only on target changes across A → B → none → A', () => {
@@ -2348,7 +2396,10 @@ describe('dnd', () => {
     const sequence: string[] = [];
     const overs: (string | undefined)[] = [];
     subscribe(dnd, 'over', ({ targetId }) => overs.push(targetId));
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     drag(draggable)(sourceEl);
     for (const id of ['a', 'b'] as const) {
       drop(
@@ -2410,7 +2461,10 @@ describe('dnd', () => {
     let finishes = 0;
     subscribe(dnd, 'finish', () => finishes++);
 
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     drag(draggable)(sourceEl);
     drop(
       createDroppable(dnd, {
@@ -2451,7 +2505,7 @@ describe('dnd', () => {
   it('should run plugin setups and cleanups in order, exactly once', () => {
     const order: string[] = [];
     const plugin =
-      (name: string): DndPlugin<Item> =>
+      (name: string): DndPlugin<Item, DomPlatform> =>
       () => {
         order.push(`init:${name}`);
         return () => order.push(`cleanup:${name}`);
@@ -2528,6 +2582,7 @@ describe('dnd', () => {
     // options in place: the new modifiers govern the very next move.
     const recreated = createDraggable(dnd, {
       id: 'src',
+      data: () => ({ value: 1 }),
       modifiers: [restrictToAxis('x')],
     });
     expect(recreated).toBe(draggable);
@@ -2551,7 +2606,9 @@ describe('dnd', () => {
     document.body.append(sourceEl, targetEl);
 
     const drops: string[] = [];
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     const detachA = drop(
       createDroppable(dnd, { id: 'a', onDrop: () => drops.push('a') })
     )(targetEl) as () => void;
@@ -2656,8 +2713,12 @@ describe('dnd', () => {
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, otherEl, targetEl);
 
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
-    drag(createDraggable(dnd, { id: 'other' }))(otherEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 2 }) }))(
+      otherEl
+    );
     const onlySrc = createDroppable(dnd, {
       id: 'dst',
       accepts: (candidate): candidate is Draggable<Item, Item, DomPlatform> =>
@@ -2718,7 +2779,9 @@ describe('dnd', () => {
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, targetEl);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     const dropA = createDroppable(dnd, { id: 'a', detect: () => 10 });
     const dropB = createDroppable(dnd, { id: 'b', detect: () => 5 });
     drop(dropA)(targetEl);
@@ -2793,7 +2856,7 @@ describe('dnd', () => {
     subscribe(dnd, 'start', () => order.push('start'));
     subscribe(dnd, 'over', () => order.push('over'));
 
-    drag(createDraggable(dnd, { id: 'self' }))(el);
+    drag(createDraggable(dnd, { id: 'self', data: () => ({ value: 1 }) }))(el);
     drop(
       createDroppable(dnd, { id: 'self', onDrop: () => order.push('drop') })
     )(el);
@@ -2824,7 +2887,9 @@ describe('dnd', () => {
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, targetEl);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     drop(createDroppable(dnd, { id: 'first' }))(targetEl);
     drop(createDroppable(dnd, { id: 'second' }))(targetEl);
 
@@ -2860,7 +2925,9 @@ describe('dnd', () => {
     farEl.style.cssText =
       'position:absolute;left:600px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, nearEl, farEl);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     drop(createDroppable(dnd, { id: 'near', detect: closestCenter }))(nearEl);
     drop(createDroppable(dnd, { id: 'far', detect: closestCenter }))(farEl);
 
@@ -2894,7 +2961,9 @@ describe('dnd', () => {
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, targetEl);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     drop(createDroppable(dnd, { id: 'dst', detect: rectIntersection }))(
       targetEl
     );
@@ -2989,7 +3058,10 @@ describe('dnd', () => {
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
     document.body.append(sourceEl, targetEl);
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const droppable = createDroppable(dnd, { id: 'dst' });
     drag(draggable)(sourceEl);
     drop(droppable)(targetEl);
@@ -3384,8 +3456,14 @@ describe('dnd', () => {
       'position:absolute;left:10px;top:10px;width:50px;height:50px;';
     outerEl.appendChild(innerEl);
     document.body.appendChild(outerEl);
-    const outer = createDraggable(dnd, { id: 'outer' });
-    const inner = createDraggable(dnd, { id: 'inner' });
+    const outer = createDraggable(dnd, {
+      id: 'outer',
+      data: () => ({ value: 1 }),
+    });
+    const inner = createDraggable(dnd, {
+      id: 'inner',
+      data: () => ({ value: 2 }),
+    });
     drag(outer)(outerEl);
     drag(inner)(innerEl);
 
@@ -3502,9 +3580,13 @@ describe('dnd', () => {
     disabledEl.style.cssText =
       'position:absolute;left:300px;top:0;width:50px;height:50px;';
     document.body.appendChild(disabledEl);
-    drag(createDraggable(dnd, { id: 'disabled-src', disabled: () => true }))(
-      disabledEl
-    );
+    drag(
+      createDraggable(dnd, {
+        id: 'disabled-src',
+        data: () => ({ value: 1 }),
+        disabled: () => true,
+      })
+    )(disabledEl);
 
     fireKey(disabledEl, ' ');
     expect(status(dnd)).toBe('idle');
@@ -3549,10 +3631,10 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should fall back to document.body for the ghost and position it at the grab offset', async () => {
+  it('should append the ghost to the platform root element and position it at the grab offset', async () => {
     const { sourceEl, dispose } = setup([
       pointerSensor(),
-      ghost({ portalTo: () => null, zIndex: 1234 }),
+      ghost({ zIndex: 1234 }),
     ]);
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -3577,13 +3659,46 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should propagate a platform rootElement error from the ghost', () => {
+    const dnd = createDnd<Item, typeof platform>({
+      platform: {
+        ...platform,
+        rootElement: () => {
+          throw new Error('root unavailable');
+        },
+      },
+      plugins: [ghost()],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+
+    expect(() =>
+      startDrag(dnd, {
+        pointerId: 1,
+        sourceId: 'src',
+        point: { x: 10, y: 10 },
+        shape: { left: 0, top: 0, width: 50, height: 50 },
+      })
+    ).toThrow('root unavailable');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+  });
+
   it('should remove the ghost clone when the drag is cancelled', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const { sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal }),
-    ]);
+    const { sourceEl, dispose } = setup(
+      [pointerSensor(), ghost()],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
 
     fire(sourceEl, 'pointerdown', 10, 10);
     await moveWindow(60, 60);
@@ -3604,11 +3719,14 @@ describe('dnd', () => {
       'position:absolute;left:400px;top:400px;width:50px;height:50px;';
     document.body.appendChild(secondEl);
 
-    const { dnd, sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal }),
-    ]);
-    drag(createDraggable(dnd, { id: 'other' }))(secondEl);
+    const { dnd, sourceEl, dispose } = setup(
+      [pointerSensor(), ghost()],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
+    drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 1 }) }))(
+      secondEl
+    );
 
     fire(sourceEl, 'pointerdown', 10, 10, 1);
     fire(secondEl, 'pointerdown', 410, 410, 2);
@@ -3630,11 +3748,11 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd<Item, typeof platform>({
-      platform,
-      plugins: [ghost({ portalTo: () => portal })],
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [ghost()],
     });
     // Created but never attached: there is nothing to clone.
-    createDraggable(dnd, { id: 'src' });
+    createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) });
 
     expect(() =>
       startDrag(dnd, {
@@ -3670,7 +3788,9 @@ describe('dnd', () => {
     content.appendChild(sourceEl);
     container.appendChild(content);
     document.body.appendChild(container);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
     startDrag(dnd, {
       pointerId: 1,
       sourceId: 'src',
@@ -3776,7 +3896,9 @@ describe('dnd', () => {
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
     document.body.appendChild(sourceEl);
-    drag(createDraggable(dnd, { id: 'src' }))(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
 
     startDrag(dnd, {
       pointerId: 1,
@@ -3815,10 +3937,13 @@ describe('dnd', () => {
     const detachA = drag(
       createDraggable(dnd, {
         id: 'a',
+        data: () => ({ value: 1 }),
         modifiers: [(point) => ({ x: point.x * 2, y: point.y * 2 })],
       })
     )(elA) as () => void;
-    const detachB = drag(createDraggable(dnd, { id: 'b' }))(elB) as () => void;
+    const detachB = drag(
+      createDraggable(dnd, { id: 'b', data: () => ({ value: 2 }) })
+    )(elB) as () => void;
     const shape = { left: 0, top: 0, width: 50, height: 50 };
 
     // Drag 1 (source a): (100, 100) → context +10x → (110, 100) →
@@ -3957,7 +4082,10 @@ describe('dnd', () => {
     fire(window, 'pointerup', 250, 250);
 
     // Disposing a target cancels the operation currently targeting it.
-    const second = createDraggable(dnd, { id: 'src2' });
+    const second = createDraggable(dnd, {
+      id: 'src2',
+      data: () => ({ value: 2 }),
+    });
     const secondEl = document.createElement('div');
     secondEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
@@ -3991,7 +4119,10 @@ describe('dnd', () => {
     });
     const el = document.createElement('div');
     document.body.append(el);
-    const draggable = createDraggable(dnd, { id: 'src' });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
     const droppable = createDroppable(dnd, { id: 'dst' });
     drag(draggable)(el);
     drop(droppable)(el);

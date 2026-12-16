@@ -30,12 +30,10 @@ Requires Svelte 5:
     label: string;
   }
 
-  let portalEl: HTMLDivElement | undefined;
-
   const dnd = createDnd({
     platform,
     itemType: itemType<Item>(),
-    plugins: [pointerSensor(), ghost({ portalTo: () => portalEl })],
+    plugins: [pointerSensor(), ghost()],
   });
 
   let items = $state<Item[]>([
@@ -51,7 +49,7 @@ Requires Svelte 5:
   });
 </script>
 
-<div bind:this={portalEl}>
+<div>
   {#each items as item (item.id)}
     {const entities = $derived(sortable.item(item))}
     <div

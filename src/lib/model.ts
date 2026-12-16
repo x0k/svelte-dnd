@@ -47,39 +47,6 @@ export type Unsubscribe = () => void;
  */
 export type EntityAttachment<El> = (element: El) => void | (() => void);
 
-/**
- * Class instances such as `File`, `Blob`, or `Date` have methods, while plain
- * records do not, so this tells them apart at the type level.
- */
-type HasMethod<T> = true extends {
-  [K in keyof T]-?: T[K] extends (...args: never[]) => unknown ? true : false;
-}[keyof T]
-  ? true
-  : false;
-
-/**
- * Recursive read-only view of a payload. Drop payloads are delivered as
- * live `DeepReadonly<T>` views instead of deep clones: identity is
- * preserved and mutation is prevented at compile time. Call
- * `$state.snapshot(...)` yourself in a handler if you need a detached copy.
- *
- * Class instances are kept as-is: payloads can be `File`, `Date`, or any
- * other custom instance, and mapping their members into a plain readonly
- * object would lose their identity and break narrowing and assignment.
- * (Definition aligned with sjsf's `DeepReadonly`.)
- */
-export type DeepReadonly<T> = T extends (...args: never[]) => unknown
-  ? T
-  : T extends readonly unknown[]
-    ? T extends readonly [unknown, ...unknown[]] | readonly []
-      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
-      : ReadonlyArray<DeepReadonly<T[number]>>
-    : T extends object
-      ? HasMethod<T> extends true
-        ? T
-        : { readonly [K in keyof T]: DeepReadonly<T[K]> }
-      : T;
-
 // ── Collision detection ──
 
 /**
@@ -87,10 +54,7 @@ export type DeepReadonly<T> = T extends (...args: never[]) => unknown
  * (higher first), then `score` (lower first), then registration order —
  * the same order the default resolver picks its winner in.
  */
-export interface Collision<
-  Data = unknown,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface Collision<Data, Plat extends AnyPlatform> {
   droppable: Droppable<Data, Data, Plat>;
   score: number;
   priority: number;
@@ -208,9 +172,7 @@ export type PlatformElement<Plat> = Plat extends {
  * the context). The element type is derived from the platform
  * (`PlatformElement<Plat>`), so it is not a separate parameter.
  */
-export type GenericResolveTarget<Plat extends AnyPlatform = AnyPlatform> = <
-  Data,
->(
+export type GenericResolveTarget<Plat extends AnyPlatform> = <Data>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ) => Droppable<Data, Data, Plat> | undefined;
@@ -358,7 +320,8 @@ export type SetStyles<El> = (
   styles: Readonly<Record<string, string>>
 ) => void;
 export type AppendChild<El> = (parent: El, child: El) => void;
-export type RootElement<El> = () => El | null;
+/** Returns the platform root element; throws if no root is available. */
+export type RootElement<El> = () => El;
 export type RemoveElement<El> = (element: El) => void;
 
 export type CreateAnnouncer = () => Announcer;
@@ -461,7 +424,7 @@ export interface CloneCapabilities<El> {
 
 /** Platform root element lookup. */
 export interface RootElementCapabilities<El> {
-  /** The platform root element, or `null`. */
+  /** The platform root element. Throws when no root is available. */
   rootElement: RootElement<El>;
 }
 
@@ -495,11 +458,7 @@ export interface AnnouncerCapabilities {
 // ── Entities ──
 
 /** Context handed to draggable hooks. */
-export interface DraggableHookContext<
-  Item,
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface DraggableHookContext<Item, Data, Plat extends AnyPlatform> {
   draggable: Draggable<Item, Data, Plat>;
   op: DragOperation<Data, Plat>;
 }
@@ -508,26 +467,26 @@ export interface DraggableHookContext<
 export interface DraggableMoveContext<
   Item,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > extends DraggableHookContext<Item, Data, Plat> {
   event?: NativeEvent;
 }
 
-/** Drop-time context: the live payload as a read-only view, if the draggable provides one. */
+/**
+ * Drop-time context. `data` is the live value returned by the source's
+ * `data()` provider (passed by reference, not cloned); it includes
+ * `undefined` only when the item type itself does.
+ */
 export interface DraggableBeforeDropContext<
   Item,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > extends DraggableHookContext<Item, Data, Plat> {
-  data: DeepReadonly<Item> | undefined;
+  data: Item;
 }
 
 /** Context handed to droppable hooks (`draggable` is the dragged source). */
-export interface DroppableHookContext<
-  Item,
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface DroppableHookContext<Item, Data, Plat extends AnyPlatform> {
   droppable: Droppable<Item, Data, Plat>;
   draggable: Draggable<Item, Data, Plat>;
   op: DragOperation<Data, Plat>;
@@ -537,33 +496,58 @@ export interface DroppableHookContext<
 export interface DroppableMoveContext<
   Item,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > extends DroppableHookContext<Item, Data, Plat> {
   event?: NativeEvent;
 }
 
-/** Drop-time droppable context; `data` matches what the source provided (`undefined` when it provides none). */
+/**
+ * Drop-time droppable context; `data` is the live value from the accepted
+ * source (passed by reference, not cloned). It includes `undefined` only
+ * when `Accepted` itself does.
+ */
 export interface DroppableDropContext<
   Item,
   Accepted,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > {
-  data: DeepReadonly<Accepted> | undefined;
+  data: Accepted;
   droppable: Droppable<Item, Data, Plat>;
   draggable: Draggable<Accepted, Data, Plat>;
   op: DragOperation<Data, Plat>;
 }
 
-export interface DraggableOptions<
-  Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+/**
+ * The `data` option shape for a draggable: required when `Item` cannot
+ * be `undefined`, optional when it can.
+ */
+export type DraggableDataOption<Item> = undefined extends Item
+  ? {
+      /**
+       * Lazy payload provider, read at drop time and passed by reference to
+       * drop hooks and the `drop` monitor event. Optional for drag-only
+       * sources whose `Item` includes `undefined`; drop hooks then receive
+       * `undefined`.
+       */
+      data?: () => Item;
+    }
+  : {
+      /**
+       * Lazy payload provider, read at drop time and passed by reference to
+       * drop hooks and the `drop` monitor event.
+       */
+      data: () => Item;
+    };
+
+/**
+ * Options for a draggable. `data` is required when `Item` cannot be
+ * `undefined`, and optional when it can; drop hooks receive
+ * `undefined` for payloads that allow it.
+ */
+export type DraggableOptions<Item, Data, Plat extends AnyPlatform> = {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
-  /** Lazy payload provider, read at drop time and delivered as a `DeepReadonly` view. */
-  data?: () => Item | undefined;
   /**
    * Disabled state as a lazy reader, evaluated on every check (symmetric
    * with `data`): `disabled: () => item.locked` stays live without
@@ -580,7 +564,8 @@ export interface DraggableOptions<
   /**
    * Called on a successful drop, after `beforeDrop` prevention has passed
    * and before the target's `onDrop` runs — e.g. to unmount the source
-   * node from its old parent. `ctx.data` is the live payload as a read-only view.
+   * node from its old parent. `ctx.data` is the live value returned by the
+   * source's `data()` provider.
    *
    * Pending Svelte updates produced here (such as removing the source from
    * its parent) are not flushed before the target's `onDrop` runs: state
@@ -590,17 +575,17 @@ export interface DraggableOptions<
    * earlier (`onEnter`/`onMove`, keyed by `op`).
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
-}
+} & DraggableDataOption<Item>;
 
 /**
  * `Item` is the payload this droppable works with; `Accepted` narrows it
- * via `accepts` for `onDrop` (defaults to `Item`).
+ * via `accepts` for `onDrop`.
  */
 export interface DropHooks<
   Item,
-  Accepted extends Item = Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Accepted extends Item,
+  Data,
+  Plat extends AnyPlatform,
 > {
   onEnter?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   onMove?(ctx: DroppableMoveContext<Item, Data, Plat>): void;
@@ -619,9 +604,9 @@ export interface DropHooks<
 
 export interface DroppableOptions<
   Item,
-  Accepted extends Item = Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Accepted extends Item,
+  Data,
+  Plat extends AnyPlatform,
 > extends DropHooks<Item, Accepted, Data, Plat> {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
@@ -645,22 +630,18 @@ export interface DroppableOptions<
  * Internal entity state. `options` is replaced wholesale when the entity
  * is re-created with the same id, and read lazily between re-creations.
  */
-export interface DraggableEntityState<
-  Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface DraggableEntityState<Data, Plat extends AnyPlatform> {
   element: PlatformElement<Plat> | undefined;
   handles: ReadonlySet<PlatformElement<Plat>>;
-  options: DraggableOptions<Item, Data, Plat>;
+  options: DraggableOptions<Data, Data, Plat>;
   disposed: boolean;
 }
 
 export interface DroppableEntityState<
   Item,
-  Accepted extends Item = Item,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
+  Accepted extends Item,
+  Data,
+  Plat extends AnyPlatform,
 > {
   element: PlatformElement<Plat> | undefined;
   options: DroppableOptions<Item, Accepted, Data, Plat>;
@@ -671,7 +652,7 @@ export interface DroppableEntityState<
  * A draggable entity. `Item` is its payload type; `Data` is the owning
  * context's payload type. They are usually the same — `Item` differs only
  * when a draggable carries a narrower subtype than the context union.
- * `El` is the context's element type (the platform's node type).
+ * `Plat` is the owning context's platform type.
  *
  * Dispose deterministically via `draggable[Symbol.dispose]()` (or
  * `using draggable = createDraggable(...)`): it cancels active operations
@@ -681,14 +662,14 @@ export interface DroppableEntityState<
  * A throwing hook during cancellation propagates; the entity is still
  * cleared and unregistered, but remaining matches are not cancelled.
  */
-export interface Draggable<
-  Item = unknown,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+declare const DRAGGABLE_ITEM: unique symbol;
+
+export interface Draggable<Item, Data, Plat extends AnyPlatform> {
+  /** Type-only covariance carrier for the draggable's payload type. */
+  readonly [DRAGGABLE_ITEM]?: Item;
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
-  readonly [STATE]: DraggableEntityState<Item, Data, Plat>;
+  readonly [STATE]: DraggableEntityState<Data, Plat>;
   [Symbol.dispose](): void;
 }
 
@@ -704,16 +685,21 @@ export interface Draggable<
  * A throwing hook during cancellation propagates; the entity is still
  * cleared and unregistered, but remaining matches are not cancelled.
  */
-export interface Droppable<
-  Item = unknown,
-  Data = Item,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+declare const DROPPABLE_ITEM: unique symbol;
+
+export interface Droppable<Item, Data, Plat extends AnyPlatform> {
+  /** Type-only covariance carrier for the droppable's item type. */
+  readonly [DROPPABLE_ITEM]?: Item;
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
   readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
   [Symbol.dispose](): void;
 }
+
+/** A draggable or droppable entity sharing the same payload and platform types. */
+export type Entity<Item, Data, Plat extends AnyPlatform> =
+  | Draggable<Item, Data, Plat>
+  | Droppable<Item, Data, Plat>;
 
 // ── Drag operation ──
 
@@ -733,10 +719,7 @@ export interface OperationState {
   detectorInput: CollisionInput;
 }
 
-export interface DragOperation<
-  Data = unknown,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface DragOperation<Data, Plat extends AnyPlatform> {
   readonly pointerId: number;
   readonly sourceId: string;
   readonly [OP_DND]: Dnd<Data, Plat>;
@@ -745,13 +728,13 @@ export interface DragOperation<
 
 // ── Registry ──
 
-export type RegistryEvent<Data, Plat extends AnyPlatform = AnyPlatform> =
+export type RegistryEvent<Data, Plat extends AnyPlatform> =
   | { type: 'draggable'; entity: Draggable<Data, Data, Plat>; added: boolean }
   | { type: 'droppable'; entity: Droppable<Data, Data, Plat>; added: boolean }
   /** A draggable's handle set changed (a `dragHandle` attached/detached). */
   | { type: 'handles'; entity: Draggable<Data, Data, Plat> };
 
-export type RegistryListener<Data, Plat extends AnyPlatform = AnyPlatform> = (
+export type RegistryListener<Data, Plat extends AnyPlatform> = (
   event: RegistryEvent<Data, Plat>
 ) => void;
 
@@ -773,7 +756,7 @@ export interface StopOperationOptions {
   event?: NativeEvent;
 }
 
-export interface TargetResolver<Data, Plat extends AnyPlatform = AnyPlatform> {
+export interface TargetResolver<Data, Plat extends AnyPlatform> {
   (
     dnd: Dnd<Data, Plat>,
     op: DragOperation<Data, Plat>
@@ -782,7 +765,7 @@ export interface TargetResolver<Data, Plat extends AnyPlatform = AnyPlatform> {
 
 // ── Events ──
 
-export interface DndEventMap<Data, Plat extends AnyPlatform = AnyPlatform> {
+export interface DndEventMap<Data, Plat extends AnyPlatform> {
   beforeStart: { op: DragOperation<Data, Plat>; preventDefault(): void };
   start: { op: DragOperation<Data, Plat> };
   move: { op: DragOperation<Data, Plat>; event?: NativeEvent };
@@ -790,7 +773,7 @@ export interface DndEventMap<Data, Plat extends AnyPlatform = AnyPlatform> {
   beforeDrop: { op: DragOperation<Data, Plat>; preventDefault(): void };
   drop: {
     op: DragOperation<Data, Plat>;
-    data: DeepReadonly<Data> | undefined;
+    data: Data;
     event?: NativeEvent;
   };
   cancel: { op: DragOperation<Data, Plat>; event?: NativeEvent };
@@ -803,7 +786,7 @@ export interface DndEventMap<Data, Plat extends AnyPlatform = AnyPlatform> {
 
 export type DndEventType = keyof DndEventMap<unknown, AnyPlatform>;
 
-export type DndEvent<Data, Plat extends AnyPlatform = AnyPlatform> = {
+export type DndEvent<Data, Plat extends AnyPlatform> = {
   [K in keyof DndEventMap<Data, Plat>]: { type: K } & DndEventMap<
     Data,
     Plat
@@ -813,7 +796,7 @@ export type DndEvent<Data, Plat extends AnyPlatform = AnyPlatform> = {
 export type DndEventHandler<
   K extends DndEventType,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 > = (event: { type: K } & DndEventMap<Data, Plat>[K]) => void;
 
 // ── Plugins ──
@@ -857,21 +840,18 @@ export type DndEventHandler<
  * platform) exists, instead of the factory needing the context's
  * types up front.
  */
-export type DndPlugin<
-  Data = unknown,
-  Plat extends AnyPlatform = AnyPlatform,
-> = (dnd: Dnd<Data, Plat>) => Unsubscribe;
+export type DndPlugin<Data, Plat extends AnyPlatform> = (
+  dnd: Dnd<Data, Plat>
+) => Unsubscribe;
 
 // ── Context ──
 
 /**
  * Internal context state, reached through getter/action functions only.
  * Maps are typed read-only from the outside (the runtime `SvelteMap`s are
- * mutated only by this package) and the mutating operations are methods
- * (bivariant) — together this keeps `Dnd<Data>` assignable to
- * `Dnd<unknown>`, which the getter functions' signatures rely on.
+ * mutated only by this package), while mutations go through methods.
  */
-export interface DndInternals<Data, Plat extends AnyPlatform = AnyPlatform> {
+export interface DndInternals<Data, Plat extends AnyPlatform> {
   readonly draggables: ReadonlyMap<string, Draggable<Data, Data, Plat>>;
   readonly droppables: ReadonlyMap<string, Droppable<Data, Data, Plat>>;
   readonly operations: ReadonlyMap<number, DragOperation<Data, Plat>>;
@@ -885,9 +865,13 @@ export interface DndInternals<Data, Plat extends AnyPlatform = AnyPlatform> {
   readonly targetCounts: ReadonlyMap<string, number>;
   readonly cleanups: Unsubscribe[];
   readonly modifiers: readonly DragModifier[];
-  /** Factory memoization by id (entities of every `Item` shape, hence erased). */
-  readonly draggableCache: Map<string, Draggable<unknown, unknown, Plat>>;
-  readonly droppableCache: Map<string, Droppable<unknown, unknown, Plat>>;
+  /**
+   * Factory memoization by id. `Item` is erased because entities in one
+   * context may carry different payload subtypes; `Data` stays exact
+   * because a context has one payload type.
+   */
+  readonly draggableCache: Map<string, Draggable<unknown, Data, Plat>>;
+  readonly droppableCache: Map<string, Droppable<unknown, Data, Plat>>;
   disposed: boolean;
   addDraggable(entity: Draggable<Data, Data, Plat>): void;
   removeDraggable(entity: Draggable<Data, Data, Plat>): void;
@@ -911,7 +895,7 @@ export interface DndInternals<Data, Plat extends AnyPlatform = AnyPlatform> {
   ): Droppable<Data, Data, Plat> | undefined;
 }
 
-export interface Dnd<Data = unknown, Plat extends AnyPlatform = AnyPlatform> {
+export interface Dnd<Data, Plat extends AnyPlatform> {
   /** The platform supplied at `createDnd` (injected config, not state). */
   readonly [PLATFORM]: Plat;
   readonly [INTERNALS]: DndInternals<Data, Plat>;

@@ -20,13 +20,10 @@ import type {
  * Internal helper (not re-exported from the barrel): it exists so sensor
  * plugins don't each re-implement bind/unbind bookkeeping.
  */
-export function withDraggableBindings<
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
->(
+export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   bindOne: (
-    draggable: Draggable<unknown, unknown, Plat>,
+    draggable: Draggable<unknown, Data, Plat>,
     element: PlatformElement<Plat>
   ) => (() => void) | void
 ): Unsubscribe {
@@ -48,7 +45,7 @@ export function withDraggableBindings<
     });
   }
 
-  function bind(draggable: Draggable<unknown, unknown, Plat>): void {
+  function bind(draggable: Draggable<unknown, Data, Plat>): void {
     // Untracked: registry notifications fire synchronously from the
     // `drag`/`dragHandle` attachments (i.e. inside their effects), so
     // reading `elementOf`/`handlesOf` (via `bindOne`) here would subscribe

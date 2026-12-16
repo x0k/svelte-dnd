@@ -1191,6 +1191,17 @@ export function cloneElement(element: CanvasElement): CanvasElement {
   return cloneSubtree(element) as CanvasElement;
 }
 
-export function rootElement(): CanvasElement | null {
-  return activeScene ? findRootElement(activeScene) : null;
+export function rootElement(): CanvasElement {
+  if (!activeScene) {
+    throw new Error(
+      '@x0k/svelte-dnd: canvas root element is unavailable (no active scene)'
+    );
+  }
+  const root = findRootElement(activeScene);
+  if (!root) {
+    throw new Error(
+      '@x0k/svelte-dnd: canvas root element is unavailable (scene has no root element)'
+    );
+  }
+  return root;
 }

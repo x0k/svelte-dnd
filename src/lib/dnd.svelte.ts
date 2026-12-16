@@ -11,7 +11,6 @@ import {
 import type {
   AnyPlatform,
   CollisionInput,
-  DeepReadonly,
   Dnd,
   DndSnapshot,
   DndEventHandler,
@@ -24,6 +23,7 @@ import type {
   Draggable,
   DragModifier,
   Droppable,
+  Entity,
   NativeEvent,
   OperationState,
   Point,
@@ -36,10 +36,7 @@ import type {
   Unsubscribe,
 } from './model.ts';
 
-export interface CreateDndOptions<
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
-> {
+export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
    * The platform port: how to measure elements (`rectOf`) and resolve
    * targets (`resolveTarget`) in the target environment. Required —
@@ -103,10 +100,10 @@ class OperationStateImpl implements OperationState {
   }
 }
 
-class Operation<
+class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
-> implements DragOperation<Data, Plat> {
+  Plat
+> {
   readonly pointerId: number;
   readonly sourceId: string;
   readonly [OP_DND]: Dnd<Data, Plat>;
@@ -123,15 +120,13 @@ class Operation<
 // ── Internal helpers ──
 
 /** Shared immutable empties — the default when no plugins/modifiers are given. */
-const EMPTY_PLUGINS: readonly DndPlugin<unknown>[] = [];
+const EMPTY_PLUGINS: readonly DndPlugin<unknown, AnyPlatform>[] = [];
 const EMPTY_MODIFIERS: readonly DragModifier[] = [];
 
 /** Shared cancel options for stop loops (`stopDrag` only reads `opts`, never mutates it). */
 const CANCELED_STOP: StopOperationOptions = { canceled: true };
 
-function internals<Data, Plat extends AnyPlatform = AnyPlatform>(
-  dnd: Dnd<Data, Plat>
-) {
+function internals<Data, Plat extends AnyPlatform>(dnd: Dnd<Data, Plat>) {
   return dnd[INTERNALS];
 }
 
@@ -160,7 +155,7 @@ function bumpCount(
  * `isOver` reads the counts, so this is the single place `targetId`
  * changes after construction.
  */
-function assignTarget<Data, Plat extends AnyPlatform = AnyPlatform>(
+function assignTarget<Data, Plat extends AnyPlatform>(
   state: DndInternals<Data, Plat>,
   opState: OperationStateImpl,
   nextId: string | undefined
@@ -178,16 +173,15 @@ function assignTarget<Data, Plat extends AnyPlatform = AnyPlatform>(
   opState.targetId = nextId;
 }
 
-function emit<
-  Data,
-  K extends DndEventType,
-  Plat extends AnyPlatform = AnyPlatform,
->(dnd: Dnd<Data, Plat>, event: { type: K } & DndEventMap<Data, Plat>[K]): void {
+function emit<Data, K extends DndEventType, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  event: { type: K } & DndEventMap<Data, Plat>[K]
+): void {
   internals(dnd).emit(event);
 }
 
 /** Internal: registers a draggable and notifies registry subscribers. */
-export function registerDraggable<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function registerDraggable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   entity: Draggable<Data, Data, Plat>
 ): void {
@@ -195,15 +189,15 @@ export function registerDraggable<Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /** Internal: unregisters a draggable (only if it is still the registered one). */
-export function unregisterDraggable<
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
->(dnd: Dnd<Data, Plat>, entity: Draggable<Data, Data, Plat>): void {
+export function unregisterDraggable<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  entity: Draggable<Data, Data, Plat>
+): void {
   internals(dnd).removeDraggable(entity);
 }
 
 /** Internal: registers a droppable and notifies registry subscribers. */
-export function registerDroppable<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function registerDroppable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   entity: Droppable<Data, Data, Plat>
 ): void {
@@ -211,10 +205,10 @@ export function registerDroppable<Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /** Internal: unregisters a droppable (only if it is still the registered one). */
-export function unregisterDroppable<
-  Data,
-  Plat extends AnyPlatform = AnyPlatform,
->(dnd: Dnd<Data, Plat>, entity: Droppable<Data, Data, Plat>): void {
+export function unregisterDroppable<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  entity: Droppable<Data, Data, Plat>
+): void {
   internals(dnd).removeDroppable(entity);
 }
 
@@ -432,7 +426,7 @@ export function itemType<Item>(): (item: Item) => void {
  * `DndPlugin` contract): a throw propagates with the operation already
  * registered — recover via `stopDrag`.
  */
-export function startDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function startDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   init: StartOperationInit
 ): DragOperation<Data, Plat> {
@@ -483,7 +477,7 @@ export function startDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /** Moves a drag operation: resolves the target and fires enter/move/leave hooks. */
-export function moveDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function moveDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   pointerId: number,
   point: Point,
@@ -567,11 +561,12 @@ export function moveDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /**
- * Stops a drag operation. On a successful drop the payload is read as a
- * live read-only view (`DeepReadonly`), the source's `onBeforeDrop` hook
- * runs, and then the target's `onDrop` is delivered synchronously (same call
- * stack). The library does not flush pending Svelte updates between them:
- * state mutations from `onBeforeDrop` (such as removing the source from its
+ * Stops a drag operation. On a successful drop the payload is read from
+ * the source's `data()` provider (passed by reference, not cloned), the
+ * source's `onBeforeDrop` hook runs, and then the target's `onDrop` is
+ * delivered synchronously (same call stack). The library does not flush
+ * pending Svelte updates between them: state mutations from `onBeforeDrop`
+ * (such as removing the source from its
  * old parent) are visible to `onDrop` as state, but the DOM is not updated
  * until Svelte's normal flush. If `onDrop` reads post-mutation DOM geometry
  * (for example reflowed rects), either capture the geometry earlier
@@ -597,7 +592,7 @@ export function moveDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
  * outcome: `'drop'` only once drop delivery has begun, `'cancel'` if a
  * hook throws before that point.
  */
-export function stopDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function stopDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   pointerId: number,
   opts: StopOperationOptions = {}
@@ -679,9 +674,7 @@ export function stopDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
 
       if (reason === 'drop' && targetEntity) {
         const dropTarget = targetEntity;
-        const data = sourceEntity[STATE].options.data?.() as
-          | DeepReadonly<Data>
-          | undefined;
+        const data = sourceEntity[STATE].options.data?.() as Data;
         sourceEntity[STATE].options.onBeforeDrop?.({
           data,
           draggable: sourceEntity,
@@ -724,50 +717,50 @@ export function stopDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
 // ── Accessors ──
 
 /** The platform supplied at `createDnd` for this context (typed by the plugins' requirements). */
-export function platformOf<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function platformOf<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): Plat {
   return dnd[PLATFORM];
 }
 
-export function operations<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function operations<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<number, DragOperation<Data, Plat>> {
   return internals(dnd).operations;
 }
 
 /** The first active operation, if any (the common single-drag case). */
-export function operation<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function operation<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): DragOperation<Data, Plat> | undefined {
   return internals(dnd).operations.values().next().value;
 }
 
-export function status<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function status<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): DragStatus {
   return internals(dnd).operations.size > 0 ? 'dragging' : 'idle';
 }
 
-export function draggables<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function draggables<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<string, Draggable<Data, Data, Plat>> {
   return internals(dnd).draggables;
 }
 
-export function droppables<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function droppables<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<string, Droppable<Data, Data, Plat>> {
   return internals(dnd).droppables;
 }
 
-export function sourceOf<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function sourceOf<Data, Plat extends AnyPlatform>(
   op: DragOperation<Data, Plat>
 ): Draggable<Data, Data, Plat> | undefined {
   return internals(op[OP_DND]).draggables.get(op.sourceId);
 }
 
-export function targetOf<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function targetOf<Data, Plat extends AnyPlatform>(
   op: DragOperation<Data, Plat>
 ): Droppable<Data, Data, Plat> | undefined {
   const targetId = op[OP_STATE].targetId;
@@ -776,7 +769,7 @@ export function targetOf<Data, Plat extends AnyPlatform = AnyPlatform>(
     : undefined;
 }
 
-export function targetIdOf<T, Plat extends AnyPlatform = AnyPlatform>(
+export function targetIdOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): string | undefined {
   return op[OP_STATE].targetId;
@@ -787,13 +780,13 @@ export function targetIdOf<T, Plat extends AnyPlatform = AnyPlatform>(
  * Zero-allocation read for hot paths (plugins, render loops). The returned
  * object is shared — treat it as read-only; use `positionOf()` for a snapshot.
  */
-export function currentPointOf<T, Plat extends AnyPlatform = AnyPlatform>(
+export function currentPointOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Point {
   return op[OP_STATE].current;
 }
 
-export function positionOf<T, Plat extends AnyPlatform = AnyPlatform>(
+export function positionOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): PositionSnapshot {
   const opState = op[OP_STATE];
@@ -803,7 +796,7 @@ export function positionOf<T, Plat extends AnyPlatform = AnyPlatform>(
   };
 }
 
-export function deltaOf<T, Plat extends AnyPlatform = AnyPlatform>(
+export function deltaOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Point {
   const opState = op[OP_STATE];
@@ -813,7 +806,7 @@ export function deltaOf<T, Plat extends AnyPlatform = AnyPlatform>(
   };
 }
 
-export function shapeOf<T, Plat extends AnyPlatform = AnyPlatform>(
+export function shapeOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Shape {
   return { ...op[OP_STATE].shape };
@@ -825,7 +818,7 @@ export function shapeOf<T, Plat extends AnyPlatform = AnyPlatform>(
  * mid-drag (resize, layout shift) so `rectIntersection`-style detectors
  * and overshoot math stay honest.
  */
-export function updateShape<T, Plat extends AnyPlatform = AnyPlatform>(
+export function updateShape<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>,
   shape: Shape
 ): void {
@@ -841,7 +834,7 @@ export function updateShape<T, Plat extends AnyPlatform = AnyPlatform>(
  * target/points, registered entity ids), for logging and tests — the
  * opaque records themselves are deliberately uninspectable.
  */
-export function inspectDnd<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function inspectDnd<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): DndSnapshot {
   const state = internals(dnd);
@@ -864,26 +857,14 @@ export function inspectDnd<Data, Plat extends AnyPlatform = AnyPlatform>(
 }
 
 /** The `Dnd` owning an entity or an operation. */
-export function ownerOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
-  entity: Draggable<Item, Data, Plat>
-): Dnd<Data, Plat>;
-export function ownerOf<Item, Data, Plat extends AnyPlatform = AnyPlatform>(
-  entity: Droppable<Item, Data, Plat>
-): Dnd<Data, Plat>;
-export function ownerOf<Data, Plat extends AnyPlatform = AnyPlatform>(
-  op: DragOperation<Data, Plat>
-): Dnd<Data, Plat>;
-export function ownerOf(
-  entity:
-    | Draggable<unknown, unknown, AnyPlatform>
-    | Droppable<unknown, unknown, AnyPlatform>
-    | DragOperation<unknown, AnyPlatform>
-): Dnd<unknown, AnyPlatform> {
-  const opDnd = (entity as DragOperation<unknown, AnyPlatform>)[OP_DND];
+export function ownerOf<Item, Data, Plat extends AnyPlatform>(
+  entity: Entity<Item, Data, Plat> | DragOperation<Data, Plat>
+): Dnd<Data, Plat> {
+  const opDnd = (entity as Partial<DragOperation<Data, Plat>>)[OP_DND];
   if (opDnd) {
     return opDnd;
   }
-  return (entity as Draggable<unknown, unknown, AnyPlatform>)[OWNER];
+  return (entity as Draggable<Item, Data, Plat>)[OWNER];
 }
 
 // ── Monitor ──
@@ -891,7 +872,7 @@ export function ownerOf(
 export function subscribe<
   K extends DndEventType,
   Data,
-  Plat extends AnyPlatform = AnyPlatform,
+  Plat extends AnyPlatform,
 >(
   dnd: Dnd<Data, Plat>,
   type: K,
@@ -905,7 +886,7 @@ export function subscribe<
  * `drag`/`drop` attachments). This is the hook sensors use to bind/save
  * per-element listeners.
  */
-export function subscribeRegistry<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function subscribeRegistry<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   listener: RegistryListener<Data, Plat>
 ): Unsubscribe {

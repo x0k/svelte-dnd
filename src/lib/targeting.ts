@@ -29,7 +29,7 @@ export type { GenericResolveTarget } from './model.ts';
  * or miss). The input's `point`/`shape` are the operation's live
  * objects. `measure` is the platform's `rectOf`.
  */
-function scoreDroppable<Data, Plat extends AnyPlatform = AnyPlatform>(
+function scoreDroppable<Data, Plat extends AnyPlatform>(
   draggable: Draggable<Data, Data, Plat>,
   droppable: Droppable<Data, Data, Plat>,
   input: CollisionInput,
@@ -70,7 +70,7 @@ function scoreDroppable<Data, Plat extends AnyPlatform = AnyPlatform>(
  * droppable only, measure inside its `detect` instead (as the
  * sortable preset does with `layoutRectOf`).
  */
-export function resolveTarget<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function resolveTarget<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ): Droppable<Data, Data, Plat> | undefined {
@@ -123,7 +123,7 @@ export function resolveTarget<Data, Plat extends AnyPlatform = AnyPlatform>(
  * platform's configured `resolveTarget`; `targetOf(op)` remains the
  * resolver's actual pick.
  */
-export function collisions<Data, Plat extends AnyPlatform = AnyPlatform>(
+export function collisions<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ): Collision<Data, Plat>[] {
