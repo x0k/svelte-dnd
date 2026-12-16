@@ -101,10 +101,11 @@ function setup(
   droppableOptions: Omit<
     DroppableOptions<Item, Item, Item, DomPlatform>,
     'id'
-  > = {}
+  > = {},
+  dndPlatform: DomPlatform = platform
 ) {
   const dnd = createDnd({
-    platform,
+    platform: dndPlatform,
     plugins,
   });
   const sourceEl = document.createElement('div');
@@ -483,10 +484,11 @@ describe('dnd', () => {
   it('should spawn and remove a ghost clone', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const { sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal, class: ['ghost-clone', 'extra'] }),
-    ]);
+    const { sourceEl, dispose } = setup(
+      [pointerSensor(), ghost({ class: ['ghost-clone', 'extra'] })],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
     sourceEl.id = 'source-root';
     sourceEl.innerHTML = '<span id="source-child">x</span>';
 
@@ -514,8 +516,8 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
-      platform,
-      plugins: [pointerSensor(), ghost({ portalTo: () => portal })],
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [pointerSensor(), ghost()],
     });
     const sourceEl = document.createElement('div');
     // No CSS reset in this env: padding/border fall outside the px size
@@ -3623,10 +3625,10 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should fall back to document.body for the ghost and position it at the grab offset', async () => {
+  it('should append the ghost to the platform root element and position it at the grab offset', async () => {
     const { sourceEl, dispose } = setup([
       pointerSensor(),
-      ghost({ portalTo: () => null, zIndex: 1234 }),
+      ghost({ zIndex: 1234 }),
     ]);
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -3651,13 +3653,46 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should propagate a platform rootElement error from the ghost', () => {
+    const dnd = createDnd<Item, typeof platform>({
+      platform: {
+        ...platform,
+        rootElement: () => {
+          throw new Error('root unavailable');
+        },
+      },
+      plugins: [ghost()],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+
+    expect(() =>
+      startDrag(dnd, {
+        pointerId: 1,
+        sourceId: 'src',
+        point: { x: 10, y: 10 },
+        shape: { left: 0, top: 0, width: 50, height: 50 },
+      })
+    ).toThrow('root unavailable');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+  });
+
   it('should remove the ghost clone when the drag is cancelled', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const { sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal }),
-    ]);
+    const { sourceEl, dispose } = setup(
+      [pointerSensor(), ghost()],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
 
     fire(sourceEl, 'pointerdown', 10, 10);
     await moveWindow(60, 60);
@@ -3678,10 +3713,11 @@ describe('dnd', () => {
       'position:absolute;left:400px;top:400px;width:50px;height:50px;';
     document.body.appendChild(secondEl);
 
-    const { dnd, sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ portalTo: () => portal }),
-    ]);
+    const { dnd, sourceEl, dispose } = setup(
+      [pointerSensor(), ghost()],
+      {},
+      { ...platform, rootElement: () => portal }
+    );
     drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 1 }) }))(
       secondEl
     );
@@ -3706,8 +3742,8 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd<Item, typeof platform>({
-      platform,
-      plugins: [ghost({ portalTo: () => portal })],
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [ghost()],
     });
     // Created but never attached: there is nothing to clone.
     createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) });

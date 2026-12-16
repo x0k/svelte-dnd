@@ -75,6 +75,23 @@ test('createDnd type inference', () => {
     plugins: [pointerSensor()],
   });
 
+  // Custom root lookup: must return the platform's element type.
+  createDnd<Item, typeof platform>({
+    platform: {
+      ...platform,
+      rootElement: () => platform.rootElement(),
+    },
+    plugins: [ghost()],
+  });
+  createDnd<Item, typeof platform>({
+    platform: {
+      ...platform,
+      // @ts-expect-error rootElement cannot return null
+      rootElement: () => null,
+    },
+    plugins: [ghost()],
+  });
+
   // Pin `Data` via the `itemType` carrier prop: platform type still
   // inferred, no explicit type arguments.
   const pinned = createDnd({

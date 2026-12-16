@@ -29,16 +29,10 @@
     { id: 'second', title: 'Second' },
   ];
 
-  let portalEl: HTMLDivElement | undefined;
-
   const dnd = createDnd({
     itemType: itemType<Item>(),
     platform,
-    plugins: [
-      pointerSensor(),
-      ghost({ portalTo: () => portalEl }),
-      autoscroll(),
-    ],
+    plugins: [pointerSensor(), ghost(), autoscroll()],
   });
 
   let columns = $state<Record<ColumnId, Item[]>>({
@@ -68,7 +62,7 @@
   });
 </script>
 
-<div bind:this={portalEl}>
+<div>
   <div class="flex items-start gap-4">
     {#each COLUMN_DEFS as column (column.id)}
       {const droppable = $derived(sortable.list(column.id))}

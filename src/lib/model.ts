@@ -320,7 +320,8 @@ export type SetStyles<El> = (
   styles: Readonly<Record<string, string>>
 ) => void;
 export type AppendChild<El> = (parent: El, child: El) => void;
-export type RootElement<El> = () => El | null;
+/** Returns the platform root element; throws if no root is available. */
+export type RootElement<El> = () => El;
 export type RemoveElement<El> = (element: El) => void;
 
 export type CreateAnnouncer = () => Announcer;
@@ -423,7 +424,7 @@ export interface CloneCapabilities<El> {
 
 /** Platform root element lookup. */
 export interface RootElementCapabilities<El> {
-  /** The platform root element, or `null`. */
+  /** The platform root element. Throws when no root is available. */
   rootElement: RootElement<El>;
 }
 
