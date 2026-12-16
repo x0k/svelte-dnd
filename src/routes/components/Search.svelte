@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { page } from '$app/state';
   import { asset, resolve } from '$app/paths';
+  import { page } from '$app/state';
   import { SvelteSet } from 'svelte/reactivity';
 
   // Minimal local typings for Pagefind's runtime module, which is

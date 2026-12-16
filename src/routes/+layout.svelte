@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import favicon from '#lib/assets/favicon.svg';
+  import { page } from '$app/state';
+
+  import favicon from '../assets/favicon.svg';
+
   import './layout.css';
   import Search from './components/Search.svelte';
 
   const TITLES: Record<string, string> = {
     '/': '@x0k/svelte-dnd',
+    '/concepts': 'Core concepts · @x0k/svelte-dnd',
     '/demos': 'Demos · @x0k/svelte-dnd',
     '/api': 'API reference · @x0k/svelte-dnd',
     '/platform': 'Platform · @x0k/svelte-dnd',
@@ -21,6 +24,7 @@
 
   const links = [
     { href: '/', label: 'Overview' },
+    { href: '/concepts', label: 'Core concepts' },
     { href: '/demos', label: 'Demos' },
     { href: '/api', label: 'API reference' },
     { href: '/platform', label: 'Platform' },

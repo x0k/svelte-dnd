@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { restrictToAxis, snapToGrid } from './modifiers.ts';
 import type { Point } from './collision.ts';
+import { restrictToAxis, snapToGrid } from './modifiers.ts';
 
 /** `snapToGrid` ignores the activation point; pass a dummy second arg. */
 const snapAt =

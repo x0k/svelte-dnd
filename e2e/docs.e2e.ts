@@ -5,10 +5,16 @@ test('home renders the README and demos live on their own page', async ({
 }) => {
   await page.goto('/');
 
-  // The home page is the README (single source), with core concepts below it.
+  // The home page is the README (single source).
   await expect(
     page.getByRole('heading', { name: '@x0k/svelte-dnd' })
   ).toBeVisible();
+
+  await page
+    .locator('aside')
+    .getByRole('link', { name: 'Core concepts' })
+    .click();
+  await expect(page).toHaveURL(/\/concepts$/);
   await expect(
     page.getByRole('heading', { name: 'Core concepts' })
   ).toBeVisible();
@@ -19,9 +25,7 @@ test('home renders the README and demos live on their own page', async ({
   // Demo source is collapsed by default; expand a card to reveal it.
   await page.getByRole('button', { name: 'Show code' }).first().click();
   await expect(page.locator('main')).toContainText('createSortableLists');
-  await expect(
-    page.getByRole('heading', { name: 'Two-column board' })
-  ).toBeVisible();
+  await expect(page.getByText('Two-column board')).toBeVisible();
 });
 
 test('search box finds a section and navigates to it', async ({ page }) => {

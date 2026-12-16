@@ -11,11 +11,11 @@
     isOver,
     itemType,
   } from '#lib/index.js';
-  import { ghost } from '#lib/plugins/ghost.js';
+  import * as platform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
+  import { ghost } from '#lib/plugins/ghost.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists } from '#lib/sortable.js';
-  import * as platform from '#lib/platforms/dom.js';
 
   interface Item {
     id: string;

@@ -1,11 +1,10 @@
 import { tick } from 'svelte';
-import { render } from 'vitest-browser-svelte';
 import { describe, expect, it } from 'vitest';
-
-import { createDnd, createDroppable, drop, elementOf } from './index.ts';
-import * as platform from './platforms/dom.ts';
+import { render } from 'vitest-browser-svelte';
 
 import ReactiveProbe from '../test-fixtures/ReactiveProbe.svelte';
+import { createDnd, createDroppable, drop, elementOf } from './index.ts';
+import * as platform from './platforms/dom.ts';
 
 function fire(
   el: EventTarget,

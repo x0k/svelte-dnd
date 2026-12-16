@@ -1,10 +1,11 @@
-import { defineConfig } from 'vitest/config';
-import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
+import { playwright } from '@vitest/browser-playwright';
 import { mdsvex } from 'mdsvex';
-import { highlight } from './vite-plugins.ts';
+import { defineConfig } from 'vitest/config';
+
+import { highlight, shikiImport } from './vite-plugins.ts';
 
 export default defineConfig({
   plugins: [
@@ -14,13 +15,14 @@ export default defineConfig({
       highlight: (code, { lang, inline }) =>
         inline ? null : highlight(code, lang || 'text'),
     }),
+    shikiImport(),
     tailwindcss(),
     sveltekit({
       compilerOptions: {
         // Force runes mode for the project, except for libraries. Can be removed in svelte 6.
         runes: ({ filename }) =>
           filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
-        experimental: { async: true },
+        experimental: { async: true, customRenderer: true },
       },
       adapter: adapter({
         fallback: '404.html',

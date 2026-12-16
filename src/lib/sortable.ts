@@ -1,10 +1,4 @@
 import {
-  closestCenter,
-  insertionIndex,
-  rectContains,
-  type Rect,
-} from './helpers/collision.ts';
-import {
   currentPointOf,
   draggables,
   droppables,
@@ -16,6 +10,12 @@ import {
   createDroppable,
   elementOf,
 } from './entities.svelte.ts';
+import {
+  closestCenter,
+  insertionIndex,
+  rectContains,
+  type Rect,
+} from './helpers/collision.ts';
 import { insertItem, moveItem, removeItem } from './helpers/list.ts';
 import type {
   AnyPlatform,

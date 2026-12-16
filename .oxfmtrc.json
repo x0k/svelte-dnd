@@ -5,6 +5,7 @@
   "trailingComma": "es5",
   "printWidth": 80,
   "sortPackageJson": true,
+  "sortImports": true,
   "svelte": {},
   "sortTailwindcss": {},
   "associations": [
