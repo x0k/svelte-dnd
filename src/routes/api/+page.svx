@@ -52,7 +52,7 @@ if (status(dnd) === 'dragging') {
 | Function | Description |
 | --- | --- |
 | `createDnd(options)` | Create a context. Options: `platform` (required — see the Platform page; its `resolveTarget` capability is the targeting strategy), `plugins`, `modifiers`. |
-| `dnd[Symbol.dispose]()` | Cancel active drags, dispose all cached entities (unregister and clear them), and run plugin cleanups. Idempotent; works with `using`. |
+| `dnd[Symbol.dispose]()` | Cancel active drags, clear all registrations/attachment state, and run plugin cleanups. Idempotent; works with `using`. |
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
 | `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |
@@ -89,12 +89,11 @@ const droppable = createDroppable(dnd, {
 
 | Function | Description |
 | --- | --- |
-| `createDraggable(dnd, options)` | Options: `id`, `data`, `disabled?`, `modifiers?`, hooks below. `data` is required unless the payload type includes `undefined`. |
-| `createDroppable(dnd, options)` | Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?`, hooks below. |
-| `entity[Symbol.dispose]()` | Deterministically dispose an entity: clears its attached element/handles/options, unregisters it, evicts it from the context's id cache, and cancels active operations using it as a source (draggable) or current target (droppable). A later `create*` with the same id returns a fresh entity. Idempotent; works with `using`. |
-| `drag(entity)` / `drop(entity)` | Attachments binding an element to a role. |
-| `dragHandle(entity)` | Attachment binding a handle element (several allowed; may live outside the draggable's subtree). |
-| `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. `data` and drop payloads are the live values returned by `data()`, passed by reference. |
+| `createDraggable(dnd, options)` | Pure descriptor factory. Options: `id`, `data`, `disabled?`, `modifiers?`, hooks below. `data` is required unless the payload type includes `undefined`. |
+| `createDroppable(dnd, options)` | Pure descriptor factory. Options: `id`, `accepts?`, `detect?`, `priority?`, `disabled?`, hooks below. |
+| `drag(entity)` / `drop(entity)` | Attachments binding an element to a role. Binding registers the descriptor under its id; a node can have at most one live attachment per role (drag and drop may coexist), and a second attachment to the same node throws. Detaching unregisters the attachment and frees the node. Binding the same id on a different node replaces the current registration. |
+| `dragHandle(entity)` | Attachment binding a handle element (several handles on different elements are allowed; may live outside the draggable's subtree). A node can carry at most one live handle attachment (a second throws). Handle state is keyed by draggable id, so it survives descriptor replacement. |
+| `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. They resolve the currently registered entity by id when present (falling back to the descriptor), so stale references observe current state/options. `data` and drop payloads are the live values returned by `data()`, passed by reference. |
 | `isDragged(e)` / `isOver(e)` | Reactive predicates for templates. |
 | `isDisabled(e)` | Disabled state, read lazily from options. |
 | `accepts(droppable, draggable)` | Targeting eligibility right now (attached per the platform's `isAttached`, enabled, `accepts` passes) — not the hit test. |
@@ -116,4 +115,4 @@ On a successful drop, source `onBeforeDrop` runs and then target `onDrop` runs s
 
 `finish` is guaranteed even if a hook throws — the error then propagates to the caller/sensor, and the `finish` reason reflects the actual outcome (`'drop'` only once drop delivery has begun). Reentrant `stopDrag` / `moveDrag` for an operation that is already stopping are ignored.
 
-Entity disposal has no error isolation: hooks firing while matching operations are cancelled must not throw. If one throws, the error propagates from `entity[Symbol.dispose]()` and cancellation of any remaining matching operations is skipped, while the entity is still cleared, unregistered, and evicted from the cache. Context disposal (`dnd[Symbol.dispose]()`) has the same no-isolation contract — a throwing hook or plugin cleanup propagates and remaining teardown may not run.
+Descriptors have no disposal lifecycle and creating one does not register it; only attachments register entities. A node may carry at most one live attachment per kind (`drag`, `drop`, `dragHandle`), so a second live attachment to the same node throws. Detaching an attachment unregisters it and frees the node without immediately canceling active operations — the next move/stop resolves by id, so a missing source cancels the drag and a detached-then-rebound replacement descriptor continues it. Context disposal (`dnd[Symbol.dispose]()`) stops active operations first. Teardown has no error isolation: a throwing hook or plugin cleanup propagates and remaining teardown may not run.

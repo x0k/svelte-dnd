@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createDnd,
   createDroppable,
+  elementOf,
   payloadOf,
   drag,
   drop,
@@ -241,6 +242,57 @@ describe('sortable reserved droppable ids', () => {
     });
     expect(() => sortable.item({ id: 'a' })).toThrow(/sortable-item:a/);
 
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    el.remove();
+  });
+
+  it('returns fresh descriptors whose attachments replace the current registration', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }];
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+    });
+    const el = document.createElement('div');
+    el.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:50px;';
+    document.body.appendChild(el);
+
+    const first = sortable.item(items[0]!);
+    expect(first.draggable).toBeDefined();
+    expect(sortable.item(items[0]!).draggable).not.toBe(first.draggable);
+    expect(sortable.item(items[0]!).droppable).not.toBe(first.droppable);
+
+    // Repeated calls keep the reserved id check satisfied while the
+    // descriptor is not attached yet…
+    const second = sortable.item(items[0]!);
+    const detachDrag = drag(first.draggable)(el) as () => void;
+    const detachDrop = drop(first.droppable)(el) as () => void;
+    expect(payloadOf(first.draggable)).toEqual(items[0]);
+
+    // …detaching frees the node, and attaching the fresh pair replaces both
+    // registrations by id.
+    detachDrag();
+    detachDrop();
+    const detachFreshDrag = drag(second.draggable)(el) as () => void;
+    const detachFreshDrop = drop(second.droppable)(el) as () => void;
+    items = items.map((item) =>
+      item.id === 'a' ? { ...item, tag: 'updated' } : item
+    );
+    expect(payloadOf(first.draggable)).toEqual(
+      expect.objectContaining({ id: 'a', tag: 'updated' })
+    );
+    expect(elementOf(first.draggable)).toBe(el);
+    expect(elementOf(second.draggable)).toBe(el);
+
+    detachFreshDrag();
+    detachFreshDrop();
+    expect(elementOf(first.draggable)).toBeUndefined();
     sortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
     el.remove();

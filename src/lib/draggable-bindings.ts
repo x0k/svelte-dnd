@@ -29,6 +29,7 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
 ): Unsubscribe {
   const cleanups = new Map<string, () => void>();
   const boundEls = new Map<string, PlatformElement<Plat>>();
+  const boundEntities = new Map<string, Draggable<unknown, Data, Plat>>();
 
   function unbind(id: string): void {
     // Untracked: cleanups may read entity state (element/handles) and must
@@ -41,6 +42,7 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
       }
       cleanups.delete(id);
       boundEls.delete(id);
+      boundEntities.delete(id);
       cleanup();
     });
   }
@@ -57,15 +59,21 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
         return;
       }
       if (cleanups.has(draggable.id)) {
-        // Already bound: keep it only if still bound to the current element
-        // (a replacement node may have attached).
-        if (boundEls.get(draggable.id) === el) {
+        // Already bound: keep it only if both the current element and the
+        // current entity descriptor are unchanged. Reattaching a replacement
+        // descriptor on the same node still needs to refresh the listener
+        // closures that captured the old descriptor/options.
+        if (
+          boundEls.get(draggable.id) === el &&
+          boundEntities.get(draggable.id) === draggable
+        ) {
           return;
         }
         unbind(draggable.id);
       }
       const cleanup = bindOne(draggable, el);
       boundEls.set(draggable.id, el);
+      boundEntities.set(draggable.id, draggable);
       cleanups.set(draggable.id, cleanup ?? (() => {}));
     });
   }

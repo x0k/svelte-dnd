@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import {
   INTERNALS,
@@ -26,6 +26,7 @@ import type {
   Entity,
   NativeEvent,
   OperationState,
+  PlatformElement,
   Point,
   PositionSnapshot,
   RegistryEvent,
@@ -180,36 +181,40 @@ function emit<Data, K extends DndEventType, Plat extends AnyPlatform>(
   internals(dnd).emit(event);
 }
 
-/** Internal: registers a draggable and notifies registry subscribers. */
+/** Internal: registers an attached draggable and notifies registry subscribers. */
 export function registerDraggable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  entity: Draggable<Data, Data, Plat>
+  entity: Draggable<Data, Data, Plat>,
+  element: PlatformElement<Plat>
 ): void {
-  internals(dnd).addDraggable(entity);
+  internals(dnd).addDraggable(entity, element);
 }
 
-/** Internal: unregisters a draggable (only if it is still the registered one). */
+/** Internal: unregisters an attached draggable when its attachment is still current. */
 export function unregisterDraggable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  entity: Draggable<Data, Data, Plat>
+  entity: Draggable<Data, Data, Plat>,
+  element: PlatformElement<Plat>
 ): void {
-  internals(dnd).removeDraggable(entity);
+  internals(dnd).removeDraggable(entity, element);
 }
 
-/** Internal: registers a droppable and notifies registry subscribers. */
+/** Internal: registers an attached droppable and notifies registry subscribers. */
 export function registerDroppable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  entity: Droppable<Data, Data, Plat>
+  entity: Droppable<Data, Data, Plat>,
+  element: PlatformElement<Plat>
 ): void {
-  internals(dnd).addDroppable(entity);
+  internals(dnd).addDroppable(entity, element);
 }
 
-/** Internal: unregisters a droppable (only if it is still the registered one). */
+/** Internal: unregisters an attached droppable when its attachment is still current. */
 export function unregisterDroppable<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  entity: Droppable<Data, Data, Plat>
+  entity: Droppable<Data, Data, Plat>,
+  element: PlatformElement<Plat>
 ): void {
-  internals(dnd).removeDroppable(entity);
+  internals(dnd).removeDroppable(entity, element);
 }
 
 // ── Context ──
@@ -225,8 +230,8 @@ export function unregisterDroppable<Data, Plat extends AnyPlatform>(
  * `subscribe`, `startDrag`, ...).
  *
  * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`) to
- * cancel active drags, dispose cached entities (clearing their registrations
- * and caches), and run plugin cleanups.
+ * cancel active drags, clear registrations and attachment state, and run
+ * plugin cleanups.
  */
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
@@ -235,11 +240,26 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     plugins = EMPTY_PLUGINS as unknown as DndPlugin<Data, Plat>[],
     modifiers = EMPTY_MODIFIERS,
   } = options;
+  type El = PlatformElement<Plat>;
   const draggablesMap = new SvelteMap<string, Draggable<Data, Data, Plat>>();
   const droppablesMap = new SvelteMap<string, Droppable<Data, Data, Plat>>();
+  const draggableElementsMap = new SvelteMap<string, El>();
+  const droppableElementsMap = new SvelteMap<string, El>();
+  const draggableHandlesMap = new SvelteMap<string, SvelteSet<El>>();
   const operationsMap = new SvelteMap<number, DragOperation<Data, Plat>>();
   const draggedCountsMap = new SvelteMap<string, number>();
   const targetCountsMap = new SvelteMap<string, number>();
+  // Node attachment ownership is bookkeeping only, never read reactively.
+  // Each element can carry at most one live attachment per kind (drag,
+  // drop, handle); drag and drop may coexist on the same element. This
+  // makes overlapping attachments on one node an invalid invariant and
+  // lets cleanup compare the registered entity and element directly.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- attachment ownership, not reactive state
+  const draggableOwners = new Map<El, string>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- attachment ownership, not reactive state
+  const droppableOwners = new Map<El, string>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- attachment ownership, not reactive state
+  const handleOwners = new Map<El, string>();
   // Listener registries are plain collections on purpose: they are only
   // iterated during dispatch/attach, never read reactively.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
@@ -270,46 +290,102 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   const state: DndInternals<Data, Plat> = {
     draggables: draggablesMap,
     droppables: droppablesMap,
+    draggableElements: draggableElementsMap,
+    droppableElements: droppableElementsMap,
+    draggableHandles: draggableHandlesMap,
     operations: operationsMap,
     draggedCounts: draggedCountsMap,
     targetCounts: targetCountsMap,
     cleanups: [],
     modifiers,
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- identity cache, not reactive state
-    draggableCache: new Map(),
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- identity cache, not reactive state
-    droppableCache: new Map(),
     get disposed() {
       return disposedFlag;
     },
     set disposed(value) {
       disposedFlag = value;
     },
-    addDraggable(entity) {
+    addDraggable(entity, element) {
       assertAlive('register a draggable');
+      if (draggableOwners.has(element)) {
+        throw new Error(
+          '@x0k/svelte-dnd: element already has a draggable attachment'
+        );
+      }
+      draggableOwners.set(element, entity.id);
       draggablesMap.set(entity.id, entity);
+      draggableElementsMap.set(entity.id, element);
       notify({ type: 'draggable', entity, added: true });
     },
-    removeDraggable(entity) {
-      if (
-        draggablesMap.get(entity.id) === entity &&
-        draggablesMap.delete(entity.id)
-      ) {
-        notify({ type: 'draggable', entity, added: false });
+    removeDraggable(entity, element) {
+      if (draggableOwners.get(element) !== entity.id) {
+        return;
       }
+      draggableOwners.delete(element);
+      if (draggableElementsMap.get(entity.id) !== element) {
+        return;
+      }
+      if (draggablesMap.get(entity.id) !== entity) {
+        return;
+      }
+      draggableElementsMap.delete(entity.id);
+      draggablesMap.delete(entity.id);
+      notify({ type: 'draggable', entity, added: false });
     },
-    addDroppable(entity) {
+    addDroppable(entity, element) {
       assertAlive('register a droppable');
+      if (droppableOwners.has(element)) {
+        throw new Error(
+          '@x0k/svelte-dnd: element already has a droppable attachment'
+        );
+      }
+      droppableOwners.set(element, entity.id);
       droppablesMap.set(entity.id, entity);
+      droppableElementsMap.set(entity.id, element);
       notify({ type: 'droppable', entity, added: true });
     },
-    removeDroppable(entity) {
-      if (
-        droppablesMap.get(entity.id) === entity &&
-        droppablesMap.delete(entity.id)
-      ) {
-        notify({ type: 'droppable', entity, added: false });
+    removeDroppable(entity, element) {
+      if (droppableOwners.get(element) !== entity.id) {
+        return;
       }
+      droppableOwners.delete(element);
+      if (droppableElementsMap.get(entity.id) !== element) {
+        return;
+      }
+      if (droppablesMap.get(entity.id) !== entity) {
+        return;
+      }
+      droppableElementsMap.delete(entity.id);
+      droppablesMap.delete(entity.id);
+      notify({ type: 'droppable', entity, added: false });
+    },
+    addHandle(id, element) {
+      assertAlive('attach a handle');
+      if (handleOwners.has(element)) {
+        throw new Error(
+          '@x0k/svelte-dnd: element already has a handle attachment'
+        );
+      }
+      handleOwners.set(element, id);
+      let handles = draggableHandlesMap.get(id);
+      if (!handles) {
+        handles = new SvelteSet();
+        draggableHandlesMap.set(id, handles);
+      }
+      handles.add(element);
+    },
+    removeHandle(id, element) {
+      if (handleOwners.get(element) !== id) {
+        return false;
+      }
+      handleOwners.delete(element);
+      const handles = draggableHandlesMap.get(id);
+      if (handles) {
+        handles.delete(element);
+        if (handles.size === 0) {
+          draggableHandlesMap.delete(id);
+        }
+      }
+      return true;
     },
     notifyHandlesChanged(entity) {
       // No `assertAlive`: handle detachments also fire during teardown,
@@ -378,14 +454,14 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       for (const cleanup of state.cleanups.splice(0)) {
         cleanup();
       }
-      for (const draggable of [...state.draggableCache.values()]) {
-        draggable[Symbol.dispose]();
-      }
-      for (const droppable of [...state.droppableCache.values()]) {
-        droppable[Symbol.dispose]();
-      }
-      state.draggableCache.clear();
-      state.droppableCache.clear();
+      draggablesMap.clear();
+      droppablesMap.clear();
+      draggableElementsMap.clear();
+      droppableElementsMap.clear();
+      draggableHandlesMap.clear();
+      draggableOwners.clear();
+      droppableOwners.clear();
+      handleOwners.clear();
     },
   };
 

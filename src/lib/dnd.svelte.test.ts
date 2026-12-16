@@ -125,7 +125,7 @@ function setup(
     ...droppableOptions,
   });
   const detachSource = drag(draggable)(sourceEl) as () => void;
-  drop(droppable)(targetEl);
+  const detachTarget = drop(droppable)(targetEl) as () => void;
 
   const dispose = () => {
     dnd[Symbol.dispose]();
@@ -140,6 +140,7 @@ function setup(
     sourceEl,
     targetEl,
     detachSource,
+    detachTarget,
     dispose,
   };
 }
@@ -645,7 +646,7 @@ describe('dnd', () => {
     const draggable = createDraggable(dnd, { id: 'x' });
     const detach = drag(draggable)(el) as () => void;
     detach();
-    drag(draggable)(el);
+    const detachLive = drag(draggable)(el) as () => void;
 
     expect(events).toEqual([
       { type: 'draggable', entity: draggable, added: true },
@@ -654,6 +655,7 @@ describe('dnd', () => {
     ]);
 
     off();
+    detachLive();
     const detach2 = drag(draggable)(el) as () => void;
     detach2();
     expect(events.length).toBe(3);
@@ -1391,7 +1393,7 @@ describe('dnd', () => {
     replacement.remove();
   });
 
-  it('should work with loop-recreated entities sharing a stable id', async () => {
+  it('should replace a registered descriptor when a new attachment binds the same id', async () => {
     const dnd = createDnd<Item, typeof platform>({
       platform,
       plugins: [pointerSensor()],
@@ -1413,39 +1415,54 @@ describe('dnd', () => {
     });
     drop(droppable)(targetEl);
 
-    // First render pass creates and attaches an entity…
+    // First render pass creates a descriptor and its attachment registers it…
     const firstOptions: DraggableOptions<Item, Item, DomPlatform> = {
       id: 'src',
       data: () => ({ value: 1 }),
     };
     const first = createDraggable(dnd, firstOptions);
+    expect(draggables(dnd).has('src')).toBe(false);
     const detachFirst = drag(first)(sourceEl) as () => void;
+    expect(draggables(dnd).get('src')).toBe(first);
 
-    // …a re-render calls the factory again: memoized by id, so the stable
-    // instance comes back, but the stored options are *replaced* — fresh
-    // `data`/hooks win instead of the first call's closing over stale state.
+    // …a re-render calls the factory again: descriptors are pure, so the
+    // factory does not touch the registry — binding the new attachment does.
     const secondOptions: DraggableOptions<Item, Item, DomPlatform> = {
       id: 'src',
       data: () => ({ value: 2 }),
     };
     const second = createDraggable(dnd, secondOptions);
-    expect(second).toBe(first);
-    expect(payloadOf(second)).toEqual({ value: 2 });
+    expect(second).not.toBe(first);
+    expect(draggables(dnd).get('src')).toBe(first);
+    // Accessors resolve the currently registered entity by id whenever one
+    // exists, even from the not-yet-registered descriptor.
+    expect(payloadOf(second)).toEqual({ value: 1 });
 
-    // The retained (now current) options object is still read lazily:
-    // mutating the replaced first options object has no effect.
+    // A node can carry only one live attachment per kind: detaching the old
+    // attachment frees it, then the replacement binds the same element.
+    detachFirst();
+    expect(draggables(dnd).has('src')).toBe(false);
+    const detachSecond = drag(second)(sourceEl) as () => void;
+    expect(draggables(dnd).get('src')).toBe(second);
+
+    // Stale descriptor references resolve the currently registered entity by
+    // id for reads.
+    expect(payloadOf(first)).toEqual({ value: 2 });
+    expect(elementOf(first)).toBe(sourceEl);
+    expect(elementOf(second)).toBe(sourceEl);
+
+    // Options are still read lazily from the current descriptor.
     firstOptions.disabled = () => true;
     expect(isDisabled(second)).toBe(false);
     secondOptions.disabled = () => true;
     expect(isDisabled(second)).toBe(true);
+    expect(isDisabled(first)).toBe(true);
     secondOptions.disabled = undefined;
-    detachFirst();
-    const detachSecond = drag(second)(sourceEl) as () => void;
-    expect(draggables(dnd).get('src')).toBe(second);
 
     fire(sourceEl, 'pointerdown', 10, 10);
     await moveWindow(250, 250);
     expect(isDragged(second)).toBe(true);
+    expect(isDragged(first)).toBe(true);
     expect(isOver(droppable)).toBe(true);
 
     fire(window, 'pointerup', 250, 250);
@@ -1834,18 +1851,20 @@ describe('dnd', () => {
   it('should finish as cancel when onBeforeDrop throws', () => {
     let dropped = false;
     let finishReason: string | undefined;
-    const { dnd, dispose } = setup([], {
+    const { dnd, sourceEl, detachSource, dispose } = setup([], {
       onDrop: () => {
         dropped = true;
       },
     });
-    createDraggable(dnd, {
+    detachSource();
+    const replacement = createDraggable(dnd, {
       id: 'src',
       data: () => ({ value: 1 }),
       onBeforeDrop: () => {
         throw new Error('boom');
       },
     });
+    drag(replacement)(sourceEl);
     subscribe(dnd, 'finish', ({ reason }) => {
       finishReason = reason;
     });
@@ -2566,8 +2585,8 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should apply options replaced mid-drag on the next move', () => {
-    const { dnd, draggable, dispose } = setup();
+  it('should apply descriptor options replaced mid-drag on the next move', () => {
+    const { dnd, draggable, sourceEl, detachSource, dispose } = setup();
 
     startDrag(dnd, {
       pointerId: 1,
@@ -2578,14 +2597,19 @@ describe('dnd', () => {
     moveDrag(dnd, 1, { x: 60, y: 60 });
     expect(currentPointOf(operation(dnd)!)).toEqual({ x: 60, y: 60 });
 
-    // Re-creating the draggable (the loop re-render path) replaces its
-    // options in place: the new modifiers govern the very next move.
+    // Detaching the old attachment and binding a replacement descriptor for
+    // the same id updates the current options without canceling the active
+    // operation: the new modifiers govern the very next move.
     const recreated = createDraggable(dnd, {
       id: 'src',
       data: () => ({ value: 1 }),
       modifiers: [restrictToAxis('x')],
     });
-    expect(recreated).toBe(draggable);
+    expect(recreated).not.toBe(draggable);
+    detachSource();
+    drag(recreated)(sourceEl);
+    expect(status(dnd)).toBe('dragging');
+    expect(draggables(dnd).get('src')).toBe(recreated);
     moveDrag(dnd, 1, { x: 250, y: 500 });
     expect(currentPointOf(operation(dnd)!)).toEqual({ x: 250, y: 10 });
 
@@ -2599,11 +2623,13 @@ describe('dnd', () => {
     });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
+    const targetBEl = document.createElement('div');
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
-    document.body.append(sourceEl, targetEl);
+    targetBEl.style.cssText = targetEl.style.cssText;
+    document.body.append(sourceEl, targetEl, targetBEl);
 
     const drops: string[] = [];
     drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
@@ -2613,7 +2639,7 @@ describe('dnd', () => {
       createDroppable(dnd, { id: 'a', onDrop: () => drops.push('a') })
     )(targetEl) as () => void;
     drop(createDroppable(dnd, { id: 'b', onDrop: () => drops.push('b') }))(
-      targetEl
+      targetBEl
     );
 
     startDrag(dnd, {
@@ -2633,6 +2659,7 @@ describe('dnd', () => {
     dnd[Symbol.dispose]();
     sourceEl.remove();
     targetEl.remove();
+    targetBEl.remove();
   });
 
   it('should drop on a droppable registered mid-drag under a stationary pointer', () => {
@@ -2724,7 +2751,7 @@ describe('dnd', () => {
       accepts: (candidate): candidate is Draggable<Item, Item, DomPlatform> =>
         candidate.id === 'src',
     });
-    drop(onlySrc)(targetEl);
+    const detachOnlySrc = drop(onlySrc)(targetEl) as () => void;
     const shape = { left: 0, top: 0, width: 50, height: 50 };
 
     startDrag(dnd, {
@@ -2753,7 +2780,11 @@ describe('dnd', () => {
       accepts: (_candidate): _candidate is Draggable<Item, Item, DomPlatform> =>
         false,
     });
-    expect(replaced).toBe(onlySrc);
+    expect(replaced).not.toBe(onlySrc);
+    detachOnlySrc();
+    drop(replaced)(targetEl);
+    expect(status(dnd)).toBe('dragging');
+    expect(droppables(dnd).get('dst')).toBe(replaced);
     expect(collisions(dnd, operation(dnd)!)).toEqual([]);
     let finishReason: string | undefined;
     subscribe(dnd, 'finish', ({ reason }) => {
@@ -2774,18 +2805,20 @@ describe('dnd', () => {
     });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
+    const targetBEl = document.createElement('div');
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
-    document.body.append(sourceEl, targetEl);
+    targetBEl.style.cssText = targetEl.style.cssText;
+    document.body.append(sourceEl, targetEl, targetBEl);
     drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
       sourceEl
     );
     const dropA = createDroppable(dnd, { id: 'a', detect: () => 10 });
     const dropB = createDroppable(dnd, { id: 'b', detect: () => 5 });
-    drop(dropA)(targetEl);
-    drop(dropB)(targetEl);
+    const detachA = drop(dropA)(targetEl) as () => void;
+    const detachB = drop(dropB)(targetBEl) as () => void;
 
     const op = startDrag(dnd, {
       pointerId: 1,
@@ -2795,21 +2828,31 @@ describe('dnd', () => {
     });
     expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['b', 'a']);
 
-    // Priority is read live on every pass: bumping a's priority in place
-    // re-ranks the stationary pointer's collisions immediately.
-    expect(
-      createDroppable(dnd, { id: 'a', priority: 5, detect: () => 10 })
-    ).toBe(dropA);
+    // Priority is read live on every pass: re-binding a descriptor for 'a'
+    // with a higher priority re-ranks the stationary pointer's collisions
+    // immediately.
+    const replacedA = createDroppable(dnd, {
+      id: 'a',
+      priority: 5,
+      detect: () => 10,
+    });
+    expect(replacedA).not.toBe(dropA);
+    detachA();
+    drop(replacedA)(targetEl);
     expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['a', 'b']);
 
     // A detector replaced with a permanent miss removes the collision.
-    createDroppable(dnd, { id: 'b', priority: 9, detect: () => null });
+    detachB();
+    drop(createDroppable(dnd, { id: 'b', priority: 9, detect: () => null }))(
+      targetBEl
+    );
     expect(collisions(dnd, op).map((c) => c.droppable.id)).toEqual(['a']);
 
     stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
     sourceEl.remove();
     targetEl.remove();
+    targetBEl.remove();
   });
 
   it('should cancel (not drop) when the source is removed mid-drag', () => {
@@ -2882,16 +2925,18 @@ describe('dnd', () => {
     });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
+    const targetBEl = document.createElement('div');
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
     targetEl.style.cssText =
       'position:absolute;left:200px;top:200px;width:100px;height:100px;';
-    document.body.append(sourceEl, targetEl);
+    targetBEl.style.cssText = targetEl.style.cssText;
+    document.body.append(sourceEl, targetEl, targetBEl);
     drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
       sourceEl
     );
     drop(createDroppable(dnd, { id: 'first' }))(targetEl);
-    drop(createDroppable(dnd, { id: 'second' }))(targetEl);
+    drop(createDroppable(dnd, { id: 'second' }))(targetBEl);
 
     const op = startDrag(dnd, {
       pointerId: 1,
@@ -2909,6 +2954,7 @@ describe('dnd', () => {
     dnd[Symbol.dispose]();
     sourceEl.remove();
     targetEl.remove();
+    targetBEl.remove();
   });
 
   it('should target by closestCenter from arbitrarily far away', () => {
@@ -3978,14 +4024,204 @@ describe('dnd', () => {
     elB.remove();
   });
 
-  it('should dispose entities deterministically and evict them from the cache', () => {
+  it('should own registration by attachment cleanup and enforce node ownership', () => {
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const el = document.createElement('div');
+    const el2 = document.createElement('div');
+    const handleEl = document.createElement('span');
+    document.body.append(el, el2);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    // Descriptors are pure: creating them registers nothing.
+    expect(draggables(dnd).size).toBe(0);
+    expect(droppables(dnd).size).toBe(0);
+    expect(elementOf(draggable)).toBeUndefined();
+    expect(handleOf(draggable)).toBeUndefined();
+    expect(payloadOf(draggable)).toEqual({ value: 1 });
+
+    const detachDrag = drag(draggable)(el) as () => void;
+    const detachHandle = dragHandle(draggable)(handleEl) as () => void;
+    const detachDrop = drop(droppable)(el) as () => void;
+
+    expect(draggables(dnd).get('src')).toBe(draggable);
+    expect(droppables(dnd).get('dst')).toBe(droppable);
+    expect(elementOf(draggable)).toBe(el);
+    expect(elementOf(droppable)).toBe(el);
+    expect(handleOf(draggable)).toBe(handleEl);
+
+    // A node can carry one live attachment per kind; drag and drop coexist.
+    expect(() =>
+      drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 2 }) }))(
+        el
+      )
+    ).toThrow(/draggable attachment/);
+    expect(() => drag(draggable)(el)).toThrow(/draggable attachment/);
+    expect(() => drop(createDroppable(dnd, { id: 'other-drop' }))(el)).toThrow(
+      /droppable attachment/
+    );
+    expect(() => drop(droppable)(el)).toThrow(/droppable attachment/);
+    expect(() => dragHandle(draggable)(handleEl)).toThrow(/handle attachment/);
+
+    // Detaching a drag frees the node; handles are keyed by id and survive
+    // descriptor replacement on the same node.
+    detachDrag();
+    expect(draggables(dnd).has('src')).toBe(false);
+    expect(handleOf(draggable)).toBe(handleEl);
+    const fresh = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 2 }),
+    });
+    const detachFresh = drag(fresh)(el) as () => void;
+    expect(draggables(dnd).get('src')).toBe(fresh);
+    expect(handleOf(fresh)).toBe(handleEl);
+    expect(handleOf(draggable)).toBe(handleEl);
+
+    // Stale descriptor reads resolve the current registration by id.
+    expect(payloadOf(draggable)).toEqual({ value: 2 });
+    expect(elementOf(draggable)).toBe(el);
+
+    // Detaching frees the node for reattachment.
+    detachHandle();
+    expect(handlesOf(fresh).size).toBe(0);
+    const detachFreshHandle = dragHandle(fresh)(handleEl) as () => void;
+    expect(handleOf(fresh)).toBe(handleEl);
+    detachFreshHandle();
+    expect(handleOf(fresh)).toBeUndefined();
+
+    // Droppables follow the same detach/reattach ownership rules.
+    detachDrop();
+    expect(droppables(dnd).has('dst')).toBe(false);
+    const freshDrop = createDroppable(dnd, { id: 'dst' });
+    const detachFreshDrop = drop(freshDrop)(el) as () => void;
+    expect(droppables(dnd).get('dst')).toBe(freshDrop);
+    expect(elementOf(droppable)).toBe(el);
+    expect(accepts(droppable, draggable)).toBe(true);
+
+    // Attaching the same id to a different node replaces the registry entry;
+    // the old node's cleanup must not unregister the new node.
+    const moved = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 3 }),
+    });
+    const detachMoved = drag(moved)(el2) as () => void;
+    expect(draggables(dnd).get('src')).toBe(moved);
+    expect(elementOf(moved)).toBe(el2);
+    detachFresh();
+    expect(draggables(dnd).get('src')).toBe(moved);
+    expect(elementOf(moved)).toBe(el2);
+
+    // The freed node can be bound again.
+    const back = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 4 }),
+    });
+    const detachBack = drag(back)(el) as () => void;
+    expect(draggables(dnd).get('src')).toBe(back);
+    expect(elementOf(back)).toBe(el);
+
+    detachBack();
+    detachMoved();
+    detachFreshDrop();
+    expect(draggables(dnd).size).toBe(0);
+    expect(droppables(dnd).size).toBe(0);
+    expect(elementOf(back)).toBeUndefined();
+    expect(elementOf(freshDrop)).toBeUndefined();
+
+    dnd[Symbol.dispose]();
+    el.remove();
+    el2.remove();
+  });
+
+  it('should unregister on detach without immediately canceling active operations', async () => {
+    const {
+      dnd,
+      draggable,
+      droppable,
+      sourceEl,
+      targetEl,
+      detachSource,
+      detachTarget,
+      dispose,
+    } = setup([pointerSensor()]);
+    const reasons: string[] = [];
+    subscribe(dnd, 'finish', ({ reason }) => reasons.push(reason));
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(250, 250);
+    expect(status(dnd)).toBe('dragging');
+    expect(isOver(droppable)).toBe(true);
+
+    detachSource();
+    expect(draggables(dnd).has('src')).toBe(false);
+    // Only context disposal cancels immediately; detaching merely unregisters.
+    expect(status(dnd)).toBe('dragging');
+    expect(operations(dnd).size).toBe(1);
+    expect(isDragged(draggable)).toBe(true);
+    fire(window, 'pointerup', 250, 250);
+    expect(status(dnd)).toBe('idle');
+    expect(reasons).toEqual(['cancel']);
+    expect(isDragged(draggable)).toBe(false);
+    expect(isOver(droppable)).toBe(false);
+
+    // Detaching a target mid-drag also leaves the operation running until
+    // the next move/stop resolves a registered target.
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    fire(sourceEl, 'pointerdown', 10, 10, 2);
+    await moveWindow(250, 250, 2);
+    expect(targetOf(operation(dnd)!)?.id).toBe('dst');
+    detachTarget();
+    expect(status(dnd)).toBe('dragging');
+    expect(operations(dnd).size).toBe(1);
+    fire(window, 'pointerup', 250, 250, 2);
+    expect(status(dnd)).toBe('idle');
+    expect(reasons).toEqual(['cancel', 'cancel']);
+
+    dispose();
+    targetEl.remove();
+  });
+
+  it('should keep a keyboard drag active when its descriptor is replaced', () => {
+    const { dnd, sourceEl, detachSource, dispose } = setup([
+      keyboardSensor({ step: 100 }),
+    ]);
+    fireKey(sourceEl, ' ');
+    expect(status(dnd)).toBe('dragging');
+
+    let moves = 0;
+    const replacement = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 2 }),
+      onMove: () => {
+        moves++;
+      },
+    });
+    detachSource();
+    drag(replacement)(sourceEl);
+    expect(status(dnd)).toBe('dragging');
+
+    fireKey(document.body, 'ArrowRight');
+    expect(moves).toBe(1);
+    fireKey(document.body, 'Escape');
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
+  it('should clear registrations and attachment state on context disposal', () => {
     const dnd = createDnd<Item, typeof platform>({
       platform,
     });
     const el = document.createElement('div');
     const handleEl = document.createElement('span');
     document.body.append(el);
-
     const draggable = createDraggable(dnd, {
       id: 'src',
       data: () => ({ value: 1 }),
@@ -3994,151 +4230,28 @@ describe('dnd', () => {
     const detachDrag = drag(draggable)(el) as () => void;
     const detachHandle = dragHandle(draggable)(handleEl) as () => void;
     const detachDrop = drop(droppable)(el) as () => void;
-
-    expect(draggables(dnd).get('src')).toBe(draggable);
-    expect(elementOf(draggable)).toBe(el);
-    expect(handleOf(draggable)).toBe(handleEl);
-    expect(payloadOf(draggable)).toEqual({ value: 1 });
-
-    // Symbol-only disposal is idempotent and releases bound state.
-    draggable[Symbol.dispose]();
-    draggable[Symbol.dispose]();
-    expect(draggables(dnd).has('src')).toBe(false);
-    expect(elementOf(draggable)).toBeUndefined();
-    expect(handlesOf(draggable).size).toBe(0);
-    expect(handleOf(draggable)).toBeUndefined();
-    expect(payloadOf(draggable)).toBeUndefined();
-    expect(isDragged(draggable)).toBe(false);
-    expect(() => drag(draggable)(el)).toThrow(/disposed/);
-    expect(() => dragHandle(draggable)(handleEl)).toThrow(/disposed/);
-
-    // The id can be reused with a fresh entity; stale attachment cleanups
-    // must not unregister the replacement.
-    const fresh = createDraggable(dnd, {
-      id: 'src',
-      data: () => ({ value: 2 }),
-    });
-    expect(fresh).not.toBe(draggable);
-    const detachFresh = drag(fresh)(el) as () => void;
-    detachDrag();
-    detachHandle();
-    expect(draggables(dnd).get('src')).toBe(fresh);
-    expect(elementOf(fresh)).toBe(el);
-    expect(payloadOf(fresh)).toEqual({ value: 2 });
-
-    // isDragged on the disposed record stays false even when a new entity
-    // with the same id is being dragged.
-    startDrag(dnd, {
-      pointerId: 1,
-      sourceId: 'src',
-      point: { x: 0, y: 0 },
-      shape: { left: 0, top: 0, width: 10, height: 10 },
-    });
-    expect(isDragged(fresh)).toBe(true);
-    expect(isDragged(draggable)).toBe(false);
-    stopDrag(dnd, 1, { canceled: true });
-
-    droppable[Symbol.dispose]();
-    droppable[Symbol.dispose]();
-    expect(droppables(dnd).has('dst')).toBe(false);
-    expect(elementOf(droppable)).toBeUndefined();
-    expect(isOver(droppable)).toBe(false);
-    expect(() => drop(droppable)(el)).toThrow(/disposed/);
-    const freshDrop = createDroppable(dnd, { id: 'dst' });
-    expect(freshDrop).not.toBe(droppable);
-    const detachFreshDrop = drop(freshDrop)(el) as () => void;
-    detachDrop();
-    expect(droppables(dnd).get('dst')).toBe(freshDrop);
-
-    detachFresh();
-    detachFreshDrop();
-    dnd[Symbol.dispose]();
-    expect(draggables(dnd).size).toBe(0);
-    expect(droppables(dnd).size).toBe(0);
-    el.remove();
-  });
-
-  it('should cancel active drags when their source or target is disposed', async () => {
-    const { dnd, draggable, droppable, sourceEl, dispose } = setup([
-      pointerSensor(),
-    ]);
-    let reason: string | undefined;
-    subscribe(dnd, 'finish', ({ reason: r }) => {
-      reason = r;
-    });
-
-    fire(sourceEl, 'pointerdown', 10, 10);
-    await moveWindow(250, 250);
-    expect(status(dnd)).toBe('dragging');
-    expect(isDragged(draggable)).toBe(true);
-    expect(isOver(droppable)).toBe(true);
-
-    draggable[Symbol.dispose]();
-    expect(reason).toBe('cancel');
-    expect(status(dnd)).toBe('idle');
-    expect(operations(dnd).size).toBe(0);
-    expect(isDragged(draggable)).toBe(false);
-    expect(isOver(droppable)).toBe(false);
-    fire(window, 'pointerup', 250, 250);
-
-    // Disposing a target cancels the operation currently targeting it.
-    const second = createDraggable(dnd, {
-      id: 'src2',
-      data: () => ({ value: 2 }),
-    });
-    const secondEl = document.createElement('div');
-    secondEl.style.cssText =
-      'position:absolute;left:0;top:0;width:50px;height:50px;';
-    document.body.append(secondEl);
-    const detachSecond = drag(second)(secondEl) as () => void;
-
-    fire(secondEl, 'pointerdown', 10, 10, 2);
-    await moveWindow(250, 250, 2);
-    expect(targetOf(operation(dnd)!)?.id).toBe('dst');
-    expect(isOver(droppable)).toBe(true);
-
-    droppable[Symbol.dispose]();
-    expect(reason).toBe('cancel');
-    expect(status(dnd)).toBe('idle');
-    expect(operations(dnd).size).toBe(0);
-    expect(isOver(droppable)).toBe(false);
-    fire(window, 'pointerup', 250, 250, 2);
-
-    const fresh = createDroppable(dnd, { id: 'dst' });
-    expect(fresh).not.toBe(droppable);
-    expect(isOver(fresh)).toBe(false);
-
-    detachSecond();
-    dispose();
-    secondEl.remove();
-  });
-
-  it('should dispose cached entities when the context is disposed', () => {
-    const dnd = createDnd<Item, typeof platform>({
-      platform,
-    });
-    const el = document.createElement('div');
-    document.body.append(el);
-    const draggable = createDraggable(dnd, {
-      id: 'src',
-      data: () => ({ value: 1 }),
-    });
-    const droppable = createDroppable(dnd, { id: 'dst' });
-    drag(draggable)(el);
-    drop(droppable)(el);
     expect(elementOf(draggable)).toBe(el);
     expect(elementOf(droppable)).toBe(el);
+    expect(handleOf(draggable)).toBe(handleEl);
 
     dnd[Symbol.dispose]();
     expect(elementOf(draggable)).toBeUndefined();
     expect(elementOf(droppable)).toBeUndefined();
+    expect(handlesOf(draggable).size).toBe(0);
     expect(draggables(dnd).size).toBe(0);
     expect(droppables(dnd).size).toBe(0);
     expect(() => drag(draggable)(el)).toThrow(/disposed/);
+    expect(() => dragHandle(draggable)(handleEl)).toThrow(/disposed/);
     expect(() => drop(droppable)(el)).toThrow(/disposed/);
-    // Entity disposal after context disposal remains idempotent.
-    draggable[Symbol.dispose]();
-    droppable[Symbol.dispose]();
+
+    // Late attachment cleanups after teardown are harmless no-ops.
+    expect(() => {
+      detachDrag();
+      detachDrop();
+      detachHandle();
+    }).not.toThrow();
+    expect(draggables(dnd).size).toBe(0);
+    expect(droppables(dnd).size).toBe(0);
     el.remove();
   });
 });

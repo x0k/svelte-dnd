@@ -9,7 +9,7 @@
 // custom strategies.
 
 import { rectContains } from './helpers/collision.ts';
-import { INTERNALS, OP_STATE, PLATFORM, STATE } from './internals.ts';
+import { INTERNALS, OP_STATE, OWNER, PLATFORM, STATE } from './internals.ts';
 import type {
   AnyPlatform,
   Collision,
@@ -37,7 +37,9 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   measure: RectOf<PlatformElement<Plat>>
 ): number | null {
   const entityState = droppable[STATE];
-  const element = entityState.element;
+  const element = droppable[OWNER][INTERNALS].droppableElements.get(
+    droppable.id
+  );
   if (
     element === undefined ||
     entityState.options.disabled?.() ||

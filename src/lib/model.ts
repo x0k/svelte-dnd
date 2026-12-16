@@ -627,14 +627,13 @@ export interface DroppableOptions<
 }
 
 /**
- * Internal entity state. `options` is replaced wholesale when the entity
- * is re-created with the same id, and read lazily between re-creations.
+ * Internal entity state. A descriptor is a pure options holder created by
+ * a factory; active attachment state (element, handles) lives on the
+ * context and is keyed by id.
  */
 export interface DraggableEntityState<Data, Plat extends AnyPlatform> {
-  element: PlatformElement<Plat> | undefined;
-  handles: ReadonlySet<PlatformElement<Plat>>;
+  readonly kind: 'draggable';
   options: DraggableOptions<Data, Data, Plat>;
-  disposed: boolean;
 }
 
 export interface DroppableEntityState<
@@ -643,9 +642,8 @@ export interface DroppableEntityState<
   Data,
   Plat extends AnyPlatform,
 > {
-  element: PlatformElement<Plat> | undefined;
+  readonly kind: 'droppable';
   options: DroppableOptions<Item, Accepted, Data, Plat>;
-  disposed: boolean;
 }
 
 /**
@@ -654,13 +652,11 @@ export interface DroppableEntityState<
  * when a draggable carries a narrower subtype than the context union.
  * `Plat` is the owning context's platform type.
  *
- * Dispose deterministically via `draggable[Symbol.dispose]()` (or
- * `using draggable = createDraggable(...)`): it cancels active operations
- * using this source, clears its attached element/handles/options,
- * unregisters it, and evicts it from the context's id cache so a later
- * `createDraggable` with the same id returns a fresh entity. Idempotent.
- * A throwing hook during cancellation propagates; the entity is still
- * cleared and unregistered, but remaining matches are not cancelled.
+ * Entities are pure descriptors: registration happens only when the
+ * `drag` attachment binds an element (which also replaces any previously
+ * registered descriptor with the same id). There is no entity disposal —
+ * detaching the attachment unregisters it, and the descriptor itself
+ * holds no context lifecycle state.
  */
 declare const DRAGGABLE_ITEM: unique symbol;
 
@@ -670,20 +666,16 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
   readonly [STATE]: DraggableEntityState<Data, Plat>;
-  [Symbol.dispose](): void;
 }
 
 /**
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data` — see `Draggable`).
  *
- * Dispose deterministically via `droppable[Symbol.dispose]()` (or
- * `using droppable = createDroppable(...)`): it cancels active operations
- * currently targeting this droppable, clears its attached element/options,
- * unregisters it, and evicts it from the context's id cache so a later
- * `createDroppable` with the same id returns a fresh entity. Idempotent.
- * A throwing hook during cancellation propagates; the entity is still
- * cleared and unregistered, but remaining matches are not cancelled.
+ * Entities are pure descriptors: registration happens only when the
+ * `drop` attachment binds an element (which also replaces any previously
+ * registered descriptor with the same id). There is no entity disposal —
+ * detaching the attachment unregisters it.
  */
 declare const DROPPABLE_ITEM: unique symbol;
 
@@ -693,7 +685,6 @@ export interface Droppable<Item, Data, Plat extends AnyPlatform> {
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
   readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
-  [Symbol.dispose](): void;
 }
 
 /** A draggable or droppable entity sharing the same payload and platform types. */
@@ -854,6 +845,15 @@ export type DndPlugin<Data, Plat extends AnyPlatform> = (
 export interface DndInternals<Data, Plat extends AnyPlatform> {
   readonly draggables: ReadonlyMap<string, Draggable<Data, Data, Plat>>;
   readonly droppables: ReadonlyMap<string, Droppable<Data, Data, Plat>>;
+  /** Currently attached element per registered draggable id. */
+  readonly draggableElements: ReadonlyMap<string, PlatformElement<Plat>>;
+  /** Currently attached element per registered droppable id. */
+  readonly droppableElements: ReadonlyMap<string, PlatformElement<Plat>>;
+  /** Attached handle elements per draggable id (shared across replacements). */
+  readonly draggableHandles: ReadonlyMap<
+    string,
+    ReadonlySet<PlatformElement<Plat>>
+  >;
   readonly operations: ReadonlyMap<number, DragOperation<Data, Plat>>;
   /**
    * Per-source active-operation counts backing `isDragged` (keyed reads,
@@ -865,18 +865,26 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   readonly targetCounts: ReadonlyMap<string, number>;
   readonly cleanups: Unsubscribe[];
   readonly modifiers: readonly DragModifier[];
-  /**
-   * Factory memoization by id. `Item` is erased because entities in one
-   * context may carry different payload subtypes; `Data` stays exact
-   * because a context has one payload type.
-   */
-  readonly draggableCache: Map<string, Draggable<unknown, Data, Plat>>;
-  readonly droppableCache: Map<string, Droppable<unknown, Data, Plat>>;
   disposed: boolean;
-  addDraggable(entity: Draggable<Data, Data, Plat>): void;
-  removeDraggable(entity: Draggable<Data, Data, Plat>): void;
-  addDroppable(entity: Droppable<Data, Data, Plat>): void;
-  removeDroppable(entity: Droppable<Data, Data, Plat>): void;
+  addDraggable(
+    entity: Draggable<Data, Data, Plat>,
+    element: PlatformElement<Plat>
+  ): void;
+  removeDraggable(
+    entity: Draggable<Data, Data, Plat>,
+    element: PlatformElement<Plat>
+  ): void;
+  addDroppable(
+    entity: Droppable<Data, Data, Plat>,
+    element: PlatformElement<Plat>
+  ): void;
+  removeDroppable(
+    entity: Droppable<Data, Data, Plat>,
+    element: PlatformElement<Plat>
+  ): void;
+  addHandle(id: string, element: PlatformElement<Plat>): void;
+  /** Removes one handle attachment; returns whether it was still attached. */
+  removeHandle(id: string, element: PlatformElement<Plat>): boolean;
   /** Notifies registry listeners that a draggable's handles changed. */
   notifyHandlesChanged(entity: Draggable<Data, Data, Plat>): void;
   subscribeRegistry(listener: RegistryListener<Data, Plat>): Unsubscribe;
