@@ -1,4 +1,3 @@
-import { flushSync } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
 import {
@@ -570,13 +569,17 @@ export function moveDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
 /**
  * Stops a drag operation. On a successful drop the payload is read as a
  * live read-only view (`DeepReadonly`), the source's `onBeforeDrop` hook
- * runs, and only then the target's `onDrop` is delivered synchronously
- * (`flushSync`). Pending Svelte updates (for example removing the source
- * from its old parent in `onBeforeDrop`) are flushed before the target's
- * `onDrop` runs, so `onDrop` observes post-removal/reflowed DOM geometry;
- * capture any drop-zone geometry earlier (`onEnter`/`onMove`, keyed by
- * `op`) rather than remeasuring in `onDrop`. A `beforeDrop` subscriber
- * calling `preventDefault()` downgrades the stop to a cancel.
+ * runs, and then the target's `onDrop` is delivered synchronously (same call
+ * stack). The library does not flush pending Svelte updates between them:
+ * state mutations from `onBeforeDrop` (such as removing the source from its
+ * old parent) are visible to `onDrop` as state, but the DOM is not updated
+ * until Svelte's normal flush. If `onDrop` reads post-mutation DOM geometry
+ * (for example reflowed rects), either capture the geometry earlier
+ * (`onEnter`/`onMove`, keyed by `op`) or call `flushSync()` yourself from
+ * `svelte` (in `onBeforeDrop` after mutating, or at the start of `onDrop`).
+ * Note that `flushSync()` flushes all pending updates in the app. A
+ * `beforeDrop` subscriber calling `preventDefault()` downgrades the stop to
+ * a cancel.
  *
  * Unless canceled, the target is re-resolved at the current point before
  * deciding drop vs cancel: hooks run during `moveDrag` can move droppables
@@ -688,13 +691,11 @@ export function stopDrag<Data, Plat extends AnyPlatform = AnyPlatform>(
         // 'drop', even if a drop handler throws.
         outcome = 'drop';
         emit(dnd, { type: 'drop', op, data, event: opts.event });
-        flushSync(() => {
-          dropTarget[STATE].options.onDrop?.({
-            data: data as never,
-            droppable: dropTarget,
-            draggable: sourceEntity as never,
-            op,
-          });
+        dropTarget[STATE].options.onDrop?.({
+          data: data as never,
+          droppable: dropTarget,
+          draggable: sourceEntity as never,
+          op,
         });
       } else {
         emit(dnd, { type: 'cancel', op, event: opts.event });

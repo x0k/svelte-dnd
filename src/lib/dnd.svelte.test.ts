@@ -1,4 +1,4 @@
-import { tick } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { closestCenter, rectIntersection } from './helpers/collision.ts';
@@ -954,6 +954,120 @@ describe('dnd', () => {
     dnd[Symbol.dispose]();
     sourceEl.remove();
     targetEl.remove();
+  });
+
+  it('should not implicitly flush pending Svelte updates before onDrop', async () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    let label = $state('before');
+    const stop = $effect.root(() => {
+      $effect(() => {
+        el.textContent = label;
+      });
+    });
+    await tick();
+    expect(el.textContent).toBe('before');
+
+    const dnd = createDnd<Item, typeof platform>({ platform });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      onBeforeDrop: () => {
+        label = 'after';
+      },
+    });
+    let seen: string | null | undefined;
+    const droppable = createDroppable<Item, Item, Item, DomPlatform>(dnd, {
+      id: 'dst',
+      onDrop: () => {
+        seen = el.textContent;
+      },
+    });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1);
+
+    // State mutated synchronously, but Svelte's DOM update is still pending.
+    expect(seen).toBe('before');
+    await tick();
+    expect(el.textContent).toBe('after');
+
+    stop();
+    el.remove();
+    sourceEl.remove();
+    targetEl.remove();
+    dnd[Symbol.dispose]();
+  });
+
+  it('should let consumers flush pending Svelte updates before onDrop', async () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    let label = $state('before');
+    const stop = $effect.root(() => {
+      $effect(() => {
+        el.textContent = label;
+      });
+    });
+    await tick();
+    expect(el.textContent).toBe('before');
+
+    const dnd = createDnd<Item, typeof platform>({ platform });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      onBeforeDrop: () => {
+        label = 'after';
+        flushSync();
+      },
+    });
+    let seen: string | null | undefined;
+    const droppable = createDroppable<Item, Item, Item, DomPlatform>(dnd, {
+      id: 'dst',
+      onDrop: () => {
+        seen = el.textContent;
+      },
+    });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    stopDrag(dnd, 1);
+
+    expect(seen).toBe('after');
+
+    stop();
+    el.remove();
+    sourceEl.remove();
+    targetEl.remove();
+    dnd[Symbol.dispose]();
   });
 
   it('should re-resolve the target at stop time, not trust the last move', () => {

@@ -107,7 +107,7 @@ Within a move the order is monitor `move` → target `onLeave` / `onEnter` / `on
 
 Within a stop: target `onLeave` → monitor `beforeDrop` → source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor `finish`.
 
-On a successful drop, pending Svelte updates are flushed synchronously via `flushSync` after source `onBeforeDrop` (and the monitor `drop` event) and before target `onDrop`. Thus target `onDrop` sees post-removal/reflowed DOM geometry: if a drop-zone calculation depends on DOM rects, capture the geometry earlier in `onEnter`/`onMove` keyed by `op` and reuse it in `onDrop` instead of remeasuring after the source unmounts.
+On a successful drop, source `onBeforeDrop` runs and then target `onDrop` runs synchronously in the same call stack; the library does not flush pending Svelte updates between them. State mutations from `onBeforeDrop` are visible to `onDrop`, but the DOM still shows the pre-mutation layout until Svelte's normal flush. If a drop-zone calculation depends on post-mutation DOM rects, either capture the geometry earlier in `onEnter`/`onMove` keyed by `op` and reuse it in `onDrop`, or call `flushSync()` from `svelte` yourself (in `onBeforeDrop` after mutating, or at the start of `onDrop`; note that it flushes all pending updates in the app).
 
 `finish` is guaranteed even if a hook throws — the error then propagates to the caller/sensor, and the `finish` reason reflects the actual outcome (`'drop'` only once drop delivery has begun). Reentrant `stopDrag` / `moveDrag` for an operation that is already stopping are ignored.
 

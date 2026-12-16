@@ -524,8 +524,11 @@ export interface DraggableOptions<
    * node from its old parent. `ctx.data` is the live payload as a read-only view.
    *
    * Pending Svelte updates produced here (such as removing the source from
-   * its parent) are flushed synchronously via `flushSync` before the target's
-   * `onDrop` runs, so the target observes post-removal/reflowed DOM geometry.
+   * its parent) are not flushed before the target's `onDrop` runs: state
+   * mutations are visible to `onDrop`, but the DOM is not updated until
+   * Svelte's normal flush. Call `flushSync()` from `svelte` yourself if
+   * `onDrop` needs post-removal/reflowed DOM geometry, or capture geometry
+   * earlier (`onEnter`/`onMove`, keyed by `op`).
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
 }
@@ -545,10 +548,12 @@ export interface DropHooks<
   onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   /**
    * Called when the drag is dropped on this target. Runs after the source's
-   * `onBeforeDrop` and after `flushSync` flushes pending Svelte updates from
-   * that hook, so the DOM may already be reflowed/post-removal here. If drop
-   * geometry is computed from DOM rects, capture it earlier (for example in
-   * `onEnter`/`onMove`, keyed by `op`) instead of remeasuring in `onDrop`.
+   * `onBeforeDrop` (so state mutations from it are visible), but the library
+   * does not flush pending Svelte updates first, so the DOM may still show
+   * the pre-mutation layout here. If drop geometry is computed from DOM
+   * rects, capture it earlier (for example in `onEnter`/`onMove`, keyed by
+   * `op`) instead of remeasuring in `onDrop`, or call `flushSync()` from
+   * `svelte` yourself before measuring (it flushes all pending updates).
    */
   onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
