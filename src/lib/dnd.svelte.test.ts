@@ -1,11 +1,7 @@
 import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { closestCenter, rectIntersection } from '../helpers/collision.ts';
-import { restrictToAxis, snapToGrid } from '../helpers/modifiers.ts';
-import * as platform from '../platforms/dom.ts';
-import { resolveTarget, layoutRectOf } from '../platforms/dom.ts';
-import { collisions } from './index.ts';
+import { collisions } from './core/index.ts';
 import {
   accepts,
   createDnd,
@@ -41,14 +37,14 @@ import {
   targetOf,
   targetIdOf,
   updateShape,
-} from './index.ts';
+} from './core/index.ts';
+import { closestCenter, rectIntersection } from './helpers/collision.ts';
+import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
+import * as platform from './platforms/dom.ts';
+import { resolveTarget, layoutRectOf } from './platforms/dom.ts';
 
 type DomPlatform = typeof platform;
 
-import { autoscroll } from '../plugins/autoscroll.ts';
-import { ghost } from '../plugins/ghost.ts';
-import { keyboardSensor } from '../plugins/keyboard-sensor.ts';
-import { pointerSensor } from '../plugins/pointer-sensor.ts';
 import type {
   Dnd,
   DraggableOptions,
@@ -57,7 +53,11 @@ import type {
   DroppableOptions,
   NativeEvent,
   Platform,
-} from './index.ts';
+} from './core/index.ts';
+import { autoscroll } from './plugins/autoscroll.ts';
+import { ghost } from './plugins/ghost.ts';
+import { keyboardSensor } from './plugins/keyboard-sensor.ts';
+import { pointerSensor } from './plugins/pointer-sensor.ts';
 
 interface Item {
   value: number;
