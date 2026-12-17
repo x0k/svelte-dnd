@@ -243,7 +243,12 @@ export interface Platform<El> {
 export type LayoutRectOf<El> = (element: El) => Rect;
 export type ElementFromPoint<El> = (point: Point) => El | null;
 export type ScrollableAncestorsOf<El> = (element: El) => El[];
-export type ScrollBy<El> = (element: El, dx: number, dy: number) => void;
+/**
+ * Scrolls by `(dx, dy)` and returns whether the scroll position actually
+ * changed. Returning `false` at a scroll limit lets autoscroll stop its
+ * frame loop instead of retrying a no-op forever.
+ */
+export type ScrollBy<El> = (element: El, dx: number, dy: number) => boolean;
 export type ViewportRect = () => Rect;
 export type ScrollingElement<El> = () => El | null;
 
@@ -300,6 +305,8 @@ export type ReleasePointerCapture<El> = (
 ) => void;
 export type TouchActionOf<El> = (element: El) => string;
 export type SetTouchAction<El> = (element: El, value: string) => void;
+export type UserSelectOf<El> = (element: El) => string;
+export type SetUserSelect<El> = (element: El, value: string) => void;
 
 export type AttributeOf<El> = (element: El, name: string) => string | null;
 export type SetAttribute<El> = (
@@ -317,6 +324,7 @@ export type DescendantsWithAttribute<El> = (element: El, name: string) => El[];
 export type AddClasses<El> = (element: El, classes: readonly string[]) => void;
 export type SetStyles<El> = (
   element: El,
+  /** Inline declarations keyed by CSS property name (`'pointer-events'`, `'--accent'`). */
   styles: Readonly<Record<string, string>>
 ) => void;
 export type AppendChild<El> = (parent: El, child: El) => void;
@@ -383,6 +391,12 @@ export interface PointerCaptureCapabilities<El> {
 export interface TouchActionCapabilities<El> {
   touchActionOf: TouchActionOf<El>;
   setTouchAction: SetTouchAction<El>;
+}
+
+/** User-select style accessors. */
+export interface UserSelectCapabilities<El> {
+  userSelectOf: UserSelectOf<El>;
+  setUserSelect: SetUserSelect<El>;
 }
 
 /** Key-down subscriptions on an element or globally. */
@@ -631,19 +645,31 @@ export interface DroppableOptions<
  * a factory; active attachment state (element, handles) lives on the
  * context and is keyed by id.
  */
-export interface DraggableEntityState<Data, Plat extends AnyPlatform> {
-  readonly kind: 'draggable';
-  options: DraggableOptions<Data, Data, Plat>;
+export interface StoredDraggableOptions<Data, Plat extends AnyPlatform> {
+  id: string;
+  disabled?: () => boolean;
+  modifiers?: DragModifier[];
+  onStart?(ctx: DraggableHookContext<Data, Data, Plat>): void;
+  onMove?(ctx: DraggableMoveContext<Data, Data, Plat>): void;
+  onBeforeDrop?(ctx: DraggableBeforeDropContext<Data, Data, Plat>): void;
+  data?: () => Data;
 }
 
-export interface DroppableEntityState<
-  Item,
-  Accepted extends Item,
-  Data,
-  Plat extends AnyPlatform,
-> {
+export interface DraggableEntityState<Item, Data, Plat extends AnyPlatform> {
+  readonly kind: 'draggable';
+  options: StoredDraggableOptions<Data, Plat>;
+  /** Typed lazy payload reader (covariant in `Item`); `payloadOf` reads this. */
+  readonly data: (() => Item) | undefined;
+}
+
+export interface DroppableEntityState<Data, Plat extends AnyPlatform> {
   readonly kind: 'droppable';
-  options: DroppableOptions<Item, Accepted, Data, Plat>;
+  /**
+   * Stored with the context payload type: the droppable's narrower `Item`
+   * and `Accepted` exist only in the factory's option types (driving
+   * callback inference); at runtime targeting narrows before drop delivery.
+   */
+  options: DroppableOptions<Data, Data, Data, Plat>;
 }
 
 /**
@@ -665,7 +691,7 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
   readonly [DRAGGABLE_ITEM]?: Item;
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
-  readonly [STATE]: DraggableEntityState<Data, Plat>;
+  readonly [STATE]: DraggableEntityState<Item, Data, Plat>;
 }
 
 /**
@@ -684,7 +710,7 @@ export interface Droppable<Item, Data, Plat extends AnyPlatform> {
   readonly [DROPPABLE_ITEM]?: Item;
   readonly id: string;
   readonly [OWNER]: Dnd<Data, Plat>;
-  readonly [STATE]: DroppableEntityState<Item, Item, Data, Plat>;
+  readonly [STATE]: DroppableEntityState<Data, Plat>;
 }
 
 /** A draggable or droppable entity sharing the same payload and platform types. */
@@ -710,8 +736,16 @@ export interface OperationState {
   detectorInput: CollisionInput;
 }
 
+/**
+ * Identity key for an active drag operation. Pointer sensors key operations
+ * by the platform pointer id (a number); keyboard or programmatic sensors
+ * can use any collision-free value (for example a symbol) instead of
+ * reserving a sentinel number.
+ */
+export type PointerId = number | string | symbol;
+
 export interface DragOperation<Data, Plat extends AnyPlatform> {
-  readonly pointerId: number;
+  readonly pointerId: PointerId;
   readonly sourceId: string;
   readonly [OP_DND]: Dnd<Data, Plat>;
   readonly [OP_STATE]: OperationState;
@@ -739,7 +773,7 @@ export type RegistryListener<Data, Plat extends AnyPlatform> = (
 // ── Actions ──
 
 export interface StartOperationInit {
-  pointerId: number;
+  pointerId: PointerId;
   sourceId: string;
   point: Point;
   shape: Shape;
@@ -861,7 +895,7 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
     string,
     ReadonlySet<PlatformElement<Plat>>
   >;
-  readonly operations: ReadonlyMap<number, DragOperation<Data, Plat>>;
+  readonly operations: ReadonlyMap<PointerId, DragOperation<Data, Plat>>;
   /**
    * Per-source active-operation counts backing `isDragged` (keyed reads,
    * so templates subscribe to one key, not the whole operations map).
@@ -895,6 +929,14 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   /** Notifies registry listeners that a draggable's handles changed. */
   notifyHandlesChanged(entity: Draggable<Data, Data, Plat>): void;
   subscribeRegistry(listener: RegistryListener<Data, Plat>): Unsubscribe;
+  /** Registers a started operation under its pointer id. */
+  addOperation(op: DragOperation<Data, Plat>): void;
+  /** Removes `pointerId` from the operations map only while it still maps to `op`. */
+  removeOperation(pointerId: PointerId, op: DragOperation<Data, Plat>): void;
+  /** Adjusts the active-source count backing `isDragged`. */
+  adjustDraggedCount(id: string, delta: number): void;
+  /** Adjusts the active-target count backing `isOver`. */
+  adjustTargetCount(id: string, delta: number): void;
   /** Whether any handler is registered for `type`. */
   has(type: DndEventType): boolean;
   emit<K extends DndEventType>(
@@ -922,7 +964,7 @@ export interface DndSnapshot {
   disposed: boolean;
   status: DragStatus;
   operations: {
-    pointerId: number;
+    pointerId: PointerId;
     sourceId: string;
     targetId: string | undefined;
     current: Point;

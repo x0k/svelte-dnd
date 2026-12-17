@@ -15,6 +15,7 @@ import type {
   CloneCapabilities,
   Dnd,
   PlatformElement,
+  PointerId,
   RootElementCapabilities,
   StyleCapabilities,
   TreeMutationCapabilities,
@@ -73,7 +74,7 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
     const platform = platformOf(dnd);
-    const clones = new Map<number, { clone: El; offMove: Unsubscribe }>();
+    const clones = new Map<PointerId, { clone: El; offMove: Unsubscribe }>();
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
       const source = sourceOf(op);
@@ -101,11 +102,11 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
         margin: '0',
         // The explicit px size must mean the measured border-box rect,
         // regardless of the host app's box-sizing defaults.
-        boxSizing: 'border-box',
+        'box-sizing': 'border-box',
         width: `${opShape.width}px`,
         height: `${opShape.height}px`,
-        pointerEvents: 'none',
-        zIndex: String(options.zIndex ?? 9999),
+        'pointer-events': 'none',
+        'z-index': String(options.zIndex ?? 9999),
       });
       platform.addClasses(clone, extraClasses);
       platform.appendChild(portal, clone);

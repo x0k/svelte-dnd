@@ -31,8 +31,11 @@
     rectOf,
     releasePointerCapture,
     rootElement,
+    setStyles,
     setTouchAction,
+    setUserSelect,
     touchActionOf,
+    userSelectOf,
   } from './canvas-renderer.js';
 
   interface Item {
@@ -66,6 +69,9 @@
     releasePointerCapture,
     touchActionOf,
     setTouchAction,
+    userSelectOf,
+    setUserSelect,
+    setStyles,
     cloneElement,
     rootElement,
   });

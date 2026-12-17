@@ -9,6 +9,7 @@ import type {
   Dnd,
   PlatformElement,
   Point,
+  PointerId,
   Rect,
   ScrollCapabilities,
   Unsubscribe,
@@ -69,19 +70,19 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     type El = PlatformElement<Plat>;
     const platform = platformOf(dnd);
     let raf = 0;
-    let lastTime = 0;
+    let lastTime: number | null = null;
     let running = false;
     // Scrollable ancestors per operation, keyed by the top element under
     // the pointer: recomputing the chain every frame is the expensive
     // part, and while the pointer holds still at an edge the chain
-    // doesn't change. Rects are still read fresh each frame; the chain
-    // rebuilds when the element under the pointer changes.
+    // doesn't change for the next frame. Rects are still read fresh each
+    // frame; moves, start and finish invalidate the cache.
     const ancestorCache = new Map<
-      number,
+      PointerId,
       { top: El | null; scrollables: El[] }
     >();
 
-    function scrollablesAbove(pointerId: number, top: El | null): El[] {
+    function scrollablesAbove(pointerId: PointerId, top: El | null): El[] {
       const cached = ancestorCache.get(pointerId);
       if (cached && cached.top === top) {
         return cached.scrollables;
@@ -94,7 +95,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     function startLoop(): void {
       if (!running) {
         running = true;
-        lastTime = performance.now();
+        lastTime = null;
         raf = requestAnimationFrame(tick);
       }
     }
@@ -103,7 +104,15 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     // scrollable ancestor chain, or of the viewport for the document
     // fallback). Once running, the loop is self-sustaining at a
     // stationary edge pointer and stops itself when nothing scrolls.
+    const offStart = subscribe(dnd, 'start', ({ op }) => {
+      ancestorCache.delete(op.pointerId);
+    });
+
     const offMove = subscribe(dnd, 'move', ({ op }) => {
+      // The ancestor chain can change even when the element under the
+      // pointer stays the same (classes/styles/layout), so rebuild it on
+      // every move rather than trusting the cached `top` identity.
+      ancestorCache.delete(op.pointerId);
       if (running) {
         return;
       }
@@ -169,12 +178,18 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       return dx !== 0 || dy !== 0 ? { dx, dy } : undefined;
     }
 
+    /**
+     * Scrolls one container when the pointer is near one of its edges.
+     * `undefined` means the pointer is not in an edge zone, `false` means
+     * a scroll was attempted but the container could not move (at a
+     * scroll limit), and `true` means it moved.
+     */
     function scrollElement(
       el: El,
       rect: Rect,
       dt: number,
       pointer: Point
-    ): boolean {
+    ): boolean | undefined {
       const delta = scrollDelta(
         rect.left,
         rect.top,
@@ -183,15 +198,22 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         dt,
         pointer
       );
-      if (delta) {
-        platform.scrollBy(el, delta.dx, delta.dy);
-        return true;
+      if (!delta) {
+        return undefined;
       }
-      return false;
+      return platform.scrollBy(el, delta.dx, delta.dy);
     }
 
     function tick(now: number) {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      if (lastTime === null) {
+        // rAF timestamps can predate the `performance.now()` at which the
+        // loop started; establish the clock on the first frame instead of
+        // deriving a negative/zero dt that looks like a scroll limit.
+        lastTime = now;
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
       lastTime = now;
 
       let seen = false;
@@ -200,17 +222,28 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         seen = true;
         const pointer = currentPointOf(op);
         let scrolled = false;
+        let nearScrollable = false;
         const top = platform.elementFromPoint(pointer);
         for (const node of scrollablesAbove(op.pointerId, top)) {
-          scrolled =
-            scrollElement(node, platform.rectOf(node), dt, pointer) || scrolled;
+          const result = scrollElement(
+            node,
+            platform.rectOf(node),
+            dt,
+            pointer
+          );
+          if (result !== undefined) {
+            nearScrollable = true;
+            if (result) {
+              scrolled = true;
+            }
+          }
         }
-        if (!scrolled) {
+        if (!nearScrollable) {
           const scrolling = platform.scrollingElement();
           if (scrolling) {
             scrolled =
-              scrollElement(scrolling, platform.viewportRect(), dt, pointer) ||
-              scrolled;
+              scrollElement(scrolling, platform.viewportRect(), dt, pointer) ===
+              true;
           }
         }
         if (scrolled) {
@@ -224,7 +257,8 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         return;
       }
       if (!anyScrolled) {
-        // No pointer is in an edge zone anymore: stop the loop. The next
+        // No pointer is in an edge zone anymore (or every edge scroller
+        // is already at its scroll limit): stop the loop. The next
         // near-edge move restarts it via the `move` subscription above.
         running = false;
         return;
@@ -233,8 +267,10 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     }
 
     return () => {
+      offStart();
       offMove();
       offFinish();
+      ancestorCache.clear();
       // `running` is false on the server (no drag ever starts there);
       // avoid touching browser-only globals during SSR disposal.
       if (running) {

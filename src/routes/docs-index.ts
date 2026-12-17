@@ -6,6 +6,8 @@
 // https://mdsvex.pngwn.at/docs/guides/search-and-feeds
 import type { DocumentText } from 'mdsvex';
 
+import pkg from '../../package.json' with { type: 'json' };
+
 const pages = import.meta.glob<DocumentText>('./**/+page.svx', {
   query: '?text',
   import: 'default',
@@ -56,7 +58,12 @@ function mergeTexts(
   page: DocumentText | undefined,
   extra: DocumentText | undefined
 ): DocumentText {
-  if (!page) return extra!;
+  if (!page) {
+    if (!extra) {
+      throw new Error(`No text found for docs route "${route}"`);
+    }
+    return extra;
+  }
   if (!extra) return page;
   // The home page renders the README first and its own sections
   // after; the changelog page introduces the generated content.
@@ -87,9 +94,10 @@ export function listPages(): PageText[] {
       mergeTexts(route, byRoute.get(route), extras.get(route))
     );
   }
-  const known = ROUTE_ORDER.filter((route) => byRoute.has(route)).map(
-    (route) => ({ route, text: byRoute.get(route)! })
-  );
+  const known = ROUTE_ORDER.flatMap((route) => {
+    const text = byRoute.get(route);
+    return text ? [{ route, text }] : [];
+  });
   const rest = [...byRoute.entries()]
     .filter(([route]) => !ROUTE_ORDER.includes(route))
     .sort(([a], [b]) => a.localeCompare(b))
@@ -102,13 +110,32 @@ export function listPages(): PageText[] {
 }
 
 /**
- * Absolute href for a route, for the llms.txt feeds. The site is
- * always deployed under `/svelte-dnd` on GitHub Pages, so the
- * prefix is fixed here rather than derived from the prerender
- * request (whose origin is a placeholder) — setting `paths.origin`
- * instead would make the prerenderer crawl the README's absolute
- * `x0k.github.io` links as internal ones.
+ * Site origin for the llms.txt feeds, derived from the package
+ * repository as the GitHub Pages project site
+ * (`https://<owner>.github.io/<repo>`). It cannot use the prerender
+ * request's origin (a placeholder unless `paths.origin` is set, and
+ * setting `paths.origin` makes the prerenderer crawl the README's
+ * absolute `https://<owner>.github.io/<repo>` links as internal ones).
  */
+function siteOrigin(): string {
+  const repositoryUrl = (
+    typeof pkg.repository === 'string' ? pkg.repository : pkg.repository.url
+  )
+    .replace(/^git\+/, '')
+    .replace(/\.git$/, '');
+  const { hostname, pathname } = new URL(repositoryUrl);
+  const [owner, repo] = pathname.split('/').filter(Boolean);
+  if (hostname !== 'github.com' || !owner || !repo) {
+    throw new Error(
+      `Cannot derive a GitHub Pages origin from repository URL "${repositoryUrl}"`
+    );
+  }
+  return `https://${owner}.github.io/${repo}`;
+}
+
+const SITE_ORIGIN = siteOrigin();
+
+/** Absolute href for a route, for the llms.txt feeds. */
 export function absoluteHref(route: string): string {
-  return `https://x0k.github.io/svelte-dnd${route}`;
+  return `${SITE_ORIGIN}${route}`;
 }

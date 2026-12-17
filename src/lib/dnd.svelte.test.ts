@@ -40,7 +40,7 @@ import {
   updateShape,
 } from './index.ts';
 import * as platform from './platforms/dom.ts';
-import { resolveTarget, layoutRect } from './platforms/dom.ts';
+import { resolveTarget, layoutRectOf } from './platforms/dom.ts';
 import { collisions } from './targeting.ts';
 
 type DomPlatform = typeof platform;
@@ -353,10 +353,12 @@ describe('dnd', () => {
       expect(status(dnd)).toBe('dragging');
     };
 
-    // Drop: the following click is suppressed exactly once.
+    // Drop: the following click is suppressed exactly once, even when the
+    // browser dispatches it in a later task than timer-zero callbacks.
     await startDragViaPointer();
     fire(window, 'pointerup', 80, 80);
     expect(status(dnd)).toBe('idle');
+    await new Promise((resolve) => setTimeout(resolve, 0));
     fireClick();
     expect(clicks).toEqual([]);
     fireClick();
@@ -392,16 +394,17 @@ describe('dnd', () => {
     fireClick();
     expect(clicks).toEqual(['click']);
 
-    // A pending suppression also expires on its own.
+    // A pending suppression expires after its bounded window if no click
+    // followed, so a later unrelated click passes through.
     const second = setup([pointerSensor()]);
     await dropViaPointer(second.sourceEl);
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 150));
     fireClick();
     expect(clicks).toEqual(['click', 'click']);
 
     document.body.removeEventListener('click', onClick);
     second.dispose();
-  }, 5000);
+  });
 
   it('should support beforeDrop prevention', async () => {
     const onDrop = vi.fn();
@@ -1945,7 +1948,7 @@ describe('dnd', () => {
     const finishes: string[] = [];
     const { dnd, dispose } = setup();
     subscribe(dnd, 'finish', ({ op }) =>
-      finishes.push(`${op.pointerId}:${op.sourceId}`)
+      finishes.push(`${String(op.pointerId)}:${op.sourceId}`)
     );
 
     startDrag(dnd, {
@@ -2225,7 +2228,7 @@ describe('dnd', () => {
     )(secondEl) as () => void;
     const finishes: string[] = [];
     subscribe(dnd, 'finish', ({ op, reason }) =>
-      finishes.push(`${op.pointerId}:${op.sourceId}:${reason}`)
+      finishes.push(`${String(op.pointerId)}:${op.sourceId}:${reason}`)
     );
     const shape = { left: 0, top: 0, width: 50, height: 50 };
 
@@ -2886,6 +2889,60 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should cancel and clean up when the source data() throws on drop', () => {
+    let drops = 0;
+    let beforeDropCalls = 0;
+    const { dnd, droppable, sourceEl, detachSource, dispose } = setup([], {
+      onDrop: () => drops++,
+    });
+    detachSource();
+    const replacement = createDraggable(dnd, {
+      id: 'src',
+      data: () => {
+        throw new Error('source data unavailable');
+      },
+      onBeforeDrop: () => {
+        beforeDropCalls++;
+      },
+    });
+    drag(replacement)(sourceEl);
+
+    const sequence: string[] = [];
+    subscribe(dnd, 'start', () => sequence.push('start'));
+    subscribe(dnd, 'over', () => sequence.push('over'));
+    subscribe(dnd, 'beforeDrop', () => sequence.push('beforeDrop'));
+    subscribe(dnd, 'cancel', () => sequence.push('cancel'));
+    subscribe(dnd, 'finish', ({ reason }) => sequence.push(`finish:${reason}`));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(sequence).toEqual(['start', 'over']);
+    expect(isOver(droppable)).toBe(true);
+
+    expect(() => stopDrag(dnd, 1)).toThrow('source data unavailable');
+
+    expect(sequence).toEqual([
+      'start',
+      'over',
+      'beforeDrop',
+      'cancel',
+      'finish:cancel',
+    ]);
+    expect(drops).toBe(0);
+    expect(beforeDropCalls).toBe(0);
+    expect(status(dnd)).toBe('idle');
+    expect(operations(dnd).size).toBe(0);
+    expect(isDragged(replacement)).toBe(false);
+    expect(isOver(droppable)).toBe(false);
+
+    dispose();
+  });
+
   it('should target an element that is both the draggable and the droppable', () => {
     // Ported from dnd-kit's drag-event-order suite: a self-droppable
     // source still receives start before over.
@@ -3128,7 +3185,7 @@ describe('dnd', () => {
     targetEl.remove();
   });
 
-  it('should measure layoutRect from the layout box, ignoring transforms', () => {
+  it('should measure layoutRectOf from the layout box, ignoring transforms', () => {
     // Ported from dnd-kit's collision-geometry/animation-measurement
     // suites: in-flight transforms must not skew hit geometry.
     const parent = document.createElement('div');
@@ -3140,16 +3197,211 @@ describe('dnd', () => {
     parent.appendChild(child);
     document.body.appendChild(parent);
 
-    const layout = layoutRect(child);
+    const layout = layoutRectOf(child);
     expect(layout.left).toBe(210);
     expect(layout.top).toBe(120);
     expect(layout.width).toBe(50);
     expect(layout.height).toBe(40);
-    // The visual rect really is displaced — layoutRect is not just an
+    // The visual rect really is displaced — layoutRectOf is not just an
     // alias for getBoundingClientRect here.
     expect(child.getBoundingClientRect().left).toBe(360);
 
     parent.remove();
+  });
+
+  it('should measure layoutRectOf through nested scrollers and borders', () => {
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:100px;top:80px;width:300px;height:200px;' +
+      'border:7px solid;padding:5px;overflow:auto;';
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'width:600px;height:500px;';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'width:50px;height:40px;margin-left:13px;margin-top:11px;';
+    outer.append(spacer, target);
+    document.body.appendChild(outer);
+    outer.scrollTop = 135;
+    outer.scrollLeft = 22;
+
+    const layout = layoutRectOf(target);
+    const viewport = target.getBoundingClientRect();
+    expect(layout.left).toBe(viewport.left);
+    expect(layout.top).toBe(viewport.top);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(40);
+
+    outer.remove();
+  });
+
+  it('should keep fixed elements independent of ancestor scrolling', () => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    const scroller = document.createElement('div');
+    scroller.style.cssText =
+      'position:absolute;left:100px;top:80px;width:200px;height:150px;' +
+      'border:7px solid;overflow:auto;';
+    const inner = document.createElement('div');
+    inner.style.height = '800px';
+    const fixed = document.createElement('div');
+    fixed.style.cssText =
+      'position:fixed;left:20px;top:10px;width:50px;height:40px;';
+    scroller.append(inner, fixed);
+    document.body.append(spacer, scroller);
+    scroller.scrollTop = 100;
+    window.scrollTo(0, 200);
+
+    const layout = layoutRectOf(fixed);
+    expect(layout.left).toBe(20);
+    expect(layout.top).toBe(10);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(40);
+
+    window.scrollTo(0, 0);
+    spacer.remove();
+    scroller.remove();
+  });
+
+  it('should ignore only missing-pointer capture errors', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const setCapture = vi.spyOn(el, 'setPointerCapture');
+    const hasCapture = vi.spyOn(el, 'hasPointerCapture');
+    const releaseCapture = vi.spyOn(el, 'releasePointerCapture');
+
+    setCapture.mockImplementation(() => {
+      throw new DOMException('pointer is not active', 'NotFoundError');
+    });
+    expect(() => platform.capturePointer(el, 7)).not.toThrow();
+    setCapture.mockImplementation(() => {
+      throw new DOMException('pointer is inactive', 'InvalidStateError');
+    });
+    expect(() => platform.capturePointer(el, 7)).not.toThrow();
+    setCapture.mockImplementation(() => {
+      throw new DOMException('unsupported', 'NotSupportedError');
+    });
+    expect(() => platform.capturePointer(el, 7)).toThrow('unsupported');
+
+    hasCapture.mockReturnValue(false);
+    expect(() => platform.releasePointerCapture(el, 7)).not.toThrow();
+    expect(releaseCapture).not.toHaveBeenCalled();
+
+    hasCapture.mockReturnValue(true);
+    releaseCapture.mockImplementation(() => {
+      throw new DOMException('pointer is not active', 'NotFoundError');
+    });
+    expect(() => platform.releasePointerCapture(el, 7)).not.toThrow();
+    releaseCapture.mockImplementation(() => {
+      throw new DOMException('pointer is inactive', 'InvalidStateError');
+    });
+    expect(() => platform.releasePointerCapture(el, 7)).not.toThrow();
+    releaseCapture.mockImplementation(() => {
+      throw new DOMException('unexpected', 'NotSupportedError');
+    });
+    expect(() => platform.releasePointerCapture(el, 7)).toThrow('unexpected');
+
+    setCapture.mockRestore();
+    hasCapture.mockRestore();
+    releaseCapture.mockRestore();
+    el.remove();
+  });
+
+  it('should measure layoutRectOf with html/body margins, borders, padding and positioning', () => {
+    const htmlEl = document.documentElement;
+    const previousHtmlStyle = htmlEl.style.cssText;
+    const previousBodyStyle = document.body.style.cssText;
+    const target = document.createElement('div');
+    document.body.append(target);
+    const htmlBox = 'margin:10px;padding:8px;border:5px solid';
+    const bodyBox = 'margin:20px;border:10px solid;padding:5px';
+    const scenarios: Array<
+      [name: string, html: string, body: string, target: string]
+    > = [
+      ['plain', '', '', ''],
+      ['html margin', 'margin:10px', '', ''],
+      ['body margin', '', 'margin:20px', ''],
+      ['static box model', htmlBox, bodyBox, 'margin:7px'],
+      [
+        'relative body with offsets',
+        htmlBox,
+        `${bodyBox};position:relative;left:7px;top:9px`,
+        'position:relative;left:15px;top:25px',
+      ],
+      [
+        'relative body margins',
+        htmlBox,
+        `${bodyBox};position:relative`,
+        'margin:7px',
+      ],
+      [
+        'sticky body',
+        htmlBox,
+        `${bodyBox};position:sticky;top:10px`,
+        'margin:7px',
+      ],
+      [
+        'absolute body',
+        htmlBox,
+        `${bodyBox};position:absolute;left:7px;top:9px`,
+        'position:absolute;left:15px;top:25px;margin:7px',
+      ],
+      [
+        'fixed body',
+        htmlBox,
+        `${bodyBox};position:fixed;left:7px;top:9px`,
+        'position:fixed;left:15px;top:25px;margin:7px',
+      ],
+    ];
+
+    function transformTranslation(element: Element): { x: number; y: number } {
+      const transform = getComputedStyle(element).transform;
+      if (!transform || transform === 'none') {
+        return { x: 0, y: 0 };
+      }
+      const matrix2d = /^matrix\(([^)]+)\)$/.exec(transform);
+      if (matrix2d) {
+        const values = matrix2d[1].split(',').map(Number);
+        return { x: values[4] ?? 0, y: values[5] ?? 0 };
+      }
+      const matrix3d = /^matrix3d\(([^)]+)\)$/.exec(transform);
+      if (matrix3d) {
+        const values = matrix3d[1].split(',').map(Number);
+        return { x: values[12] ?? 0, y: values[13] ?? 0 };
+      }
+      return { x: 0, y: 0 };
+    }
+
+    const mismatches: string[] = [];
+    try {
+      for (const [name, htmlCss, bodyCss, targetCss] of scenarios) {
+        htmlEl.style.cssText = htmlCss;
+        document.body.style.cssText = bodyCss;
+        target.style.cssText = `${targetCss};width:50px;height:40px`;
+        window.scrollTo(0, 0);
+        const viewport = target.getBoundingClientRect();
+        const htmlOffset = transformTranslation(htmlEl);
+        const bodyOffset = transformTranslation(document.body);
+        const expectedLeft = viewport.left - htmlOffset.x - bodyOffset.x;
+        const expectedTop = viewport.top - htmlOffset.y - bodyOffset.y;
+        const layout = layoutRectOf(target);
+        if (
+          Math.abs(layout.left - expectedLeft) > 0.01 ||
+          Math.abs(layout.top - expectedTop) > 0.01 ||
+          layout.width !== 50 ||
+          layout.height !== 40
+        ) {
+          mismatches.push(
+            `${name}: expected ${expectedLeft},${expectedTop} (50x40), got ${layout.left},${layout.top} (${layout.width}x${layout.height})`
+          );
+        }
+      }
+    } finally {
+      htmlEl.style.cssText = previousHtmlStyle;
+      document.body.style.cssText = previousBodyStyle;
+      target.remove();
+      window.scrollTo(0, 0);
+    }
+    expect(mismatches).toEqual([]);
   });
 
   // ── Ported from dnd-kit's pointer/keyboard sensor suites,
@@ -3539,6 +3791,54 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should suppress text selection on draggables and handles, restoring only unchanged values', () => {
+    const { draggable, sourceEl, detachSource, dispose } = setup([
+      pointerSensor(),
+    ]);
+    expect(sourceEl.style.userSelect).toBe('none');
+    // The original empty value is restored when detached unchanged.
+    detachSource();
+    expect(sourceEl.style.userSelect).toBe('');
+
+    // A previous non-default value is captured and restored on detach.
+    sourceEl.style.userSelect = 'text';
+    const detachText = drag(draggable)(sourceEl) as () => void;
+    expect(sourceEl.style.userSelect).toBe('none');
+    detachText();
+    expect(sourceEl.style.userSelect).toBe('text');
+
+    // Consumer changes made while bound survive detach.
+    sourceEl.style.userSelect = '';
+    const detachChanged = drag(draggable)(sourceEl) as () => void;
+    expect(sourceEl.style.userSelect).toBe('none');
+    sourceEl.style.userSelect = 'text';
+    detachChanged();
+    expect(sourceEl.style.userSelect).toBe('text');
+
+    // Handles get the same management.
+    sourceEl.style.userSelect = '';
+    const detachForHandle = drag(draggable)(sourceEl) as () => void;
+    const handleEl = document.createElement('span');
+    handleEl.style.userSelect = 'all';
+    document.body.appendChild(handleEl);
+    const detachHandle = dragHandle(draggable)(handleEl) as () => void;
+    expect(handleEl.style.userSelect).toBe('none');
+    expect(sourceEl.style.userSelect).toBe('none');
+    detachHandle();
+    expect(handleEl.style.userSelect).toBe('all');
+
+    // A handle value changed while bound is left alone on detach.
+    const detachChangedHandle = dragHandle(draggable)(handleEl) as () => void;
+    expect(handleEl.style.userSelect).toBe('none');
+    handleEl.style.userSelect = 'auto';
+    detachChangedHandle();
+    expect(handleEl.style.userSelect).toBe('auto');
+
+    detachForHandle();
+    handleEl.remove();
+    dispose();
+  });
+
   it('should move a keyboard drag in all four directions, ×4 with Shift', () => {
     const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 20 })]);
 
@@ -3591,7 +3891,9 @@ describe('dnd', () => {
     const region = document.querySelector('[aria-live]');
     expect(region?.getAttribute('aria-live')).toBe('polite');
     expect(region?.getAttribute('aria-atomic')).toBe('true');
-    expect(region?.textContent).toContain('Picked up');
+    expect(region?.textContent).toContain('Picked up src');
+    expect(region?.textContent).toContain('arrow keys');
+    expect(region?.textContent).toContain('Escape');
 
     fireKey(sourceEl, 'ArrowRight');
     fireKey(sourceEl, 'ArrowRight');
@@ -3606,9 +3908,77 @@ describe('dnd', () => {
     expect(region?.textContent).toBe('Over dst');
 
     fireKey(sourceEl, ' ');
-    expect(region?.textContent).toBe('Dropped');
+    expect(region?.textContent).toBe('Dropped src on dst');
     expect(status(dnd)).toBe('idle');
 
+    dispose();
+  });
+
+  it('should use accessible labels in keyboard announcements', () => {
+    const { sourceEl, targetEl, dispose } = setup([
+      keyboardSensor({ step: 100 }),
+    ]);
+    sourceEl.setAttribute('aria-label', 'Card A');
+    targetEl.setAttribute('aria-label', 'Column B');
+
+    fireKey(sourceEl, ' ');
+    const region = document.querySelector('[aria-live]');
+    expect(region?.textContent).toContain('Picked up Card A');
+    expect(region?.textContent).not.toContain('src');
+
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowDown');
+    expect(region?.textContent).toBe('Over Column B');
+
+    fireKey(sourceEl, 'Escape');
+    expect(region?.textContent).toBe('Cancelled Card A over Column B');
+    dispose();
+  });
+
+  it('should announce no-op keys only while dragging and suppress duplicate text', () => {
+    const messages: string[] = [];
+    const dndPlatform = {
+      ...platform,
+      createAnnouncer: () => ({
+        announce: (message: string) => messages.push(message),
+        dispose: () => {},
+      }),
+    };
+    const { sourceEl, dispose } = setup(
+      [keyboardSensor({ step: 100 })],
+      {},
+      dndPlatform
+    );
+
+    // Idle keyboard input that is not a pickup is a no-op (no live region).
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(document.body, 'Escape');
+    expect(messages).toEqual([]);
+
+    fireKey(sourceEl, ' ');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('Picked up src');
+
+    // Moving out and further out emits `over` only once; the repeated
+    // "No target" text is suppressed.
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowRight');
+    expect(messages.filter((message) => message === 'No target')).toHaveLength(
+      1
+    );
+    fireKey(sourceEl, 'ArrowLeft');
+    fireKey(sourceEl, 'ArrowRight');
+    expect(messages.filter((message) => message === 'No target')).toHaveLength(
+      2
+    );
+
+    fireKey(document.body, 'Escape');
+    expect(messages.at(-1)).toBe('Cancelled src');
     dispose();
   });
 
@@ -3636,12 +4006,51 @@ describe('dnd', () => {
 
     fireKey(disabledEl, ' ');
     expect(status(dnd)).toBe('idle');
+    expect(document.querySelector('[aria-live]')?.textContent).toBe(
+      'disabled-src is disabled'
+    );
 
     const child = document.createElement('span');
     sourceEl.appendChild(child);
     fireKey(child, ' ');
     expect(status(dnd)).toBe('dragging');
     fireKey(sourceEl, 'Escape');
+
+    dispose();
+    disabledEl.remove();
+  });
+
+  it('should announce every repeated disabled keyboard pickup attempt', () => {
+    const messages: string[] = [];
+    const dndPlatform = {
+      ...platform,
+      createAnnouncer: () => ({
+        announce: (message: string) => messages.push(message),
+        dispose: () => {},
+      }),
+    };
+    const { dnd, dispose } = setup([keyboardSensor()], {}, dndPlatform);
+    const disabledEl = document.createElement('div');
+    disabledEl.style.cssText =
+      'position:absolute;left:300px;top:0;width:50px;height:50px;';
+    document.body.appendChild(disabledEl);
+    drag(
+      createDraggable(dnd, {
+        id: 'locked',
+        data: () => ({ value: 1 }),
+        disabled: () => true,
+      })
+    )(disabledEl);
+
+    fireKey(disabledEl, ' ');
+    fireKey(disabledEl, 'Enter');
+    fireKey(disabledEl, ' ');
+    expect(status(dnd)).toBe('idle');
+    expect(messages).toEqual([
+      'locked is disabled',
+      'locked is disabled',
+      'locked is disabled',
+    ]);
 
     dispose();
     disabledEl.remove();

@@ -48,6 +48,7 @@ function publicSpecifier(specifier: string): string {
 // name for display.
 export function shikiImport(): Plugin {
   const virtualModulePrefix = '\0shiki:';
+  const virtualModuleSuffix = '.shiki.js';
   let root = process.cwd();
   return {
     name: 'vite-plugin-shiki-import',
@@ -59,15 +60,23 @@ export function shikiImport(): Plugin {
       if (source.startsWith(virtualModulePrefix)) {
         return source;
       }
-      if (source.endsWith('?shiki')) {
-        const [sourcePath] = source.split('?');
+      const queryIndex = source.indexOf('?');
+      if (queryIndex === -1) {
+        return null;
+      }
+      const [sourcePath, query] = [
+        source.slice(0, queryIndex),
+        source.slice(queryIndex + 1),
+      ];
+      if (query.split('&').includes('shiki')) {
+        let resolvedPath = sourcePath;
         if (
           importer &&
-          (sourcePath.startsWith('./') || sourcePath.startsWith('../'))
+          (resolvedPath.startsWith('./') || resolvedPath.startsWith('../'))
         ) {
-          source = path.resolve(path.dirname(importer), sourcePath);
+          resolvedPath = path.resolve(path.dirname(importer), resolvedPath);
         }
-        return `${virtualModulePrefix}${source}.shiki.js`;
+        return `${virtualModulePrefix}${resolvedPath}${virtualModuleSuffix}`;
       }
       return null;
     },
@@ -75,7 +84,11 @@ export function shikiImport(): Plugin {
       if (!id.startsWith(virtualModulePrefix)) {
         return null;
       }
-      const filePath = id.slice(virtualModulePrefix.length, -9);
+      const filePath = id.slice(
+        virtualModulePrefix.length,
+        -virtualModuleSuffix.length
+      );
+      this.addWatchFile(filePath);
       try {
         const code = (await readFile(filePath, 'utf-8')).replace(
           /(from\s+['"])([^'"]+)(['"])/g,

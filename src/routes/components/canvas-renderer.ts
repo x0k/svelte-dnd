@@ -1162,11 +1162,31 @@ export function rectOf(element: CanvasElement): Rect {
   };
 }
 
+function isMissingPointerError(error: unknown): boolean {
+  return (
+    typeof DOMException !== 'undefined' &&
+    error instanceof DOMException &&
+    (error.name === 'NotFoundError' || error.name === 'InvalidStateError')
+  );
+}
+
 export function capturePointer(
   element: CanvasElement,
   pointerId: number
 ): void {
-  sceneOf(element)?.canvas.setPointerCapture(pointerId);
+  const canvas = sceneOf(element)?.canvas;
+  if (!canvas) {
+    return;
+  }
+  try {
+    canvas.setPointerCapture(pointerId);
+  } catch (error) {
+    // Match the DOM adapter contract: synthetic/finished pointers have no
+    // active capture, while unexpected failures still propagate.
+    if (!isMissingPointerError(error)) {
+      throw error;
+    }
+  }
 }
 
 export function releasePointerCapture(
@@ -1174,8 +1194,15 @@ export function releasePointerCapture(
   pointerId: number
 ): void {
   const canvas = sceneOf(element)?.canvas;
-  if (canvas?.hasPointerCapture(pointerId)) {
+  if (!canvas?.hasPointerCapture(pointerId)) {
+    return;
+  }
+  try {
     canvas.releasePointerCapture(pointerId);
+  } catch (error) {
+    if (!isMissingPointerError(error)) {
+      throw error;
+    }
   }
 }
 
@@ -1185,6 +1212,28 @@ export function touchActionOf(element: CanvasElement): string {
 
 export function setTouchAction(element: CanvasElement, value: string): void {
   element.attributes['touch-action'] = value;
+}
+
+export function userSelectOf(element: CanvasElement): string {
+  return attributeString(element, 'user-select');
+}
+
+export function setUserSelect(element: CanvasElement, value: string): void {
+  element.attributes['user-select'] = value;
+}
+
+export function setStyles(
+  element: CanvasElement,
+  styles: Readonly<Record<string, string>>
+): void {
+  const values = { ...styleValues(element), ...styles };
+  renderer.setAttribute(
+    element,
+    'style',
+    Object.entries(values)
+      .map(([name, value]) => `${name}:${value}`)
+      .join(';')
+  );
 }
 
 export function cloneElement(element: CanvasElement): CanvasElement {

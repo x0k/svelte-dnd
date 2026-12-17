@@ -30,12 +30,12 @@ const dnd = createDnd({
 });
 ```
 
-Geometry helpers on the collision subpath: `midpoint(rect)` and `insertionIndex(point, rects, axis?)` (first rect whose midpoint is past the point, for precise placement) — these are platform-abstract and work on any measured rects. The DOM platform adds `layoutRect(el)` at `@x0k/svelte-dnd/platforms/dom` (layout box ignoring CSS transforms — use instead of `getBoundingClientRect` for hit tests while FLIP animations are in flight).
+Geometry helpers on the collision subpath: `midpoint(rect)` and `insertionIndex(point, rects, axis?)` (first rect whose midpoint is past the point, for precise placement) — these are platform-abstract and work on any measured rects. The DOM platform adds `layoutRectOf(el)` at `@x0k/svelte-dnd/platforms/dom` (layout box ignoring CSS transforms — use instead of `getBoundingClientRect` for hit tests while FLIP animations are in flight).
 
 ```ts
 import { insertionIndex } from '@x0k/svelte-dnd/collision';
-import { layoutRect } from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom';
 
-const rect = layoutRect(el);
+const rect = layoutRectOf(el);
 const index = insertionIndex(point, rects, 'y');
 ```
