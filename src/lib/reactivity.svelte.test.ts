@@ -2,8 +2,21 @@ import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
+import HandleProbe from '../test-fixtures/HandleProbe.svelte';
 import ReactiveProbe from '../test-fixtures/ReactiveProbe.svelte';
-import { createDnd, createDroppable, drop, elementOf } from './index.ts';
+import {
+  createDnd,
+  createDraggable,
+  createDroppable,
+  drag,
+  drop,
+  elementOf,
+  moveDrag,
+  startDrag,
+  status,
+  stopDrag,
+  updateShape,
+} from './index.ts';
 import * as platform from './platforms/dom.ts';
 
 function fire(
@@ -48,6 +61,21 @@ describe('template reactivity', () => {
     await expect.element(item).toHaveAttribute('data-dragged', 'false');
   });
 
+  it('should mount dragHandle attachments without effect loops', async () => {
+    const { getByTestId } = render(HandleProbe);
+    const item = getByTestId('item');
+    const handle = getByTestId('handle');
+
+    await expect.element(item).toHaveAttribute('data-dragged', 'false');
+
+    fire(handle.element(), 'pointerdown', 10, 10);
+    fire(window, 'pointermove', 20, 20);
+    await expect.element(item).toHaveAttribute('data-dragged', 'true');
+
+    fire(window, 'pointerup', 20, 20);
+    await expect.element(item).toHaveAttribute('data-dragged', 'false');
+  });
+
   it('should track element attachment reactively', async () => {
     const dnd = createDnd({
       platform,
@@ -71,5 +99,39 @@ describe('template reactivity', () => {
     expect(seen).toEqual([el, undefined]);
 
     stop();
+  });
+
+  it('should keep drag actions callable from tracking contexts', async () => {
+    const dnd = createDnd({ platform });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => 'payload',
+    });
+    const el = document.createElement('div');
+    const detach = drag(draggable)(el) as () => void;
+
+    let runs = 0;
+    const stop = $effect.root(() => {
+      $effect(() => {
+        runs++;
+        const op = startDrag(dnd, {
+          pointerId: 1,
+          sourceId: 'src',
+          point: { x: 10, y: 10 },
+          shape: { left: 0, top: 0, width: 50, height: 50 },
+        });
+        moveDrag(dnd, 1, { x: 20, y: 20 });
+        updateShape(op, { left: 1, top: 1, width: 60, height: 60 });
+        stopDrag(dnd, 1, { canceled: true });
+      });
+    });
+
+    await tick();
+    expect(runs).toBe(1);
+    expect(status(dnd)).toBe('idle');
+
+    stop();
+    detach();
+    dnd[Symbol.dispose]();
   });
 });

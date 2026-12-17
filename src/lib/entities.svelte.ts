@@ -1,8 +1,11 @@
 import {
+  notifyHandlesChanged,
   registerDraggable,
   registerDroppable,
+  registerHandle,
   unregisterDraggable,
   unregisterDroppable,
+  unregisterHandle,
 } from './dnd.svelte.ts';
 import { INTERNALS, OWNER, PLATFORM, STATE } from './internals.ts';
 import type {
@@ -157,9 +160,8 @@ export function dragHandle<Item extends Data, Data, Plat extends AnyPlatform>(
 ): EntityAttachment<PlatformElement<Plat>> {
   return (node) => {
     const dnd = draggable[OWNER];
-    const internals = dnd[INTERNALS];
-    internals.addHandle(draggable.id, node);
-    internals.notifyHandlesChanged(currentDraggable(draggable));
+    registerHandle(dnd, draggable.id, node);
+    notifyHandlesChanged(dnd, draggable);
     return () => {
       // Context disposal clears all runtime state; late attachment cleanup
       // is a no-op and must not notify after teardown.
@@ -167,8 +169,8 @@ export function dragHandle<Item extends Data, Data, Plat extends AnyPlatform>(
       if (current.disposed) {
         return;
       }
-      if (current.removeHandle(draggable.id, node)) {
-        current.notifyHandlesChanged(currentDraggable(draggable));
+      if (unregisterHandle(dnd, draggable.id, node)) {
+        notifyHandlesChanged(dnd, draggable);
       }
     };
   };
