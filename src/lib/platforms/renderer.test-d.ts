@@ -18,6 +18,7 @@ import {
   type SelectorCapabilities,
   type TextContentOf,
   type TouchActionCapabilities,
+  type UserSelectCapabilities,
 } from '../index.ts';
 import { resolveTarget } from '../targeting.ts';
 import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';
@@ -76,7 +77,8 @@ type PointerCapabilities = PointerDownCapabilities<ElementNode> &
   SelectorCapabilities<ElementNode> &
   ContainmentCapabilities<ElementNode> &
   PointerCaptureCapabilities<ElementNode> &
-  TouchActionCapabilities<ElementNode>;
+  TouchActionCapabilities<ElementNode> &
+  UserSelectCapabilities<ElementNode>;
 
 const onPointerDown: OnPointerDown<ElementNode> = () => () => {};
 const onPointerMove: GlobalPointerCapabilities<ElementNode>['onPointerMove'] =
@@ -95,6 +97,10 @@ const releasePointerCapture: PointerCaptureCapabilities<ElementNode>['releasePoi
 const touchActionOf: TouchActionCapabilities<ElementNode>['touchActionOf'] =
   () => '';
 const setTouchAction: TouchActionCapabilities<ElementNode>['setTouchAction'] =
+  () => {};
+const userSelectOf: UserSelectCapabilities<ElementNode>['userSelectOf'] = () =>
+  '';
+const setUserSelect: UserSelectCapabilities<ElementNode>['setUserSelect'] =
   () => {};
 
 test('renderer platform matches Svelte Renderer and derives capabilities', () => {
@@ -149,6 +155,8 @@ test('onPointerDown is conditionally required', () => {
     releasePointerCapture,
     touchActionOf,
     setTouchAction,
+    userSelectOf,
+    setUserSelect,
   });
   expectTypeOf(full).toExtend<PointerCapabilities>();
 });

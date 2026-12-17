@@ -170,7 +170,7 @@ test('createDnd type inference', () => {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
     resolveTarget: platform.resolveTarget,
-    layoutRectOf: platform.layoutRect,
+    layoutRectOf: platform.layoutRectOf,
   };
   const cherryPicked = createDnd({
     platform: cherryPlatform,

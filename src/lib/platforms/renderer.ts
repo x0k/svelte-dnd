@@ -55,6 +55,7 @@ import type {
   TextContentOf,
   TouchActionCapabilities,
   TreeMutationCapabilities,
+  UserSelectCapabilities,
 } from '../model.ts';
 import { resolveTarget as genericResolveTarget } from '../targeting.ts';
 
@@ -81,6 +82,7 @@ type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   SelectorCapabilities<El> &
   PointerCaptureCapabilities<El> &
   TouchActionCapabilities<El> &
+  UserSelectCapabilities<El> &
   KeyDownCapabilities<El> &
   KeyUpCapabilities<El> &
   FocusCapabilities<El> &

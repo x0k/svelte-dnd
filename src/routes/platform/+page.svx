@@ -41,7 +41,7 @@ const dnd = createDnd({
 });
 ```
 
-`layoutRect` (the same function under its short name) is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability.
+`layoutRectOf` is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability.
 
 ## Capability groups
 
@@ -49,7 +49,7 @@ Beyond the core port, platform capabilities are small capability groups (`model.
 
 | Requirement | Used by |
 | --- | --- |
-| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `TouchActionCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
+| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `TouchActionCapabilities` + `UserSelectCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
 | `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
 | `CloneCapabilities` + `RootElementCapabilities` + `AttributeTraversalCapabilities` + `ClassCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` + `AttributeWriteCapabilities` | `ghost` |
 | `ScrollCapabilities` | `autoscroll` |

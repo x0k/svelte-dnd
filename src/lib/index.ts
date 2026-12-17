@@ -148,6 +148,7 @@ export type {
   SetAttribute,
   SetStyles,
   SetTouchAction,
+  SetUserSelect,
   Shape,
   StartOperationInit,
   StopOperationOptions,
@@ -161,5 +162,7 @@ export type {
   TouchActionOf,
   TreeMutationCapabilities,
   Unsubscribe,
+  UserSelectCapabilities,
+  UserSelectOf,
   ViewportRect,
 } from './model.ts';

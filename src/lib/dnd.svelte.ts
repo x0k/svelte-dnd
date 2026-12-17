@@ -685,6 +685,12 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
  * (the outer stop owns it). The `finish` reason reflects the actual
  * outcome: `'drop'` only once drop delivery has begun, `'cancel'` if a
  * hook throws before that point.
+ *
+ * The source's `data()` provider is read after `beforeDrop` passes and
+ * before `onBeforeDrop`. If it throws (as the sortable preset does when
+ * its item was removed from the lists), `cancel` is emitted, the error
+ * propagates to the caller, and the operation still cleans up and emits
+ * `finish` with reason `'cancel'`.
  */
 export function stopDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -768,7 +774,16 @@ export function stopDrag<Data, Plat extends AnyPlatform>(
 
       if (reason === 'drop' && targetEntity) {
         const dropTarget = targetEntity;
-        const data = sourceEntity[STATE].data?.() as Data;
+        let data: Data;
+        try {
+          data = sourceEntity[STATE].data?.() as Data;
+        } catch (error) {
+          // No payload means no drop: report the cancellation before
+          // surfacing the source provider's error, while finally still
+          // removes the operation and emits `finish:cancel`.
+          emit(dnd, { type: 'cancel', op, event: opts.event });
+          throw error;
+        }
         sourceEntity[STATE].options.onBeforeDrop?.({
           data,
           draggable: sourceEntity,

@@ -254,6 +254,9 @@ export function keyboardSensor(
           return;
         }
         if (isDisabled(draggable)) {
+          // Every disabled pickup attempt is feedback for a new key press,
+          // so it speaks even when the text matches the previous attempt.
+          lastAnnouncement = undefined;
           announce(`${labelOf(draggable.id, draggable)} is disabled`);
           return;
         }

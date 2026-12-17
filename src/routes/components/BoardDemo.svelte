@@ -48,7 +48,7 @@
   });
 
   // Multi-list sortable preset: live precise reorder across and within
-  // columns, with snapshot/restore on cancel handled by the preset.
+  // columns, with per-drag cancel restore handled by the preset.
   const sortable = createSortableLists(dnd, {
     lists: () => columns,
     onListsChange: (next) => {

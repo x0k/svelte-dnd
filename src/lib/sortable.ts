@@ -73,9 +73,11 @@ export interface SortableCommonOptions {
   axis?: 'x' | 'y';
   /**
    * Reorder live while dragging (default), or only at drop when false.
-   * Live, the preview also reverts to the snapshot as soon as the
-   * pointer is over no droppable. Either way a cancel (Escape, release
-   * with no target) restores the order snapshot taken at drag start.
+   * Live, the preview also reverts the dragged item to its original slot
+   * as soon as the pointer is over no droppable. Either way a cancel
+   * (Escape, release with no target) restores only the canceled drag's
+   * item to its original list and index, preserving other concurrent
+   * drags' reorders.
    */
   live?: boolean;
 }
@@ -94,11 +96,12 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
     droppable: Droppable<Item, Item, Plat>;
   };
   /**
-   * Unsubscribes the snapshot/restore handlers. Call when tearing down,
-   * **before** disposing the context in `onDestroy` (disposing the
-   * context first would fire these handlers during teardown); the
-   * handlers are otherwise tied to the context's lifetime. Mirrors
-   * `Dnd` disposal: `using sortable = createSortableList(...)` also works.
+   * Unsubscribes the handlers that track per-drag origins and restore
+   * canceled drags. Call when tearing down, **before** disposing the
+   * context in `onDestroy` (disposing the context first would fire these
+   * handlers during teardown); the handlers are otherwise tied to the
+   * context's lifetime. Mirrors `Dnd` disposal: `using sortable =
+   * createSortableList(...)` also works.
    */
   [Symbol.dispose](): void;
 }
@@ -204,7 +207,7 @@ function createSortableCore<
   // method on the platform object below (`this` preserved for
   // method-style platforms).
   const platform = platformOf(dnd);
-  function layoutRect(el: El): Rect {
+  function layoutRectOf(el: El): Rect {
     return platform.layoutRectOf(el);
   }
 
@@ -318,7 +321,7 @@ function createSortableCore<
       // against (and its droppable is ineligible) — exclude it.
       if (el && platform.isAttached(el)) {
         candidates.push(candidate);
-        rects.push(layoutRect(el));
+        rects.push(layoutRectOf(el));
       }
     }
     const index = insertionIndex(currentPointOf(op), rects, axis);
@@ -357,7 +360,7 @@ function createSortableCore<
       if (!el) {
         return null;
       }
-      const rect = layoutRect(el);
+      const rect = layoutRectOf(el);
       const inside = rectContains(input, rect);
       if (inside !== null) {
         return inside;

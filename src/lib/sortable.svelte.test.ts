@@ -41,7 +41,7 @@ function box(
 }
 
 describe('sortable (single list)', () => {
-  it('reorders live by midpoint and restores the snapshot on cancel', () => {
+  it('reorders live by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
     const dnd = createDnd<Item, typeof platform>({
@@ -89,7 +89,7 @@ describe('sortable (single list)', () => {
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['b', 'a', 'c']);
 
-    // Cancel: snapshot taken at start is restored.
+    // Cancel: the dragged item returns to its drag-start slot.
     start(2, 'a');
     moveDrag(dnd, 2, { x: 10, y: 160 });
     expect(ids(items)).toEqual(['b', 'c', 'a']);
@@ -124,7 +124,7 @@ describe('sortable (single list)', () => {
 });
 
 describe('sortable (multi list)', () => {
-  it('moves items across lists live, into empty lists, and restores on cancel', () => {
+  it('moves items across lists live, into empty lists, and restores the dragged item on cancel', () => {
     let lists: Record<string, Item[]> = {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }, { id: 'd' }],
@@ -196,7 +196,7 @@ describe('sortable (multi list)', () => {
     // Dragging well out of every list: no targetOf(even straight below
     // a list, still x-aligned — the past-the-end overshoot is bounded
     // to half the dragged shape's 50px height), no list highlighted,
-    // and the live preview reverts to the snapshot while still
+    // and the live preview reverts the dragged item while still
     // dragging instead of lingering in its last slot. Re-entering
     // re-places; releasing outside cancels.
     // (State here: left [b], right [c, d, a].)
@@ -299,6 +299,54 @@ describe('sortable reserved droppable ids', () => {
   });
 });
 
+describe('sortable (removed item)', () => {
+  it('surfaces the removed-item error on drop and still cancels/cleans up', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+    });
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+    const sequence: string[] = [];
+    subscribe(dnd, 'cancel', () => sequence.push('cancel'));
+    subscribe(dnd, 'drop', () => sequence.push('drop'));
+    subscribe(dnd, 'finish', ({ reason }) => sequence.push(`finish:${reason}`));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+
+    // Remove the item from the lists while its drag is still active and
+    // its descriptor is still attached.
+    items = items.filter((item) => item.id !== 'a');
+    expect(() => stopDrag(dnd, 1)).toThrow(/no longer in the lists/);
+
+    expect(sequence).toEqual(['cancel', 'finish:cancel']);
+    expect(ids(items)).toEqual(['b', 'c']);
+    expect(operation(dnd)).toBeUndefined();
+    expect(isOver(sortable.item({ id: 'b' }).droppable)).toBe(false);
+
+    for (const cleanup of cleanups) cleanup();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+});
+
 // ── Ported from other libraries' sortable suites ──
 //
 // dnd-kit (sortable-horizontal), pragmatic-drag-and-drop hitbox/reorder,
@@ -325,7 +373,7 @@ function attachItems(
 }
 
 describe('sortable (horizontal axis)', () => {
-  it('reorders right and left by midpoint and restores on cancel', () => {
+  it('reorders right and left by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd<Item, typeof platform>({
       platform,
@@ -482,7 +530,7 @@ describe('sortable (multi list, transfer then reorder)', () => {
     expect(ids(lists['right'] ?? [])).toEqual(['a', 'b', 'c']);
 
     // And back: c from right to the (now empty) left list, then cancel
-    // restores both lists to the drag-start snapshot.
+    // restores c to the right list at its drag-start index.
     start(2, 'c');
     moveDrag(dnd, 2, { x: 10, y: 10 });
     expect(ids(lists['left'] ?? [])).toEqual(['c']);
@@ -498,7 +546,7 @@ describe('sortable (multi list, transfer then reorder)', () => {
 });
 
 describe('sortable (cancel interactions)', () => {
-  it('restores the snapshot when beforeDrop vetoes the drop', () => {
+  it('restores the dragged item when beforeDrop vetoes the drop', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
     const dnd = createDnd<Item, typeof platform>({
@@ -530,7 +578,7 @@ describe('sortable (cancel interactions)', () => {
     moveDrag(dnd, 1, { x: 10, y: 160 });
     expect(ids(items)).toEqual(['b', 'c', 'a']);
     // The veto downgrades the stop to a cancel, so the live preview is
-    // rolled back to the snapshot instead of being committed.
+    // rolled back to the dragged item's origin instead of being committed.
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['a', 'b', 'c']);
     expect(changes.at(-1)).toBe('a,b,c');
@@ -540,7 +588,55 @@ describe('sortable (cancel interactions)', () => {
     dnd[Symbol.dispose]();
   });
 
-  it('no longer restores on cancel after the sortable is disposed', () => {
+  it('preserves another concurrent drag reorder when one drag cancels', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+    const dnd = createDnd<Item, typeof platform>({
+      platform,
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+    });
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+    const start = (pointerId: number, sourceId: string) =>
+      startDrag(dnd, {
+        pointerId,
+        sourceId,
+        point: { x: 10, y: 10 },
+        shape: { left: 0, top: 0, width: 100, height: 50 },
+      });
+
+    // Drag 1 moves a before c: [b, a, c, d].
+    start(1, 'a');
+    moveDrag(dnd, 1, { x: 10, y: 130 });
+    expect(ids(items)).toEqual(['b', 'a', 'c', 'd']);
+
+    // Drag 2 moves d to the front: [d, b, a, c].
+    start(2, 'd');
+    moveDrag(dnd, 2, { x: 10, y: 58 });
+    expect(ids(items)).toEqual(['d', 'b', 'a', 'c']);
+
+    // Canceling drag 1 restores only a to its original index, keeping
+    // drag 2's reorder of d.
+    stopDrag(dnd, 1, { canceled: true });
+    expect(ids(items)).toEqual(['a', 'd', 'b', 'c']);
+
+    // Canceling drag 2 then restores d to its drag-start index.
+    stopDrag(dnd, 2, { canceled: true });
+    expect(ids(items)).toEqual(['a', 'b', 'c', 'd']);
+
+    for (const cleanup of cleanups) cleanup();
+    dnd[Symbol.dispose]();
+  });
+
+  it('no longer restores the dragged item on cancel after the sortable is disposed', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd<Item, typeof platform>({
       platform,
@@ -569,7 +665,7 @@ describe('sortable (cancel interactions)', () => {
     // The droppable hooks themselves still place live…
     moveDrag(dnd, 1, { x: 10, y: 160 });
     expect(ids(items)).toEqual(['b', 'c', 'a']);
-    // …but with the snapshot/restore handlers unsubscribed, a cancel
+    // …but with the origin/restore handlers unsubscribed, a cancel
     // no longer rolls the preview back.
     stopDrag(dnd, 1, { canceled: true });
     expect(ids(items)).toEqual(['b', 'c', 'a']);

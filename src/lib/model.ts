@@ -305,6 +305,8 @@ export type ReleasePointerCapture<El> = (
 ) => void;
 export type TouchActionOf<El> = (element: El) => string;
 export type SetTouchAction<El> = (element: El, value: string) => void;
+export type UserSelectOf<El> = (element: El) => string;
+export type SetUserSelect<El> = (element: El, value: string) => void;
 
 export type AttributeOf<El> = (element: El, name: string) => string | null;
 export type SetAttribute<El> = (
@@ -389,6 +391,12 @@ export interface PointerCaptureCapabilities<El> {
 export interface TouchActionCapabilities<El> {
   touchActionOf: TouchActionOf<El>;
   setTouchAction: SetTouchAction<El>;
+}
+
+/** User-select style accessors. */
+export interface UserSelectCapabilities<El> {
+  userSelectOf: UserSelectOf<El>;
+  setUserSelect: SetUserSelect<El>;
 }
 
 /** Key-down subscriptions on an element or globally. */

@@ -92,7 +92,7 @@ export const closestCenter: CollisionDetector = ({ point }, rect) => {
 // ── Geometry helpers ──
 //
 // These are platform-abstract: they work on any rect-like values a
-// platform measures. The DOM-specific layout measurement (`layoutRect`)
+// platform measures. The DOM-specific layout measurement (`layoutRectOf`)
 // lives in the DOM platform adapter (`platforms/dom`), not here.
 
 /** Centre point of a rect. */

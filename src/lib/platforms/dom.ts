@@ -9,9 +9,10 @@
 // or cherry-pick: `platform: { rectOf, isAttached, resolveTarget, layoutRectOf }`
 // for sortable, plus the functions for the groups your plugins require
 // (autoscroll: the scroll functions; pointer-sensor: the pointer/key/click
-// subscriptions, `closest`/`contains`, pointer capture and touch-action
-// functions; keyboard-sensor: key subscriptions, attribute/text/tabindex/
-// focus functions and `createAnnouncer`; ghost: the clone/feedback ones).
+// subscriptions, `closest`/`contains`, pointer capture and touch-action/
+// user-select functions; keyboard-sensor: key subscriptions, attribute/text/
+// tabindex/focus functions and `createAnnouncer`; ghost: the clone/feedback
+// ones).
 // Every export is named after the platform capability key it implements
 // (see the capability groups in `model.ts`).
 // To customize targeting, override `resolveTarget` on the platform
@@ -57,10 +58,12 @@ import type {
   SetAttribute,
   SetStyles,
   SetTouchAction,
+  SetUserSelect,
   TabIndexOf,
   TextContentOf,
   TouchActionOf,
   Unsubscribe,
+  UserSelectOf,
   ViewportRect,
 } from '../model.ts';
 import {
@@ -91,11 +94,11 @@ export const isAttached: IsAttached<HTMLElement> = (element) =>
  * wrong element (or none). The layout slot is what a pointer is
  * logically over — and what the final layout will be.
  *
- * Layout geometry is derived from the transform-free `offset*` chain
- * (adding offset-parent borders, with the special body/root positioning
- * rules) and then subtracting scroll offsets of scrolling ancestors:
- * nested scrollers, sticky elements, the document scroller and elements
- * fixed to the viewport (which ignore ancestor scrolling) are handled.
+ * Uses the transform-free `offset*` chain over offset parents (adding
+ * parent borders), translates positioned bodies with their own rect,
+ * and subtracts scrolling ancestors. Fixed elements ignore ancestor
+ * scrolling unless a containing block gives them an offset parent.
+ * Containing-block styles on an unpositioned root/body are not modeled.
  *
  * This is the DOM implementation of the sortable preset's
  * `layoutRectOf` dependency (see `LayoutPlatform` in sortable).
@@ -114,33 +117,18 @@ export function layoutRectOf(el: HTMLElement): DOMRect {
     }
     hasOffsetParent = true;
     if (parent === document.body) {
-      // `offset*` relative to the body is already expressed in the
-      // body's coordinate box: for a static body it is relative to the
-      // initial containing block (excluding html margin), while for a
-      // positioned body it is relative to the body's border box.
-      const bodyStyle = getComputedStyle(parent);
-      if (bodyStyle.position === 'static') {
+      if (getComputedStyle(parent).position !== 'static') {
+        const body = parent.getBoundingClientRect();
+        left += body.left;
+        top += body.top;
+      } else {
         left += html.offsetLeft;
         top += html.offsetTop;
-      } else if (bodyStyle.position !== 'fixed') {
-        const htmlStyle = getComputedStyle(html);
-        left +=
-          html.offsetLeft +
-          html.clientLeft +
-          cssPixels(htmlStyle.paddingLeft) +
-          cssPixels(bodyStyle.marginLeft);
-        top +=
-          html.offsetTop +
-          html.clientTop +
-          cssPixels(htmlStyle.paddingTop) +
-          cssPixels(bodyStyle.marginTop);
       }
-    } else if (parent !== html) {
-      // Ordinary offset parents position relative to their padding edge;
-      // add the border to reach their border box.
-      left += parent.clientLeft;
-      top += parent.clientTop;
+      break;
     }
+    left += parent.clientLeft;
+    top += parent.clientTop;
     node = parent;
   }
 
@@ -170,14 +158,6 @@ export function layoutRectOf(el: HTMLElement): DOMRect {
   }
   return new DOMRect(left, top, el.offsetWidth, el.offsetHeight);
 }
-
-function cssPixels(value: string): number {
-  const pixels = Number.parseFloat(value);
-  return Number.isFinite(pixels) ? pixels : 0;
-}
-
-/** `layoutRectOf` under its original short name (kept for cherry-pickers). */
-export const layoutRect = layoutRectOf;
 
 function isScrollable(el: HTMLElement): boolean {
   const style = getComputedStyle(el);
@@ -425,6 +405,15 @@ export const touchActionOf: TouchActionOf<HTMLElement> = (element) =>
 /** Sets an element's `touch-action` style (pointer-sensor capability). */
 export const setTouchAction: SetTouchAction<HTMLElement> = (element, value) => {
   element.style.touchAction = value;
+};
+
+/** Current `user-select` style of an element (pointer-sensor capability). */
+export const userSelectOf: UserSelectOf<HTMLElement> = (element) =>
+  element.style.userSelect;
+
+/** Sets an element's `user-select` style (pointer-sensor capability). */
+export const setUserSelect: SetUserSelect<HTMLElement> = (element, value) => {
+  element.style.userSelect = value;
 };
 
 /** Attribute value of an element, or `null` (element capability). */
