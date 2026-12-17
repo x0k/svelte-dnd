@@ -5,8 +5,12 @@ A plugin is `(dnd) => Unsubscribe`, receiving only the public function API. A fa
 ```ts
 import { createDnd, itemType } from '@x0k/svelte-dnd';
 import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
+import { dragScroll } from '@x0k/svelte-dnd/plugins/drag-scroll';
 import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
-import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
+import {
+  keyboardAnnouncements,
+  keyboardSensor,
+} from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
@@ -14,20 +18,27 @@ const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
   plugins: [
-    pointerSensor({ threshold: 4, delay: 0 }),
-    keyboardSensor({ step: 24 }),
+    pointerSensor({ threshold: 4, delay: 0, touchDelay: 0 }),
+    dragScroll(),
+    keyboardSensor({
+      step: 24,
+      trigger: 'space_or_enter',
+      announce: keyboardAnnouncements(),
+    }),
     ghost({ class: ['dragging'], zIndex: 9999 }),
     autoscroll({ edgeZone: 40, maxSpeed: 600 }),
   ],
 });
 ```
 
-- **`pointerSensor({ threshold = 4, delay = 0, interactive? })`** — pointer events with activation threshold/delay (delay activates on a timer once crossed), drag handles (inside or outside the draggable's subtree), interactive-element ignoring, Escape / contextmenu cancel, click suppression after a completed drop, and `touch-action`/`user-select` suppression on draggable and handle elements while bound (restoring only values it set). Moves are coalesced to one collision pass per animation frame.
-- **`keyboardSensor({ step = 24, announce = true })`** — Space/Enter picks up, arrows move (Shift = ×4), Space/Enter drops, Escape cancels. With announcements enabled, a polite live region announces pickup instructions, the target under the drag, and the drop/cancel result using the source/target's `aria-label` or text content (falling back to the id); attempting to pick up a disabled draggable announces that it is disabled.
+- **`pointerSensor({ threshold = 4, delay = 0, touchDelay?, interactive? })`** — pointer events with activation threshold/delay (delay activates on a timer once crossed), drag handles (inside or outside the draggable's subtree), interactive-element ignoring, Escape / contextmenu cancel, click suppression after a completed drop, and `user-select` suppression on draggable and handle elements while bound (restoring only values it set). `touch-action` is never overwritten: a touch pointer uses `touchDelay` (defaulting to `delay`), activates on the hold timer or after crossing the threshold, and moving past the threshold before the delay cancels the pending drag so native scrolling continues; once a touch drag is armed a non-passive `touchmove` prevents native scrolling. Moves are coalesced to one pass per animation frame.
+- **`dragScroll()`** — while any drag is active, scroll events (including nested containers) retarget at the stationary pointer, coalesced to one target pass per animation frame, and wheel deltas over a covering dragged element are forwarded to the scrollable container below (pinch zoom and wheel events not targeting a dragged element are left to the browser).
+- **`keyboardSensor({ step = 24, announce?, trigger = 'space_or_enter', interactive?, navigation? })`** — keyboard dragging with a configurable pickup/drop trigger (`'space'`, `'enter'` or `'space_or_enter'`); the trigger drops, and Escape cancels. For plain draggables the arrow keys move a virtual pointer (Shift = ×4); pass the user-space strategy instance (for example `sortableKeyboard()`) as `navigation` to delegate draggables it manages to a structured navigation adapter: along-axis arrows reorder by item index, cross-axis arrows move between lists, and Home/End jump to the first/last position. Focus moves to the item on pickup and is restored on finish. Announcements are opt-in: pass `announce: keyboardAnnouncements()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` to speak pickup instructions, the target/position (via the source/target's `aria-label` or text content, falling back to the id), and the drop/cancel result through a polite live region; attempting to pick up a disabled draggable announces that it is disabled. Every message is translatable through `keyboardAnnouncements({ messages })` (`pickUp`, `overTarget`, `noTarget`, `movedToPosition`, `dropped`, `cancelled`, `disabled`), as a string or formatter; a formatter that throws falls back to the built-in English message. Key presses inside `interactive` descendants (buttons, inputs, links, editable regions, …) stay theirs unless `interactive: []`. Structured navigations can provide roving tabindex groups (one `tabindex="0"` per list, arrows/Home/End move focus while idle, nested interactive controls keep their keys).
+- **Sortable keyboard navigation** — not a plugin: create a strategy with `sortableKeyboard()` from `@x0k/svelte-dnd/sortable`, pass the same instance to `keyboardSensor({ navigation })` and as the `keyboard` option of `createSortableList`/`createSortableLists`. It supplies the item-index navigation adapter that `keyboardSensor` delegates to; `keyboard` is only acted on when `keyboardSensor()` is installed (the sensor owns key handling and roving tabindex). `sortableKeyboard({ disabled? })` disables keyboard pickup for selected lists (drops into them still work). It has no top-level side effects, so apps that do not import or pass it can tree-shake keyboard navigation out of the bundle.
 - **`ghost({ class?, zIndex? })`** — fixed-position clone following the pointer, preserving the grab offset. Clones are appended to the platform's `rootElement()` (`document.body` in the DOM platform); override `rootElement` on the platform object to choose a custom portal. `rootElement()` must return an element and throws if no root is available.
-- **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document).
+- **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document); after scrolling, active drags are refreshed under the stationary pointer.
 
-All four plugins are platform-generic: core exposes small capability groups in its platform types, and each plugin composes its own platform requirement from exactly the groups it uses (pointer/key subscriptions, attribute/text/focus helpers, feedback operations, scrolling, announcements — on top of the core `Platform`), reading them via `platformOf(dnd)`. Star-importing `platforms/dom` satisfies every group; a cherry-picked platform must carry the groups its plugins require, which `createDnd` checks at compile time. Sensors hand normalized gestures (`PointerGesture` / `KeyGesture`) to plugin code and forward the platform's native event (a `PointerEvent` for DOM) opaquely as the `event` of move/drop payloads.
+All built-in plugins are platform-generic: core exposes small capability groups in its platform types, and each plugin composes its own platform requirement from exactly the groups it uses (pointer/key subscriptions, attribute/text/focus helpers, feedback operations, scrolling, announcements — on top of the core `Platform`), reading them via `platformOf(dnd)`. Star-importing `platforms/dom` satisfies every group; a cherry-picked platform must carry the groups its plugins require, which `createDnd` checks at compile time. Sensors hand normalized gestures (`PointerGesture` / `KeyGesture`) to plugin code and forward the platform's native event (a `PointerEvent` for DOM) opaquely as the `event` of move/drop payloads.
 - **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')` and `snapToGrid(size)` from `@x0k/svelte-dnd/lib/modifiers`.
 
 ```ts
@@ -37,6 +48,7 @@ import { restrictToAxis, snapToGrid } from '@x0k/svelte-dnd/lib/modifiers';
 // Context-level: applies to every drag in this context.
 const dnd = createDnd({
   platform,
+  plugins: [],
   itemType: itemType<Item>(),
   modifiers: [snapToGrid(16)],
 });

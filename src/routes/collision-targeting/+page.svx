@@ -20,6 +20,7 @@ import { createDnd } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
 const dnd = createDnd({
+  plugins: [],
   platform: {
     ...platform,
     resolveTarget: (dnd, op) => {

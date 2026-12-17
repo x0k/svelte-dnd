@@ -14,19 +14,19 @@ Advanced plugin authors can deliberately import the symbol keys from `@x0k/svelt
 
 ## One payload type per context
 
-One payload type per context (`createDnd({ platform, itemType: itemType<Data>() })`) — use a union or a base interface when different kinds of items travel through one context.
+One payload type per context (`createDnd({ platform, plugins, itemType: itemType<Data>() })`) — use a union or a base interface when different kinds of items travel through one context.
 
 ## Platforms
 
-A context is parameterized by a platform: `createDnd({ platform, ... })`. The platform supplies measurement (`rectOf`), attachment checks (`isAttached`) and the targeting strategy (`resolveTarget`), plus the capability groups its plugins require. There is no built-in DOM assumption — the DOM adapter is an opt-in subpath (`@x0k/svelte-dnd/platforms/dom`), and custom renderers can supply their own platform or derive one with `createRendererPlatform` from `@x0k/svelte-dnd/platforms/renderer`. See the <a href={resolve('/platform')}>Platform page</a> for details.
+A context is parameterized by a platform and its installed plugins: `createDnd({ platform, plugins, ... })`. The platform supplies measurement (`rectOf`), attachment checks (`isAttached`) and the targeting strategy (`resolveTarget`), plus the capability groups its plugins require. There is no built-in DOM assumption — the DOM adapter is an opt-in subpath (`@x0k/svelte-dnd/platforms/dom`), and custom renderers can supply their own platform or derive one with `createRendererPlatform` from `@x0k/svelte-dnd/platforms/renderer`. See the <a href={resolve('/platform')}>Platform page</a> for details.
 
 ## Free functions
 
-Sensors, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks.
+Sensors (pointer, keyboard), drag scrolling, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks. The keyboard sensor is platform-generic: pass it a structured navigation source (for example one `sortableKeyboard()` instance from `@x0k/svelte-dnd/sortable`, shared from user space between `keyboardSensor({ navigation })` and the sortable's `keyboard` option) to turn arrow/Home/End keys into index-based moves, position-aware announcements and roving tabindex, while plain draggables use its virtual pointer.
 
 ## Multi-pointer core
 
-Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `stopDrag` by `pointerId`.
+Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `refreshDrag` / `stopDrag` by `pointerId`.
 
 ## Descriptors, attachments and lazy reads
 

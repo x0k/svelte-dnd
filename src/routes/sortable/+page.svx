@@ -48,6 +48,58 @@ const listDroppable = sortable.list('backlog');
 
 `sortable.item(item)` returns the `{ draggable, droppable }` pair to attach in your `{#each}`; each call returns fresh descriptors, and binding them replaces the current registrations for that item id (so repeated renders pick up fresh options with no disposal step). Placement is midpoint-precise and live by default (`live: false` for drop-only), measured from layout boxes. A cancel restores only the canceled drag's item to its original list and index, so concurrent sortable drags' reorders are preserved.
 
+## Keyboard navigation
+
+Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance to `keyboardSensor({ navigation: keyboard })` (for key handling and announcements) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and roving tabindex.
+
+```ts
+import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
+import { createSortableList, sortableKeyboard } from '@x0k/svelte-dnd/sortable';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
+
+const keyboard = sortableKeyboard();
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
+  plugins: [keyboardSensor({ navigation: keyboard })],
+});
+
+const sortable = createSortableList(dnd, {
+  items: () => items,
+  onItemsChange: (next) => {
+    items = next;
+  },
+  keyboard,
+});
+```
+
+The trigger key (Space/Enter by default) picks up the focused item, along-axis arrows reorder it within its list, cross-axis arrows move it to the adjacent list (ordered by the list containers' layout rects, preserving the clamped index), Home/End jump to the first/last position, the trigger drops, and Escape cancels and restores the original slot. While a drag is active the dragged item is focused; on finish focus returns to it. Position-aware announcements are opt-in: pass `announce: keyboardAnnouncements()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` to `keyboardSensor`; they read the list container's `aria-label` when `sortable.list(listId)` is attached (falling back to the list id).
+
+Each list is a roving tabindex group: one item has `tabindex="0"` and the rest have `-1`; when no drag is active, arrows, Home and End move focus between items, and keys inside nested interactive controls (buttons, inputs, editable regions, …) stay theirs. Roving tabindex and focus restoration come from `keyboardSensor`; the `keyboard` strategy supplies the groups and moves.
+
+Call `sortableKeyboard` with options when you need to configure it — for example to disable keyboard pickup for a list (other lists can still drop into it). Pass the same instance to the sensor:
+
+```ts
+const keyboard = sortableKeyboard({
+  disabled: (listId) => listId === 'archive',
+});
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
+  plugins: [keyboardSensor({ navigation: keyboard })],
+});
+const sortable = createSortableLists(dnd, {
+  lists: () => columns,
+  onListsChange: (next) => {
+    columns = next;
+  },
+  keyboard,
+});
+```
+
+In single-list mode the list id passed to `disabled` is `''`. Without the `keyboard` option, `keyboardSensor` falls back to its virtual-pointer movement for sortable items; without either module, no keyboard code is bundled.
+
 Dispose the sortable (`sortable[Symbol.dispose]()`) before the context.
 
 For hand-rolled lists, the immutable utilities `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)` and `removeItem(items, id)` from `@x0k/svelte-dnd/lib/list` return a new array — or the original reference for a no-op.

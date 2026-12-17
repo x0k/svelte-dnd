@@ -28,7 +28,7 @@ Star-import the adapter as the whole platform object — it implements every cap
 import { createDnd } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-const dnd = createDnd({ platform, /* … */ });
+const dnd = createDnd({ platform, plugins: [] /* … */ });
 ```
 
 Or cherry-pick only the functions your extensions require — e.g. a context with no plugins that uses the sortable preset needs just the core port plus `layoutRectOf`:
@@ -38,6 +38,7 @@ import { rectOf, isAttached, resolveTarget, layoutRectOf } from '@x0k/svelte-dnd
 
 const dnd = createDnd({
   platform: { rectOf, isAttached, resolveTarget, layoutRectOf },
+  plugins: [],
 });
 ```
 
@@ -49,15 +50,16 @@ Beyond the core port, platform capabilities are small capability groups in the c
 
 | Requirement | Used by |
 | --- | --- |
-| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `TouchActionCapabilities` + `UserSelectCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
-| `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
+| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `TouchMoveCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `UserSelectCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
+| `ScrollEventCapabilities` + `WheelEventCapabilities` + `WheelScrollCapabilities` + `ContainmentCapabilities` | `dragScroll` |
+| `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
 | `CloneCapabilities` + `RootElementCapabilities` + `AttributeTraversalCapabilities` + `ClassCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` + `AttributeWriteCapabilities` | `ghost` |
 | `ScrollCapabilities` | `autoscroll` |
 | `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
 
 So a cherry-picked platform must carry every group its plugins require; star-importing `platforms/dom` satisfies all of them. A platform's `rootElement()` capability must return its root element; if the platform is queried outside a valid root lifecycle it should throw rather than return `null`, since callers treat a missing root as a lifecycle error. The built-in plugins are generic functions over the context's payload and platform, so instances can be created and stored before any context exists (`const sensor = pointerSensor()`) and shared across contexts.
 
-Sensors never touch the environment directly: they subscribe through the platform and receive normalized gestures (`PointerGesture`, `KeyGesture`, activation gestures), and forward the platform's native event opaquely as the `event` of move/drop payloads (`NativeEvent`) — the library itself never inspects it. DOM code that knows it runs on the DOM platform can cast it back to `PointerEvent`/`KeyboardEvent`.
+Sensors never touch the environment directly: they subscribe through the platform and receive normalized gestures (`PointerGesture`, `KeyGesture`, activation and wheel gestures), and forward the platform's native event opaquely as the `event` of move/drop payloads (`NativeEvent`) — the library itself never inspects it. DOM code that knows it runs on the DOM platform can cast it back to `PointerEvent`/`KeyboardEvent`/`WheelEvent`. The pointer sensor uses `PointerGesture.pointerType` to distinguish touch from mouse and pen pointers. `KeyGesture.target` is the platform element the keyboard event targeted (or `null` for global/renderer events without one), letting the keyboard sensor leave nested interactive controls' keys to them.
 
 ## Writing a custom platform
 
@@ -72,7 +74,7 @@ const myPlatform: Platform<MyElement> = {
   resolveTarget, // the default strategy, measured with this rectOf
 };
 
-const dnd = createDnd({ platform: myPlatform });
+const dnd = createDnd({ platform: myPlatform, plugins: [] });
 ```
 
 The platform object is injected configuration, not state — it is stored as-is and handed to plugins via `platformOf(dnd)`, so one platform object can back several contexts.
