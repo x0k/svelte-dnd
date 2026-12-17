@@ -2,9 +2,6 @@ import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
-import * as platform from '../platforms/dom.ts';
-import HandleProbe from './fixtures/HandleProbe.svelte';
-import ReactiveProbe from './fixtures/ReactiveProbe.svelte';
 import {
   createDnd,
   createDraggable,
@@ -17,7 +14,10 @@ import {
   status,
   stopDrag,
   updateShape,
-} from './index.ts';
+} from './core/index.ts';
+import HandleProbe from './fixtures/HandleProbe.svelte';
+import ReactiveProbe from './fixtures/ReactiveProbe.svelte';
+import * as platform from './platforms/dom.ts';
 
 function fire(
   el: EventTarget,
