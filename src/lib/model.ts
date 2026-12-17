@@ -226,8 +226,12 @@ export interface Platform<El> {
    * platform object whose `resolveTarget` wraps or replaces this;
    * to change the measurement itself, patch `rectOf` on the platform
    * object before passing it to `createDnd`.
+   *
+   * The `this` type keeps the concrete platform type (and therefore the
+   * returned droppable's platform type) when the property is accessed
+   * through a generic `Plat extends AnyPlatform`.
    */
-  resolveTarget: GenericResolveTarget<Platform<El>>;
+  resolveTarget: GenericResolveTarget<this>;
 }
 
 // ── Platform capability groups ──

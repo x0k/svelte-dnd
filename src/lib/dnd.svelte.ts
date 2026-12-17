@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import {
@@ -185,7 +186,9 @@ export function registerDraggable<Data, Plat extends AnyPlatform>(
   entity: Draggable<Data, Data, Plat>,
   element: PlatformElement<Plat>
 ): void {
-  internals(dnd).addDraggable(entity, element);
+  untrack(() => {
+    internals(dnd).addDraggable(entity, element);
+  });
 }
 
 /** Internal: unregisters an attached draggable when its attachment is still current. */
@@ -194,7 +197,9 @@ export function unregisterDraggable<Data, Plat extends AnyPlatform>(
   entity: Draggable<Data, Data, Plat>,
   element: PlatformElement<Plat>
 ): void {
-  internals(dnd).removeDraggable(entity, element);
+  untrack(() => {
+    internals(dnd).removeDraggable(entity, element);
+  });
 }
 
 /** Internal: registers an attached droppable and notifies registry subscribers. */
@@ -203,7 +208,9 @@ export function registerDroppable<Data, Plat extends AnyPlatform>(
   entity: Droppable<Data, Data, Plat>,
   element: PlatformElement<Plat>
 ): void {
-  internals(dnd).addDroppable(entity, element);
+  untrack(() => {
+    internals(dnd).addDroppable(entity, element);
+  });
 }
 
 /** Internal: unregisters an attached droppable when its attachment is still current. */
@@ -212,7 +219,40 @@ export function unregisterDroppable<Data, Plat extends AnyPlatform>(
   entity: Droppable<Data, Data, Plat>,
   element: PlatformElement<Plat>
 ): void {
-  internals(dnd).removeDroppable(entity, element);
+  untrack(() => {
+    internals(dnd).removeDroppable(entity, element);
+  });
+}
+
+/** Internal: registers an attached drag handle. */
+export function registerHandle<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  id: string,
+  element: PlatformElement<Plat>
+): void {
+  untrack(() => {
+    internals(dnd).addHandle(id, element);
+  });
+}
+
+/** Internal: unregisters an attached drag handle; returns whether it was attached. */
+export function unregisterHandle<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  id: string,
+  element: PlatformElement<Plat>
+): boolean {
+  return untrack(() => internals(dnd).removeHandle(id, element));
+}
+
+/** Internal: notifies registry listeners that a draggable's handles changed. */
+export function notifyHandlesChanged<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  draggable: Draggable<Data, Data, Plat>
+): void {
+  untrack(() => {
+    const state = internals(dnd);
+    state.notifyHandlesChanged(state.draggables.get(draggable.id) ?? draggable);
+  });
 }
 
 // ── Context ──
@@ -461,25 +501,27 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     [PLATFORM]: options.platform,
     [INTERNALS]: state,
     [Symbol.dispose]: () => {
-      if (state.disposed) {
-        return;
-      }
-      // Stop operations before marking disposed (see `DndPlugin`).
-      for (const pointerId of state.operations.keys()) {
-        stopDrag(instance, pointerId, CANCELED_STOP);
-      }
-      state.disposed = true;
-      for (const cleanup of state.cleanups.splice(0)) {
-        cleanup();
-      }
-      draggablesMap.clear();
-      droppablesMap.clear();
-      draggableElementsMap.clear();
-      droppableElementsMap.clear();
-      draggableHandlesMap.clear();
-      draggableOwners.clear();
-      droppableOwners.clear();
-      handleOwners.clear();
+      untrack(() => {
+        if (state.disposed) {
+          return;
+        }
+        // Stop operations before marking disposed (see `DndPlugin`).
+        for (const pointerId of state.operations.keys()) {
+          stopDragInternal(instance, pointerId, CANCELED_STOP);
+        }
+        state.disposed = true;
+        for (const cleanup of state.cleanups.splice(0)) {
+          cleanup();
+        }
+        draggablesMap.clear();
+        droppablesMap.clear();
+        draggableElementsMap.clear();
+        droppableElementsMap.clear();
+        draggableHandlesMap.clear();
+        draggableOwners.clear();
+        droppableOwners.clear();
+        handleOwners.clear();
+      });
     },
   };
 
@@ -524,50 +566,52 @@ export function startDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   init: StartOperationInit
 ): DragOperation<Data, Plat> {
-  const state = internals(dnd);
-  if (state.disposed) {
-    throw new Error(
-      '@x0k/svelte-dnd: cannot start a drag on a disposed context'
-    );
-  }
-  // One active drag per pointer and per source: cancel any incumbent
-  // (same pointer reusing its id, or the same source grabbed again).
-  // Collect first, then stop: `stopDrag` mutates the map, and hooks may
-  // re-enter.
-  const stalePointerIds: PointerId[] = [];
-  for (const existing of state.operations.values()) {
-    if (
-      existing.pointerId === init.pointerId ||
-      existing.sourceId === init.sourceId
-    ) {
-      stalePointerIds.push(existing.pointerId);
+  return untrack(() => {
+    const state = internals(dnd);
+    if (state.disposed) {
+      throw new Error(
+        '@x0k/svelte-dnd: cannot start a drag on a disposed context'
+      );
     }
-  }
-  if (stalePointerIds.length > 0) {
-    for (const pointerId of stalePointerIds) {
-      stopDrag(dnd, pointerId, CANCELED_STOP);
+    // One active drag per pointer and per source: cancel any incumbent
+    // (same pointer reusing its id, or the same source grabbed again).
+    // Collect first, then stop: `stopDrag` mutates the map, and hooks may
+    // re-enter.
+    const stalePointerIds: PointerId[] = [];
+    for (const existing of state.operations.values()) {
+      if (
+        existing.pointerId === init.pointerId ||
+        existing.sourceId === init.sourceId
+      ) {
+        stalePointerIds.push(existing.pointerId);
+      }
     }
-  }
-  const op = new Operation(dnd, init);
-  // Preventable start (mirrors dnd-kit's `beforedragstart`): vetoing here
-  // means the operation is never registered — no `start`, no hooks.
-  let prevented = false;
-  emit(dnd, {
-    type: 'beforeStart',
-    op,
-    preventDefault: () => {
-      prevented = true;
-    },
-  });
-  if (prevented) {
+    if (stalePointerIds.length > 0) {
+      for (const pointerId of stalePointerIds) {
+        stopDragInternal(dnd, pointerId, CANCELED_STOP);
+      }
+    }
+    const op = new Operation(dnd, init);
+    // Preventable start (mirrors dnd-kit's `beforedragstart`): vetoing here
+    // means the operation is never registered — no `start`, no hooks.
+    let prevented = false;
+    emit(dnd, {
+      type: 'beforeStart',
+      op,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    if (prevented) {
+      return op;
+    }
+    state.addOperation(op);
+    state.adjustDraggedCount(op.sourceId, 1);
+    emit(dnd, { type: 'start', op });
+    const sourceEntity = state.draggables.get(op.sourceId);
+    sourceEntity?.[STATE].options.onStart?.({ draggable: sourceEntity, op });
     return op;
-  }
-  state.addOperation(op);
-  state.adjustDraggedCount(op.sourceId, 1);
-  emit(dnd, { type: 'start', op });
-  const sourceEntity = state.draggables.get(op.sourceId);
-  sourceEntity?.[STATE].options.onStart?.({ draggable: sourceEntity, op });
-  return op;
+  });
 }
 
 /** Moves a drag operation: resolves the target and fires enter/move/leave hooks. */
@@ -577,61 +621,70 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
   point: Point,
   event?: NativeEvent
 ): void {
-  const state = internals(dnd);
-  const op = state.operations.get(pointerId);
-  if (!op) {
-    return;
-  }
-  const opState = op[OP_STATE];
-  if (opState.stopping) {
-    // A stop is already in flight for this operation (a hook re-entered
-    // `moveDrag` while stopping); the outer stop owns it.
-    return;
-  }
-  const sourceEntity = state.draggables.get(op.sourceId);
-  // Modifier pipeline (context-level, then per-draggable): rewrites the
-  // point before it is stored, so collision and feedback see the
-  // transformed position — the same point moveDrag was handed, transformed.
-  let transformed = point;
-  for (const modifier of state.modifiers) {
-    transformed = modifier(transformed, opState.initial);
-  }
-  for (const modifier of sourceEntity?.[STATE].options.modifiers ??
-    EMPTY_MODIFIERS) {
-    transformed = modifier(transformed, opState.initial);
-  }
-  opState.current.x = transformed.x;
-  opState.current.y = transformed.y;
-  if (state.has('move')) {
-    emit(dnd, { type: 'move', op, event });
-  }
-  const next = state.resolveTargetOption(dnd, op);
-  const nextId = next?.id;
-  const prev =
-    opState.targetId !== undefined
-      ? state.droppables.get(opState.targetId)
-      : undefined;
-  if (opState.targetId !== nextId) {
-    if (sourceEntity && prev) {
-      prev[STATE].options.onLeave?.({
-        droppable: prev,
-        draggable: sourceEntity,
-        op,
-      });
+  untrack(() => {
+    const state = internals(dnd);
+    const op = state.operations.get(pointerId);
+    if (!op) {
+      return;
     }
-    // Assign before `onEnter`/`over` so handlers observing the operation
-    // (`targetOf(op)`, `isOver(droppable)`) see the new target. During
-    // `onLeave` above the previous target is still current.
-    assignTarget(state, opState, nextId);
-    if (sourceEntity && next) {
-      next[STATE].options.onEnter?.({
-        droppable: next,
-        draggable: sourceEntity,
-        op,
-      });
+    const opState = op[OP_STATE];
+    if (opState.stopping) {
+      // A stop is already in flight for this operation (a hook re-entered
+      // `moveDrag` while stopping); the outer stop owns it.
+      return;
     }
-    emit(dnd, { type: 'over', op, targetId: nextId });
-    if (sourceEntity && next) {
+    const sourceEntity = state.draggables.get(op.sourceId);
+    // Modifier pipeline (context-level, then per-draggable): rewrites the
+    // point before it is stored, so collision and feedback see the
+    // transformed position — the same point moveDrag was handed, transformed.
+    let transformed = point;
+    for (const modifier of state.modifiers) {
+      transformed = modifier(transformed, opState.initial);
+    }
+    for (const modifier of sourceEntity?.[STATE].options.modifiers ??
+      EMPTY_MODIFIERS) {
+      transformed = modifier(transformed, opState.initial);
+    }
+    opState.current.x = transformed.x;
+    opState.current.y = transformed.y;
+    if (state.has('move')) {
+      emit(dnd, { type: 'move', op, event });
+    }
+    const next = state.resolveTargetOption(dnd, op);
+    const nextId = next?.id;
+    const prev =
+      opState.targetId !== undefined
+        ? state.droppables.get(opState.targetId)
+        : undefined;
+    if (opState.targetId !== nextId) {
+      if (sourceEntity && prev) {
+        prev[STATE].options.onLeave?.({
+          droppable: prev,
+          draggable: sourceEntity,
+          op,
+        });
+      }
+      // Assign before `onEnter`/`over` so handlers observing the operation
+      // (`targetOf(op)`, `isOver(droppable)`) see the new target. During
+      // `onLeave` above the previous target is still current.
+      assignTarget(state, opState, nextId);
+      if (sourceEntity && next) {
+        next[STATE].options.onEnter?.({
+          droppable: next,
+          draggable: sourceEntity,
+          op,
+        });
+      }
+      emit(dnd, { type: 'over', op, targetId: nextId });
+      if (sourceEntity && next) {
+        next[STATE].options.onMove?.({
+          droppable: next,
+          draggable: sourceEntity,
+          op,
+          event,
+        });
+      }
+    } else if (sourceEntity && next) {
       next[STATE].options.onMove?.({
         droppable: next,
         draggable: sourceEntity,
@@ -639,18 +692,11 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
         event,
       });
     }
-  } else if (sourceEntity && next) {
-    next[STATE].options.onMove?.({
-      droppable: next,
+    sourceEntity?.[STATE].options.onMove?.({
       draggable: sourceEntity,
       op,
       event,
     });
-  }
-  sourceEntity?.[STATE].options.onMove?.({
-    draggable: sourceEntity,
-    op,
-    event,
   });
 }
 
@@ -693,6 +739,16 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
  * `finish` with reason `'cancel'`.
  */
 export function stopDrag<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>,
+  pointerId: PointerId,
+  opts: StopOperationOptions = {}
+): void {
+  untrack(() => {
+    stopDragInternal(dnd, pointerId, opts);
+  });
+}
+
+function stopDragInternal<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   pointerId: PointerId,
   opts: StopOperationOptions = {}
@@ -929,11 +985,13 @@ export function updateShape<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>,
   shape: Shape
 ): void {
-  const target = op[OP_STATE].shape;
-  target.left = shape.left;
-  target.top = shape.top;
-  target.width = shape.width;
-  target.height = shape.height;
+  untrack(() => {
+    const target = op[OP_STATE].shape;
+    target.left = shape.left;
+    target.top = shape.top;
+    target.width = shape.width;
+    target.height = shape.height;
+  });
 }
 
 /**
