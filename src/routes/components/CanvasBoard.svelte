@@ -31,6 +31,7 @@
     rectOf,
     releasePointerCapture,
     rootElement,
+    setStyles,
     setTouchAction,
     touchActionOf,
   } from './canvas-renderer.js';
@@ -66,6 +67,7 @@
     releasePointerCapture,
     touchActionOf,
     setTouchAction,
+    setStyles,
     cloneElement,
     rootElement,
   });

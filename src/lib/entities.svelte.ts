@@ -17,25 +17,32 @@ import type {
   Entity,
   EntityAttachment,
   PlatformElement,
+  StoredDraggableOptions,
 } from './model.ts';
 
 class DraggableStateImpl<
-  Data,
-  Plat extends AnyPlatform,
-> implements DraggableEntityState<Data, Plat> {
-  readonly kind = 'draggable' as const;
-
-  constructor(public options: DraggableOptions<Data, Data, Plat>) {}
-}
-
-class DroppableStateImpl<
   Item,
   Data,
   Plat extends AnyPlatform,
-> implements DroppableEntityState<Item, Item, Data, Plat> {
+> implements DraggableEntityState<Item, Data, Plat> {
+  readonly kind = 'draggable' as const;
+  readonly data: (() => Item) | undefined;
+
+  constructor(
+    public options: StoredDraggableOptions<Data, Plat>,
+    data: (() => Item) | undefined
+  ) {
+    this.data = data;
+  }
+}
+
+class DroppableStateImpl<
+  Data,
+  Plat extends AnyPlatform,
+> implements DroppableEntityState<Data, Plat> {
   readonly kind = 'droppable' as const;
 
-  constructor(public options: DroppableOptions<Item, Item, Data, Plat>) {}
+  constructor(public options: DroppableOptions<Data, Data, Data, Plat>) {}
 }
 
 /**
@@ -60,9 +67,7 @@ export function createDraggable<
       '@x0k/svelte-dnd: cannot create a draggable on a disposed context'
     );
   }
-  const state = new DraggableStateImpl<Data, Plat>(
-    options as DraggableOptions<Data, Data, Plat>
-  );
+  const state = new DraggableStateImpl<Item, Data, Plat>(options, options.data);
   return {
     id: options.id,
     [OWNER]: dnd,
@@ -90,9 +95,7 @@ export function createDroppable<
       '@x0k/svelte-dnd: cannot create a droppable on a disposed context'
     );
   }
-  const state = new DroppableStateImpl<Item, Data, Plat>(
-    options as DroppableOptions<Item, Item, Data, Plat>
-  );
+  const state = new DroppableStateImpl<Data, Plat>(options);
   return {
     id: options.id,
     [OWNER]: dnd,
@@ -180,22 +183,21 @@ function currentDraggable<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): Draggable<Item, Data, Plat> {
   const internals = draggable[OWNER][INTERNALS];
+  // The registry is keyed by id and stores the base payload type; a
+  // replacement descriptor for the same id is assumed to carry the same
+  // item type at the call site that asked for this `Item`.
   return (
-    (internals.draggables.get(draggable.id) as unknown as
+    (internals.draggables.get(draggable.id) as
       | Draggable<Item, Data, Plat>
       | undefined) ?? draggable
   );
 }
 
-function currentDroppable<Item, Data, Plat extends AnyPlatform>(
+function currentDroppableState<Item, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>
-): Droppable<Item, Data, Plat> {
+): DroppableEntityState<Data, Plat> {
   const internals = droppable[OWNER][INTERNALS];
-  return (
-    (internals.droppables.get(droppable.id) as
-      | Droppable<Item, Data, Plat>
-      | undefined) ?? droppable
-  );
+  return internals.droppables.get(droppable.id)?.[STATE] ?? droppable[STATE];
 }
 
 export function isDragged<Item, Data, Plat extends AnyPlatform>(
@@ -243,9 +245,7 @@ export function handleOf<Item, Data, Plat extends AnyPlatform>(
 export function payloadOf<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): Item | undefined {
-  return currentDraggable(draggable)[STATE].options.data?.() as
-    | Item
-    | undefined;
+  return currentDraggable(draggable)[STATE].data?.();
 }
 
 /**
@@ -256,7 +256,7 @@ export function payloadOf<Item, Data, Plat extends AnyPlatform>(
  * targeting applies before measuring — the hit test itself depends
  * on the pointer position and is not included.
  */
-export function accepts<Item, Data, Plat extends AnyPlatform>(
+export function accepts<Item extends Data, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>,
   draggable: Draggable<Item, Data, Plat>
 ): boolean {
@@ -266,8 +266,7 @@ export function accepts<Item, Data, Plat extends AnyPlatform>(
   if (element === undefined) {
     return false;
   }
-  const currentDrop = currentDroppable(droppable);
-  const options = currentDrop[STATE].options;
+  const options = currentDroppableState(droppable).options;
   return (
     !(options.disabled?.() ?? false) &&
     // Called as a method on the platform object (`this` preserved).

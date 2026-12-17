@@ -7,6 +7,7 @@ import {
   startDrag,
   stopDrag,
   subscribe,
+  targetIdOf,
   targetOf,
 } from '../dnd.svelte.ts';
 import { withDraggableBindings } from '../draggable-bindings.ts';
@@ -32,7 +33,7 @@ import type {
 export interface KeyboardSensorOptions {
   /** Pixels per arrow-press (×4 with Shift). @default 24 */
   step?: number;
-  /** Announce pick-up/over/drop through a polite live region. @default true */
+  /** Announce pickup instructions, target changes, drop/cancel results and disabled attempts through a polite live region. @default true */
   announce?: boolean;
 }
 
@@ -67,9 +68,6 @@ export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
 ) => Unsubscribe;
 
-/** Synthetic pointer id for keyboard-driven operations (one at a time). */
-const KEYBOARD_POINTER_ID = -1;
-
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /**
@@ -81,7 +79,9 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
  * While a drag is active, keys are captured globally (capture phase),
  * so arrows/Escape/drop keep working even if focus moves off the element
  * mid-drag; on finish, focus returns to the dragged element. Announcements
- * use the target's `aria-label`/text content when available.
+ * use the target's `aria-label`/text content when available (falling back
+ * to the id), and include pickup instructions, target changes, and the
+ * source/target of the drop or cancel.
  *
  * Everything here goes through the public plugin API — this sensor is
  * exactly what an external plugin could (and now does) build. All of this
@@ -98,15 +98,22 @@ export function keyboardSensor(
     dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
   ): Unsubscribe => {
     const platform = platformOf(dnd);
+    // Collision-free operation key for this sensor installation: never
+    // collides with numeric pointer ids or another keyboard sensor/context.
+    const pointerId = Symbol('keyboard-sensor');
     let activeId: string | undefined;
     let activePoint = { x: 0, y: 0 };
     let announcer: Announcer | undefined;
     let activeOffs: Unsubscribe[] = [];
+    let lastAnnouncement: string | undefined;
 
     function announce(message: string) {
-      if (!announceEnabled) {
+      // Avoid re-announcing an unchanged live-region text (screen readers
+      // ignore same-text updates, and repeated over events can be noisy).
+      if (!announceEnabled || message === lastAnnouncement) {
         return;
       }
+      lastAnnouncement = message;
       announcer ??= platform.createAnnouncer();
       announcer.announce(message);
     }
@@ -127,19 +134,25 @@ export function keyboardSensor(
     }
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
-      if (op.pointerId === KEYBOARD_POINTER_ID) {
-        announce(`Picked up ${labelOf(op.sourceId, sourceOf(op))}`);
+      if (op.pointerId !== pointerId) {
+        return;
       }
+      // A new drag always speaks its pickup message even if it matches a
+      // previous drag's last text.
+      lastAnnouncement = undefined;
+      announce(
+        `Picked up ${labelOf(op.sourceId, sourceOf(op))}. Use arrow keys to move, Space or Enter to drop, Escape to cancel.`
+      );
     });
     const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
-      if (op.pointerId === KEYBOARD_POINTER_ID) {
+      if (op.pointerId === pointerId) {
         announce(
           targetId ? `Over ${labelOf(targetId, targetOf(op))}` : 'No target'
         );
       }
     });
     const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
-      if (op.pointerId !== KEYBOARD_POINTER_ID) {
+      if (op.pointerId !== pointerId) {
         return;
       }
       const wasActive = activeId === op.sourceId;
@@ -147,7 +160,24 @@ export function keyboardSensor(
         activeId = undefined;
       }
       removeActiveListeners();
-      announce(reason === 'drop' ? 'Dropped' : 'Cancelled');
+      const sourceLabel = labelOf(op.sourceId, sourceOf(op));
+      const targetId = targetIdOf(op);
+      const targetLabel = targetId
+        ? labelOf(targetId, targetOf(op))
+        : undefined;
+      if (reason === 'drop') {
+        announce(
+          targetLabel
+            ? `Dropped ${sourceLabel} on ${targetLabel}`
+            : `Dropped ${sourceLabel}`
+        );
+      } else {
+        announce(
+          targetLabel
+            ? `Cancelled ${sourceLabel} over ${targetLabel}`
+            : `Cancelled ${sourceLabel}`
+        );
+      }
       // Return focus to the dragged element (it may have been lost to a
       // live reorder/unmount during the drag).
       if (wasActive) {
@@ -171,7 +201,7 @@ export function keyboardSensor(
       if (key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        stopDrag(dnd, KEYBOARD_POINTER_ID, {
+        stopDrag(dnd, pointerId, {
           canceled: true,
           event: e.nativeEvent,
         });
@@ -185,11 +215,11 @@ export function keyboardSensor(
         if (key === 'ArrowRight') activePoint.x += delta;
         if (key === 'ArrowUp') activePoint.y -= delta;
         if (key === 'ArrowDown') activePoint.y += delta;
-        moveDrag(dnd, KEYBOARD_POINTER_ID, activePoint);
+        moveDrag(dnd, pointerId, activePoint);
       } else if (isPickKey && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
-        stopDrag(dnd, KEYBOARD_POINTER_ID, { event: e.nativeEvent });
+        stopDrag(dnd, pointerId, { event: e.nativeEvent });
       }
     }
 
@@ -220,12 +250,11 @@ export function keyboardSensor(
       // listeners above own all keys until `finish`.
       const onKeyDown = (e: KeyGesture) => {
         const isPickKey = e.key === ' ' || e.key === 'Enter';
-        if (
-          !isPickKey ||
-          e.repeat ||
-          activeId !== undefined ||
-          isDisabled(draggable)
-        ) {
+        if (!isPickKey || e.repeat || activeId !== undefined) {
+          return;
+        }
+        if (isDisabled(draggable)) {
+          announce(`${labelOf(draggable.id, draggable)} is disabled`);
           return;
         }
         e.preventDefault();
@@ -236,7 +265,7 @@ export function keyboardSensor(
         };
         activeId = draggable.id;
         const op = startDrag(dnd, {
-          pointerId: KEYBOARD_POINTER_ID,
+          pointerId,
           sourceId: draggable.id,
           point: activePoint,
           shape: {
@@ -246,7 +275,7 @@ export function keyboardSensor(
             height: rect.height,
           },
         });
-        if (operations(dnd).get(KEYBOARD_POINTER_ID) !== op) {
+        if (operations(dnd).get(pointerId) !== op) {
           // Vetoed by `beforeStart`: no operation, no active state.
           activeId = undefined;
           return;
@@ -278,6 +307,7 @@ export function keyboardSensor(
       offBindings();
       announcer?.dispose();
       announcer = undefined;
+      lastAnnouncement = undefined;
     };
   };
 }

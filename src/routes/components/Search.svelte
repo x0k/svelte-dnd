@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { asset, resolve } from '$app/paths';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import type { ResolvedPathname } from '$app/types';
   import { SvelteSet } from 'svelte/reactivity';
 
   // Minimal local typings for Pagefind's runtime module, which is
   // generated into `build/pagefind/` by the post-build step and has
   // no types of its own. The module is dynamically imported from a
-  // URL and cast through `unknown` to this shape. Pagefind 1.6
-  // search hits are lazy: they carry no `meta`/`sub_results` until
-  // `data()` resolves, and the resolved page title lives in
-  // `meta.title` with the page URL alongside it (there is no
-  // `heading` field either — a sub-result's `title` is its section
-  // heading). Enriched hits that already carry `meta`/`sub_results`
-  // are handled too.
+  // URL and validated at runtime. Pagefind 1.6 search hits are lazy:
+  // they carry no `meta`/`sub_results` until `data()` resolves, and
+  // the resolved page title lives in `meta.title` with the page URL
+  // alongside it (there is no `heading` field either — a
+  // sub-result's `title` is its section heading). Enriched hits that
+  // already carry `meta`/`sub_results` are handled too.
   type PagefindSubResult = {
     url: string;
     title: string;
@@ -39,8 +39,19 @@
     options: (opts: { baseUrl: string }) => Promise<void>;
   };
 
+  function isPagefindModule(value: unknown): value is PagefindModule {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      'search' in value &&
+      typeof value.search === 'function' &&
+      'options' in value &&
+      typeof value.options === 'function'
+    );
+  }
+
   type SearchResultItem = {
-    url: string;
+    href: ResolvedPathname;
     title: string;
     heading: string;
     excerpt: string;
@@ -53,44 +64,64 @@
   const LOAD_FAILED_HINT =
     'Search index is only available in the production build (pnpm build).';
 
-  const NAMED_ENTITIES: Record<string, string> = {
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    apos: "'",
-    nbsp: ' ',
-  };
+  const NAMED_ENTITIES = new Map<string, string>([
+    ['amp', '&'],
+    ['lt', '<'],
+    ['gt', '>'],
+    ['quot', '"'],
+    ['apos', "'"],
+    ['nbsp', ' '],
+  ]);
+
+  function decodeCodePoint(digits: string, radix: number): string | undefined {
+    const code = Number.parseInt(digits, radix);
+    if (
+      !Number.isFinite(code) ||
+      code <= 0 ||
+      code > 0x10ffff ||
+      (code >= 0xd800 && code <= 0xdfff)
+    ) {
+      return undefined;
+    }
+    return String.fromCodePoint(code);
+  }
 
   function decodeEntities(value: string): string {
     return value.replace(
-      /&(#\d+|#x[\da-f]+|[a-z]+);/gi,
+      /&(#x[\da-f]+|#\d+|[a-z]+);/gi,
       (match, entity: string) => {
-        if (entity.startsWith('#x') || entity.startsWith('#X')) {
-          const code = Number.parseInt(entity.slice(2), 16);
-          return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+        if (entity.toLowerCase().startsWith('#x')) {
+          return decodeCodePoint(entity.slice(2), 16) ?? match;
         }
         if (entity.startsWith('#')) {
-          const code = Number.parseInt(entity.slice(1), 10);
-          return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+          return decodeCodePoint(entity.slice(1), 10) ?? match;
         }
-        return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+        return NAMED_ENTITIES.get(entity.toLowerCase()) ?? match;
       }
     );
   }
 
   // Pagefind URLs come from build filenames (`/platform.html#core-port`),
-  // while the site uses clean URLs (`/platform#core-port` via `resolve()`).
-  function normalizeResultUrl(url: string): string {
-    const hashIndex = url.indexOf('#');
-    const path = hashIndex === -1 ? url : url.slice(0, hashIndex);
-    const hash = hashIndex === -1 ? '' : url.slice(hashIndex);
+  // while the site uses clean URLs (`/platform#core-port`, prefixed with
+  // the deployment base by `resolve()`).
+  function resolveResultUrl(raw: string): ResolvedPathname | undefined {
+    if (raw === '') return undefined;
+    const hashIndex = raw.indexOf('#');
+    const path = hashIndex === -1 ? raw : raw.slice(0, hashIndex);
+    const hash = hashIndex === -1 ? '' : raw.slice(hashIndex);
     let normalizedPath = path.replace(/\.html$/, '');
     if (normalizedPath.endsWith('/index')) {
       normalizedPath = normalizedPath.slice(0, -'/index'.length);
       if (normalizedPath === '') normalizedPath = '/';
     }
-    return `${normalizedPath}${hash}`;
+    if (!normalizedPath.startsWith('/') || normalizedPath.startsWith('//')) {
+      return undefined;
+    }
+    // `resolve('/')` is the deployment base with a trailing slash
+    // (`/` in dev, `/svelte-dnd/` on GitHub Pages). Pagefind result
+    // URLs are already site-relative, so prefix them with that base.
+    const base = resolve('/');
+    return `${base}${normalizedPath.slice(1)}${hash}` as ResolvedPathname;
   }
 
   // Pagefind excerpts wrap matches in <mark> (and may contain HTML
@@ -108,8 +139,8 @@
     const flattened: SearchResultItem[] = [];
 
     const push = (item: SearchResultItem): void => {
-      if (!item.url || seen.has(item.url)) return;
-      seen.add(item.url);
+      if (seen.has(item.href)) return;
+      seen.add(item.href);
       flattened.push(item);
     };
 
@@ -125,15 +156,16 @@
       }
 
       const pageTitle = (data.meta?.title ?? '').trim();
-      const pageUrl = normalizeResultUrl(data.meta?.url ?? data.url ?? '');
+      const pageHref = resolveResultUrl(data.meta?.url ?? data.url ?? '');
       const subResults =
         data.sub_results && data.sub_results.length > 0
           ? data.sub_results
           : null;
 
       if (!subResults) {
+        if (!pageHref) continue;
         push({
-          url: pageUrl,
+          href: pageHref,
           title: pageTitle,
           heading: '',
           excerpt: stripTags(data.excerpt ?? data.plain_excerpt ?? ''),
@@ -142,10 +174,12 @@
       }
 
       for (const sub of subResults) {
+        const href = resolveResultUrl(sub.url) ?? pageHref;
+        if (!href) continue;
         const title = pageTitle || (sub.title ?? '').trim();
         const rawHeading = (sub.heading ?? sub.title ?? '').trim();
         push({
-          url: normalizeResultUrl(sub.url),
+          href,
           title,
           heading: rawHeading !== title ? rawHeading : '',
           excerpt: stripTags(sub.excerpt ?? sub.plain_excerpt ?? ''),
@@ -171,8 +205,6 @@
   let pagefind: PagefindModule | null = null;
   let loadPromise: Promise<PagefindModule | null> | null = null;
   let hasFailed = false;
-  // Set on Escape keydown; consumed on the following keyup (below).
-  let escapeClearPending = false;
   let searchToken = 0;
 
   const trimmedQuery = $derived(query.trim());
@@ -206,15 +238,15 @@
     loadFailed = false;
     hasFailed = false;
     try {
-      // `asset()` is typed against `static/`, but the Pagefind index
-      // is generated into `build/` after `vite build`, so its path is
-      // not in that union (here: `never`).
-      const url = asset('pagefind/pagefind.js' as never);
-      const mod = (await import(
-        /* @vite-ignore */ url
-      )) as unknown as PagefindModule;
-      await mod.options({ baseUrl: resolve('/') });
-      pagefind = mod;
+      // The generated Pagefind index lives under the deployment base
+      // (`resolve('/')` ends with a slash in both dev and production).
+      const url = `${resolve('/')}pagefind/pagefind.js`;
+      const imported: unknown = await import(/* @vite-ignore */ url);
+      if (!isPagefindModule(imported)) {
+        throw new Error('Invalid Pagefind module');
+      }
+      await imported.options({ baseUrl: '/' });
+      pagefind = imported;
     } catch {
       // No index in `pnpm dev` (the script only exists after
       // `pnpm build`); keep the failure sticky so typing does not
@@ -244,7 +276,6 @@
   function handleInput(): void {
     open = true;
     activeIndex = 0;
-    escapeClearPending = false;
     void ensureLoaded();
   }
 
@@ -283,11 +314,7 @@
       closeSearch(true);
       // Clear the DOM value too: blurring re-syncs `bind:value` from
       // the input, which would otherwise restore the cleared query.
-      // The matching keyup handler below clears once more, because
-      // Chrome's search-field Escape behaviour (revert + `change`)
-      // runs on keyup and would otherwise resurrect the query.
       if (input) input.value = '';
-      escapeClearPending = true;
       input?.blur();
     }
   }
@@ -326,8 +353,7 @@
     };
   });
 
-  // Cmd/Ctrl+K anywhere focuses and opens the search. The keyup
-  // listener finishes an Escape clear (see handleKeydown).
+  // Cmd/Ctrl+K anywhere focuses and opens the search.
   $effect(() => {
     const onKeydown = (event: KeyboardEvent): void => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -337,18 +363,9 @@
         input?.focus();
       }
     };
-    const onKeyup = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || !escapeClearPending) return;
-      event.preventDefault();
-      escapeClearPending = false;
-      query = '';
-      if (input) input.value = '';
-    };
     window.addEventListener('keydown', onKeydown);
-    window.addEventListener('keyup', onKeyup);
     return () => {
       window.removeEventListener('keydown', onKeydown);
-      window.removeEventListener('keyup', onKeyup);
     };
   });
 
@@ -438,12 +455,10 @@
           No results for “{trimmedQuery}”
         </div>
       {:else}
-        {#each results as result, index (result.url)}
-          <!-- Pagefind urls already include the base path via options({ baseUrl }) -->
-          <!-- eslint-disable svelte/no-navigation-without-resolve -->
+        {#each results as result, index (result.href)}
           <a
             id={optionId(index)}
-            href={result.url}
+            href={result.href}
             role="option"
             aria-selected={index === activeIndex}
             class={[
@@ -470,7 +485,6 @@
               </span>
             {/if}
           </a>
-          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         {/each}
       {/if}
     </div>

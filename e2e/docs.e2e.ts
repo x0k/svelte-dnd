@@ -39,6 +39,18 @@ test('search box finds a section and navigates to it', async ({ page }) => {
   await expect(page).toHaveURL(/\/platform#core-port$/);
 });
 
+test('search box clears on Escape and closes its results', async ({ page }) => {
+  await page.goto('/');
+
+  const input = page.getByLabel('Search documentation');
+  await input.fill('isAttached');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).not.toBeFocused();
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+});
+
 test('llms.txt feeds list every docs page', async ({ page }) => {
   const llms = await (await page.request.get('/llms.txt')).text();
   expect(llms).toContain('# @x0k/svelte-dnd');

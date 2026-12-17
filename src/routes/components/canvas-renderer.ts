@@ -1187,6 +1187,20 @@ export function setTouchAction(element: CanvasElement, value: string): void {
   element.attributes['touch-action'] = value;
 }
 
+export function setStyles(
+  element: CanvasElement,
+  styles: Readonly<Record<string, string>>
+): void {
+  const values = { ...styleValues(element), ...styles };
+  renderer.setAttribute(
+    element,
+    'style',
+    Object.entries(values)
+      .map(([name, value]) => `${name}:${value}`)
+      .join(';')
+  );
+}
+
 export function cloneElement(element: CanvasElement): CanvasElement {
   return cloneSubtree(element) as CanvasElement;
 }

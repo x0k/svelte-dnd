@@ -127,6 +127,7 @@ export type {
   PointerCaptureCapabilities,
   PointerDownCapabilities,
   PointerGesture,
+  PointerId,
   Point,
   PositionSnapshot,
   Rect,

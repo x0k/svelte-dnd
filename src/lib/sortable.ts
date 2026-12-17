@@ -26,6 +26,7 @@ import type {
   Droppable,
   LayoutCapabilities,
   PlatformElement,
+  PointerId,
 } from './model.ts';
 
 export interface SortableSingleOptions<Item> {
@@ -129,20 +130,20 @@ const SINGLE_LIST = '';
  * second half after it; just past either end of the list (still aligned
  * with it, within half the dragged item's length) targets the nearest
  * end; beyond that (or outside the cross-axis range) there is no
- * target, the live preview reverts to the snapshot, and releasing
- * there cancels. A cancel restores the snapshot taken at drag start
- * (snapshots are keyed by pointer; cancelling one of several concurrent
- * drags restores the whole lists from that pointer's snapshot and can
- * overwrite another drag's live reorders — concurrent sortable drags
- * are not supported). All geometry is measured from layout boxes, so
- * in-flight FLIP animations don't skew placement.
+ * target, the live preview reverts, and releasing there cancels. A
+ * cancel restores only that drag's item to its original slot (original
+ * list and index), so concurrent drags' reorders are preserved instead
+ * of being overwritten by a whole-lists snapshot. All geometry is
+ * measured from layout boxes, so in-flight FLIP animations don't skew
+ * placement.
  *
  * Items are identified by their `id` property — a string, like all
  * entity ids in this package — which must match the draggable id you
- * attach: `sortable.item(item)` creates the draggable with
- * `id: item.id` and `data: () => item`. (The standalone list utilities
- * accept any `PropertyKey` id; the preset needs string ids because its
- * droppable ids are derived from them.) The preset reserves the
+ * attach: `sortable.item(item)` creates the draggable with `id: item.id`
+ * and `data` resolving the live item by id (a removed item is reported
+ * instead of serving the stale captured object). (The standalone list
+ * utilities accept any `PropertyKey` id; the preset needs string ids
+ * because its droppable ids are derived from them.) The preset reserves the
  * droppable ids `sortable-item:<itemId>` and `sortable-list:<listId>`
  * in the context; attaching a consumer droppable under one of those ids
  * makes the preset throw instead of silently replacing its options.
@@ -198,36 +199,16 @@ function createSortableCore<
   const axis = common.axis ?? 'y';
   const live = common.live ?? true;
 
-  // Layout rects are measured twice per synchronous move stack (once by
-  // the collision detector, once by `place()`): cache within the stack
-  // and drop the cache at the next microtask checkpoint, before the next
-  // pointer event task (and after Svelte's own flush microtask ordering
-  // for the state writes `place()` performs).
-  // Transform-free layout measurement is this preset's platform
-  // capability (LayoutPlatform), read from the context's platform.
-  // Called as a method on the platform object below (`this` preserved
-  // for method-style platforms).
+  // Layout measurement is this preset's platform capability
+  // (LayoutPlatform), read from the context's platform. Called as a
+  // method on the platform object below (`this` preserved for
+  // method-style platforms).
   const platform = platformOf(dnd);
-  const rectCache = new Map<El, Rect>();
-  let rectCacheScheduled = false;
-  function cachedLayoutRect(el: El): Rect {
-    const hit = rectCache.get(el);
-    if (hit) {
-      return hit;
-    }
-    const rect = platform.layoutRectOf(el);
-    rectCache.set(el, rect);
-    if (!rectCacheScheduled) {
-      rectCacheScheduled = true;
-      queueMicrotask(() => {
-        rectCache.clear();
-        rectCacheScheduled = false;
-      });
-    }
-    return rect;
+  function layoutRect(el: El): Rect {
+    return platform.layoutRectOf(el);
   }
 
-  type Located = { listId: string; item: Item };
+  type Located = { listId: string; item: Item; index: number };
 
   function locate(
     itemId: string,
@@ -240,7 +221,7 @@ function createSortableCore<
       }
       for (let i = 0; i < items.length; i++) {
         if (items[i].id === itemId) {
-          return { listId, item: items[i] };
+          return { listId, item: items[i], index: i };
         }
       }
     }
@@ -263,9 +244,9 @@ function createSortableCore<
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (item.id === firstId) {
-          first = { listId, item };
+          first = { listId, item, index: i };
         } else if (item.id === secondId) {
-          second = { listId, item };
+          second = { listId, item, index: i };
         }
         if (first && second) {
           return [first, second];
@@ -275,18 +256,13 @@ function createSortableCore<
     return [first, second];
   }
 
-  // Shared by `place()` calls and cleared per call; `place()` is fully
-  // synchronous and never re-enters itself.
-  const candidateBuf: Item[] = [];
-  const rectBuf: Rect[] = [];
-
   // Peek the registry instead of creating: candidates that were never
   // rendered have no element to measure anyway, and creating an entity
   // here would register state for a not-yet-rendered item object.
-  function peekDraggable(item: Item): Draggable<Item, Item, Plat> | undefined {
-    return draggables(dnd).get(item.id) as
-      | Draggable<Item, Item, Plat>
-      | undefined;
+  function peekDraggable(
+    itemId: string
+  ): Draggable<Item, Item, Plat> | undefined {
+    return draggables(dnd).get(itemId);
   }
 
   // Current object for an id (items may be immutably replaced between
@@ -328,21 +304,21 @@ function createSortableCore<
     const sourceItems = lists[sourceListId];
     // Candidate slots: target items other than the dragged one, paired
     // with their layout rects (transform-free, so FLIP can't skew them).
-    const candidates = candidateBuf;
-    const rects = rectBuf;
-    candidates.length = 0;
-    rects.length = 0;
+    // Local arrays per call (no shared scratch buffers that a nested
+    // state update during `emitLists` could clobber).
+    const candidates: Item[] = [];
+    const rects: Rect[] = [];
     for (const candidate of targetItems) {
       if (candidate.id === draggedId) {
         continue;
       }
-      const candidateDraggable = peekDraggable(candidate);
+      const candidateDraggable = peekDraggable(candidate.id);
       const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
       // A detached element has no meaningful layout rect to slot
       // against (and its droppable is ineligible) — exclude it.
       if (el && platform.isAttached(el)) {
         candidates.push(candidate);
-        rects.push(cachedLayoutRect(el));
+        rects.push(layoutRect(el));
       }
     }
     const index = insertionIndex(currentPointOf(op), rects, axis);
@@ -381,7 +357,7 @@ function createSortableCore<
       if (!el) {
         return null;
       }
-      const rect = cachedLayoutRect(el);
+      const rect = layoutRect(el);
       const inside = rectContains(input, rect);
       if (inside !== null) {
         return inside;
@@ -417,44 +393,96 @@ function createSortableCore<
     ownedDroppableIds.add(id);
   }
 
-  // Snapshot per pointer at drag start; immutable moves never mutate the
-  // snapshot arrays, so a cancel just re-emits them.
-  const snapshots = new Map<number, Record<string, readonly Item[]>>();
+  // Original slot per pointer at drag start. Restoring only the dragged
+  // item (instead of re-emitting a whole-lists snapshot) keeps concurrent
+  // drags' live/committed reorders intact; immutable list moves never
+  // mutate the stored arrays.
+  type Origin = { itemId: string; listId: string; index: number };
+  const origins = new Map<PointerId, Origin>();
+
+  function insertAt(items: readonly Item[], item: Item, index: number): Item[] {
+    const next = [...items];
+    next.splice(Math.max(0, Math.min(index, next.length)), 0, item);
+    return next;
+  }
+
+  function restoreItem(origin: Origin): void {
+    const lists = readLists();
+    const current = locate(origin.itemId, lists);
+    if (!current) {
+      return;
+    }
+    if (current.listId === origin.listId && current.index === origin.index) {
+      return;
+    }
+    const sourceItems = lists[current.listId] ?? [];
+    const remaining = removeItem(sourceItems, origin.itemId);
+    if (current.listId === origin.listId) {
+      const restored = insertAt(remaining, current.item, origin.index);
+      emitLists({ ...lists, [origin.listId]: restored });
+      return;
+    }
+    const targetItems = lists[origin.listId] ?? [];
+    emitLists({
+      ...lists,
+      [current.listId]: remaining,
+      [origin.listId]: insertAt(targetItems, current.item, origin.index),
+    });
+  }
+
   const offStart = subscribe(dnd, 'start', ({ op }) => {
-    snapshots.set(op.pointerId, readLists());
+    const lists = readLists();
+    const located = locate(op.sourceId, lists);
+    if (located) {
+      origins.set(op.pointerId, {
+        itemId: op.sourceId,
+        listId: located.listId,
+        index: located.index,
+      });
+    }
   });
   const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
-    const snapshot = snapshots.get(op.pointerId);
-    snapshots.delete(op.pointerId);
-    if (snapshot && reason === 'cancel') {
-      emitLists(snapshot);
+    const origin = origins.get(op.pointerId);
+    origins.delete(op.pointerId);
+    if (origin && reason === 'cancel') {
+      restoreItem(origin);
     }
   });
   // The live preview follows the target: when the pointer leaves every
-  // droppable (dragged out of the lists), revert to the snapshot right
-  // away instead of leaving the dragged item sitting in its last slot
-  // as if it were still placeable there. Re-entering a droppable
-  // re-places from the snapshot state via the usual onMove path, and a
+  // droppable (dragged out of the lists), revert this drag's item to its
+  // original slot right away instead of leaving it sitting in its last
+  // slot as if it were still placeable there. Re-entering a droppable
+  // re-places from the current state via the usual onMove path, and a
   // release outside still cancels through the finish handler above.
   const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
     if (!live || targetId !== undefined) {
       return;
     }
-    const snapshot = snapshots.get(op.pointerId);
-    if (snapshot) {
-      emitLists(snapshot);
+    const origin = origins.get(op.pointerId);
+    if (origin) {
+      restoreItem(origin);
     }
   });
 
   return {
     item(item) {
+      const itemId = item.id;
       const draggable = createDraggable(dnd, {
-        id: item.id,
-        // Look up by id at drop time so immutably replaced item objects
-        // stay fresh (options replacement on re-create also covers this).
-        data: () => lookupItem(item.id) ?? item,
+        id: itemId,
+        // Resolve the live object by id at read time so immutably
+        // replaced item objects stay fresh; a removed item is an error
+        // rather than silently serving a stale captured object.
+        data: () => {
+          const current = lookupItem(itemId);
+          if (current === undefined) {
+            throw new Error(
+              `@x0k/svelte-dnd: sortable item "${itemId}" is no longer in the lists`
+            );
+          }
+          return current;
+        },
       });
-      const droppableId = `sortable-item:${item.id}`;
+      const droppableId = `sortable-item:${itemId}`;
       assertDroppableIdFree(droppableId);
       const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
         id: droppableId,
@@ -464,11 +492,11 @@ function createSortableCore<
         // synchronous stack would read misaligned DOM/state.
         onMove: ({ draggable: dragged, op }) => {
           if (live) {
-            placeFromHover(dragged.id, item.id, op);
+            placeFromHover(dragged.id, itemId, op);
           }
         },
         onDrop: ({ draggable: dragged, op }) => {
-          placeFromHover(dragged.id, item.id, op);
+          placeFromHover(dragged.id, itemId, op);
         },
       });
       return { draggable, droppable };

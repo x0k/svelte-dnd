@@ -392,16 +392,16 @@ describe('dnd', () => {
     fireClick();
     expect(clicks).toEqual(['click']);
 
-    // A pending suppression also expires on its own.
+    // A pending suppression expires on the next task if no click followed.
     const second = setup([pointerSensor()]);
     await dropViaPointer(second.sourceEl);
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 10));
     fireClick();
     expect(clicks).toEqual(['click', 'click']);
 
     document.body.removeEventListener('click', onClick);
     second.dispose();
-  }, 5000);
+  });
 
   it('should support beforeDrop prevention', async () => {
     const onDrop = vi.fn();
@@ -1945,7 +1945,7 @@ describe('dnd', () => {
     const finishes: string[] = [];
     const { dnd, dispose } = setup();
     subscribe(dnd, 'finish', ({ op }) =>
-      finishes.push(`${op.pointerId}:${op.sourceId}`)
+      finishes.push(`${String(op.pointerId)}:${op.sourceId}`)
     );
 
     startDrag(dnd, {
@@ -2225,7 +2225,7 @@ describe('dnd', () => {
     )(secondEl) as () => void;
     const finishes: string[] = [];
     subscribe(dnd, 'finish', ({ op, reason }) =>
-      finishes.push(`${op.pointerId}:${op.sourceId}:${reason}`)
+      finishes.push(`${String(op.pointerId)}:${op.sourceId}:${reason}`)
     );
     const shape = { left: 0, top: 0, width: 50, height: 50 };
 
@@ -3152,6 +3152,59 @@ describe('dnd', () => {
     parent.remove();
   });
 
+  it('should measure layoutRect through nested scrollers and borders', () => {
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:100px;top:80px;width:300px;height:200px;' +
+      'border:7px solid;padding:5px;overflow:auto;';
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'width:600px;height:500px;';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'width:50px;height:40px;margin-left:13px;margin-top:11px;';
+    outer.append(spacer, target);
+    document.body.appendChild(outer);
+    outer.scrollTop = 135;
+    outer.scrollLeft = 22;
+
+    const layout = layoutRect(target);
+    const viewport = target.getBoundingClientRect();
+    expect(layout.left).toBe(viewport.left);
+    expect(layout.top).toBe(viewport.top);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(40);
+
+    outer.remove();
+  });
+
+  it('should keep fixed elements independent of ancestor scrolling', () => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    const scroller = document.createElement('div');
+    scroller.style.cssText =
+      'position:absolute;left:100px;top:80px;width:200px;height:150px;' +
+      'border:7px solid;overflow:auto;';
+    const inner = document.createElement('div');
+    inner.style.height = '800px';
+    const fixed = document.createElement('div');
+    fixed.style.cssText =
+      'position:fixed;left:20px;top:10px;width:50px;height:40px;';
+    scroller.append(inner, fixed);
+    document.body.append(spacer, scroller);
+    scroller.scrollTop = 100;
+    window.scrollTo(0, 200);
+
+    const layout = layoutRect(fixed);
+    expect(layout.left).toBe(20);
+    expect(layout.top).toBe(10);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(40);
+
+    window.scrollTo(0, 0);
+    spacer.remove();
+    scroller.remove();
+  });
+
   // ── Ported from dnd-kit's pointer/keyboard sensor suites,
   //    pragmatic-drag-and-drop's drag-handle/event-ordering suites, and
   //    @hello-pangea/dnd's mouse/keyboard sensor integration suites.
@@ -3591,7 +3644,9 @@ describe('dnd', () => {
     const region = document.querySelector('[aria-live]');
     expect(region?.getAttribute('aria-live')).toBe('polite');
     expect(region?.getAttribute('aria-atomic')).toBe('true');
-    expect(region?.textContent).toContain('Picked up');
+    expect(region?.textContent).toContain('Picked up src');
+    expect(region?.textContent).toContain('arrow keys');
+    expect(region?.textContent).toContain('Escape');
 
     fireKey(sourceEl, 'ArrowRight');
     fireKey(sourceEl, 'ArrowRight');
@@ -3606,9 +3661,77 @@ describe('dnd', () => {
     expect(region?.textContent).toBe('Over dst');
 
     fireKey(sourceEl, ' ');
-    expect(region?.textContent).toBe('Dropped');
+    expect(region?.textContent).toBe('Dropped src on dst');
     expect(status(dnd)).toBe('idle');
 
+    dispose();
+  });
+
+  it('should use accessible labels in keyboard announcements', () => {
+    const { sourceEl, targetEl, dispose } = setup([
+      keyboardSensor({ step: 100 }),
+    ]);
+    sourceEl.setAttribute('aria-label', 'Card A');
+    targetEl.setAttribute('aria-label', 'Column B');
+
+    fireKey(sourceEl, ' ');
+    const region = document.querySelector('[aria-live]');
+    expect(region?.textContent).toContain('Picked up Card A');
+    expect(region?.textContent).not.toContain('src');
+
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowDown');
+    expect(region?.textContent).toBe('Over Column B');
+
+    fireKey(sourceEl, 'Escape');
+    expect(region?.textContent).toBe('Cancelled Card A over Column B');
+    dispose();
+  });
+
+  it('should announce no-op keys only while dragging and suppress duplicate text', () => {
+    const messages: string[] = [];
+    const dndPlatform = {
+      ...platform,
+      createAnnouncer: () => ({
+        announce: (message: string) => messages.push(message),
+        dispose: () => {},
+      }),
+    };
+    const { sourceEl, dispose } = setup(
+      [keyboardSensor({ step: 100 })],
+      {},
+      dndPlatform
+    );
+
+    // Idle keyboard input that is not a pickup is a no-op (no live region).
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(document.body, 'Escape');
+    expect(messages).toEqual([]);
+
+    fireKey(sourceEl, ' ');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('Picked up src');
+
+    // Moving out and further out emits `over` only once; the repeated
+    // "No target" text is suppressed.
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowRight');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowDown');
+    fireKey(sourceEl, 'ArrowRight');
+    expect(messages.filter((message) => message === 'No target')).toHaveLength(
+      1
+    );
+    fireKey(sourceEl, 'ArrowLeft');
+    fireKey(sourceEl, 'ArrowRight');
+    expect(messages.filter((message) => message === 'No target')).toHaveLength(
+      2
+    );
+
+    fireKey(document.body, 'Escape');
+    expect(messages.at(-1)).toBe('Cancelled src');
     dispose();
   });
 
@@ -3636,6 +3759,9 @@ describe('dnd', () => {
 
     fireKey(disabledEl, ' ');
     expect(status(dnd)).toBe('idle');
+    expect(document.querySelector('[aria-live]')?.textContent).toBe(
+      'disabled-src is disabled'
+    );
 
     const child = document.createElement('span');
     sourceEl.appendChild(child);

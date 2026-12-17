@@ -26,19 +26,16 @@
   >
     <span class="py-0.5">{title}</span>
     {#if sourceHref}
-      <!-- External GitHub source link, not an app route. -->
-      <!-- eslint-disable svelte/no-navigation-without-resolve -->
       <a
         href={sourceHref}
         target="_blank"
-        rel="noopener noreferrer"
+        rel="external noopener noreferrer"
         aria-label={`Open ${title} source on GitHub`}
         title="Open source on GitHub"
         class="-mr-1 flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
       >
         <span class="hidden sm:inline">Source</span>
       </a>
-      <!-- eslint-enable svelte/no-navigation-without-resolve -->
     {/if}
   </div>
   <div class="px-4 py-6">

@@ -195,19 +195,28 @@ describe('createRendererPlatform', () => {
     platform.addClasses(child, ['ghost', 'extra']);
     expect(platform.attributeOf(child, 'class')).toBe('dragged ghost extra');
 
-    platform.setStyles(child, { pointerEvents: 'none', '--accent': 'red' });
-    expect(platform.attributeOf(child, 'style')).toBe(
-      'pointer-events:none;--accent:red'
-    );
-    platform.setStyles(child, { left: '10px' });
-    expect(platform.attributeOf(child, 'style')).toBe(
-      'pointer-events:none;--accent:red;left:10px'
-    );
-
     platform.removeElement(child);
     expect(platform.contains(root, child)).toBe(false);
     expect(platform.contains(root, nested)).toBe(false);
     expect(platform.contains(child, nested)).toBe(true);
+  });
+
+  it('passes through a caller-supplied setStyles capability', () => {
+    const { renderer } = createTestRenderer();
+    const element = renderer.createElement('card');
+    const styles: Record<string, string>[] = [];
+    const platform = createRendererPlatform(renderer, {
+      rectOf: () => rect,
+      setStyles(_element, next) {
+        styles.push({ ...next });
+      },
+    });
+
+    platform.setStyles(element, {
+      'pointer-events': 'none',
+      '--accent': 'red',
+    });
+    expect(styles).toEqual([{ 'pointer-events': 'none', '--accent': 'red' }]);
   });
 
   it('uses safe defaults for the core port', () => {

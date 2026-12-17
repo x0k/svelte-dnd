@@ -89,33 +89,91 @@ export const isAttached: IsAttached<HTMLElement> = (element) =>
  * mid-animation the visual rects overlap neighbours and leave phantom
  * gaps, so hit tests and midpoint checks against them resolve to the
  * wrong element (or none). The layout slot is what a pointer is
- * logically over — and what the final layout will be. (`offset*`
- * geometry is transform-free; the parent terms account for borders and
- * scroll of offset ancestors, the final term for window scroll.)
+ * logically over — and what the final layout will be.
+ *
+ * Layout geometry is derived from the transform-free `offset*` chain
+ * (adding offset-parent borders, with the special body/root positioning
+ * rules) and then subtracting scroll offsets of scrolling ancestors:
+ * nested scrollers, sticky elements, the document scroller and elements
+ * fixed to the viewport (which ignore ancestor scrolling) are handled.
  *
  * This is the DOM implementation of the sortable preset's
  * `layoutRectOf` dependency (see `LayoutPlatform` in sortable).
  */
 export function layoutRectOf(el: HTMLElement): DOMRect {
+  const html = document.documentElement;
   let top = 0;
   let left = 0;
+  let hasOffsetParent = false;
   for (let node: HTMLElement | null = el; node;) {
     top += node.offsetTop;
     left += node.offsetLeft;
-    const parent = node.offsetParent as HTMLElement | null;
-    if (parent) {
-      top += parent.clientTop - parent.scrollTop;
-      left += parent.clientLeft - parent.scrollLeft;
+    const parent: Element | null = node.offsetParent;
+    if (!(parent instanceof HTMLElement)) {
+      break;
+    }
+    hasOffsetParent = true;
+    if (parent === document.body) {
+      // `offset*` relative to the body is already expressed in the
+      // body's coordinate box: for a static body it is relative to the
+      // initial containing block (excluding html margin), while for a
+      // positioned body it is relative to the body's border box.
+      const bodyStyle = getComputedStyle(parent);
+      if (bodyStyle.position === 'static') {
+        left += html.offsetLeft;
+        top += html.offsetTop;
+      } else if (bodyStyle.position !== 'fixed') {
+        const htmlStyle = getComputedStyle(html);
+        left +=
+          html.offsetLeft +
+          html.clientLeft +
+          cssPixels(htmlStyle.paddingLeft) +
+          cssPixels(bodyStyle.marginLeft);
+        top +=
+          html.offsetTop +
+          html.clientTop +
+          cssPixels(htmlStyle.paddingTop) +
+          cssPixels(bodyStyle.marginTop);
+      }
+    } else if (parent !== html) {
+      // Ordinary offset parents position relative to their padding edge;
+      // add the border to reach their border box.
+      left += parent.clientLeft;
+      top += parent.clientTop;
     }
     node = parent;
   }
-  const scroller = document.scrollingElement;
-  return new DOMRect(
-    left - (scroller?.scrollLeft ?? 0),
-    top - (scroller?.scrollTop ?? 0),
-    el.offsetWidth,
-    el.offsetHeight
-  );
+
+  // A fixed element with no offset parent is viewport-anchored and
+  // unaffected by scrolling. A fixed element inside a transformed
+  // containing block does have an offsetParent and scrolls with it.
+  if (getComputedStyle(el).position !== 'fixed' || hasOffsetParent) {
+    const scroller = document.scrollingElement;
+    for (
+      let ancestor = el.parentElement;
+      ancestor;
+      ancestor = ancestor.parentElement
+    ) {
+      if (
+        ancestor === scroller ||
+        (ancestor !== html && ancestor !== document.body)
+      ) {
+        left -= ancestor.scrollLeft;
+        top -= ancestor.scrollTop;
+      }
+      // Scrolling outside a fixed ancestor (including the window) does
+      // not move its descendants; an inner scroller was handled above.
+      if (getComputedStyle(ancestor).position === 'fixed') {
+        break;
+      }
+    }
+  }
+  return new DOMRect(left, top, el.offsetWidth, el.offsetHeight);
+}
+
+function cssPixels(value: string): number {
+  const pixels = Number.parseFloat(value);
+  return Number.isFinite(pixels) ? pixels : 0;
 }
 
 /** `layoutRectOf` under its original short name (kept for cherry-pickers). */
@@ -133,8 +191,25 @@ function isScrollable(el: HTMLElement): boolean {
 }
 
 /** The topmost element at a point (autoscroll capability). */
-export const elementFromPoint: ElementFromPoint<HTMLElement> = (point) =>
-  document.elementFromPoint(point.x, point.y) as HTMLElement | null;
+export const elementFromPoint: ElementFromPoint<HTMLElement> = (point) => {
+  const element = document.elementFromPoint(point.x, point.y);
+  if (!element) {
+    return null;
+  }
+  if (element instanceof HTMLElement) {
+    return element;
+  }
+  // SVG and other non-HTML nodes still belong to an HTML subtree for
+  // platform purposes (HTMLElement is this adapter's element type).
+  let parent: Node | null = element.parentNode;
+  while (parent) {
+    if (parent instanceof HTMLElement) {
+      return parent;
+    }
+    parent = parent.parentNode;
+  }
+  return null;
+};
 
 /** Scrollable ancestors of an element, nearest first (autoscroll capability). */
 export const scrollableAncestorsOf: ScrollableAncestorsOf<HTMLElement> = (
@@ -153,8 +228,11 @@ export const scrollableAncestorsOf: ScrollableAncestorsOf<HTMLElement> = (
 
 /** Scrolls an element by the given delta (autoscroll capability). */
 export const scrollBy: ScrollBy<HTMLElement> = (element, dx, dy) => {
-  element.scrollLeft += dx;
-  element.scrollTop += dy;
+  const left = element.scrollLeft;
+  const top = element.scrollTop;
+  element.scrollLeft = left + dx;
+  element.scrollTop = top + dy;
+  return element.scrollLeft !== left || element.scrollTop !== top;
 };
 
 /** The viewport rect (autoscroll fallback bounds). */
@@ -298,17 +376,47 @@ export const closest: Closest<HTMLElement> = (element, selector) =>
 export const contains: Contains<HTMLElement> = (ancestor, element) =>
   ancestor.contains(element);
 
-/** Captures the pointer to an element (pointer-sensor capability). */
+function isMissingPointerError(error: unknown): boolean {
+  return (
+    typeof DOMException !== 'undefined' &&
+    error instanceof DOMException &&
+    (error.name === 'NotFoundError' || error.name === 'InvalidStateError')
+  );
+}
+
+/** Captures the pointer to an element; ignores gestures with no active pointer. */
 export const capturePointer: CapturePointer<HTMLElement> = (
   element,
   pointerId
-) => element.setPointerCapture(pointerId);
+) => {
+  try {
+    element.setPointerCapture(pointerId);
+  } catch (error) {
+    // Synthetic events and pointers that already ended have no active
+    // pointer to capture; real failures (e.g. from unusual subclasses)
+    // still propagate.
+    if (!isMissingPointerError(error)) {
+      throw error;
+    }
+  }
+};
 
-/** Releases pointer capture from an element (pointer-sensor capability). */
+/** Releases pointer capture if this element still holds it (best effort). */
 export const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
   element,
   pointerId
-) => element.releasePointerCapture(pointerId);
+) => {
+  if (!element.hasPointerCapture(pointerId)) {
+    return;
+  }
+  try {
+    element.releasePointerCapture(pointerId);
+  } catch (error) {
+    if (!isMissingPointerError(error)) {
+      throw error;
+    }
+  }
+};
 
 /** Current `touch-action` style of an element (pointer-sensor capability). */
 export const touchActionOf: TouchActionOf<HTMLElement> = (element) =>
@@ -370,11 +478,21 @@ export const addClasses: AddClasses<HTMLElement> = (element, classes) => {
   }
 };
 
-/** Applies camelCase style properties to an element (ghost capability). */
+const IMPORTANT_DECLARATION = /^(.*?)\s*!important\s*$/i;
+
+/**
+ * Applies inline styles through CSSOM. Keys are CSS property names
+ * (`'pointer-events'`, custom properties such as `'--accent'`). An
+ * `!important` suffix on a value is written as the declaration priority.
+ */
 export const setStyles: SetStyles<HTMLElement> = (element, styles) => {
-  const style = element.style as unknown as Record<string, string>;
-  for (const key in styles) {
-    style[key] = styles[key];
+  for (const [property, raw] of Object.entries(styles)) {
+    const important = IMPORTANT_DECLARATION.exec(raw);
+    if (important) {
+      element.style.setProperty(property, important[1].trim(), 'important');
+    } else {
+      element.style.setProperty(property, raw);
+    }
   }
 };
 

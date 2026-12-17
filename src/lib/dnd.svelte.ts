@@ -28,6 +28,7 @@ import type {
   OperationState,
   PlatformElement,
   Point,
+  PointerId,
   PositionSnapshot,
   RegistryEvent,
   RegistryListener,
@@ -105,7 +106,7 @@ class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   Data,
   Plat
 > {
-  readonly pointerId: number;
+  readonly pointerId: PointerId;
   readonly sourceId: string;
   readonly [OP_DND]: Dnd<Data, Plat>;
   readonly [OP_STATE]: OperationStateImpl;
@@ -120,34 +121,31 @@ class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
 
 // ── Internal helpers ──
 
-/** Shared immutable empties — the default when no plugins/modifiers are given. */
-const EMPTY_PLUGINS: readonly DndPlugin<unknown, AnyPlatform>[] = [];
+/** Shared immutable default when no modifiers are given. */
 const EMPTY_MODIFIERS: readonly DragModifier[] = [];
 
 /** Shared cancel options for stop loops (`stopDrag` only reads `opts`, never mutates it). */
 const CANCELED_STOP: StopOperationOptions = { canceled: true };
 
+type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {
+  [K in DndEventType]: Set<DndEventHandler<K, Data, Plat>>;
+};
+
 function internals<Data, Plat extends AnyPlatform>(dnd: Dnd<Data, Plat>) {
   return dnd[INTERNALS];
 }
 
-/** The runtime maps are `SvelteMap`s; only this package mutates them. */
-function mutableMap<K, V>(map: ReadonlyMap<K, V>): Map<K, V> {
-  return map as Map<K, V>;
-}
-
 /** Adjusts a per-key count by `delta`, deleting zeroed keys. */
 function bumpCount(
-  counts: ReadonlyMap<string, number>,
+  counts: SvelteMap<string, number>,
   id: string,
   delta: number
 ): void {
-  const map = mutableMap(counts);
-  const next = (map.get(id) ?? 0) + delta;
+  const next = (counts.get(id) ?? 0) + delta;
   if (next <= 0) {
-    map.delete(id);
+    counts.delete(id);
   } else {
-    map.set(id, next);
+    counts.set(id, next);
   }
 }
 
@@ -166,10 +164,10 @@ function assignTarget<Data, Plat extends AnyPlatform>(
     return;
   }
   if (prevId !== undefined) {
-    bumpCount(state.targetCounts, prevId, -1);
+    state.adjustTargetCount(prevId, -1);
   }
   if (nextId !== undefined) {
-    bumpCount(state.targetCounts, nextId, 1);
+    state.adjustTargetCount(nextId, 1);
   }
   opState.targetId = nextId;
 }
@@ -236,17 +234,14 @@ export function unregisterDroppable<Data, Plat extends AnyPlatform>(
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
 ): Dnd<Data, Plat> {
-  const {
-    plugins = EMPTY_PLUGINS as unknown as DndPlugin<Data, Plat>[],
-    modifiers = EMPTY_MODIFIERS,
-  } = options;
+  const { plugins = [], modifiers = EMPTY_MODIFIERS } = options;
   type El = PlatformElement<Plat>;
   const draggablesMap = new SvelteMap<string, Draggable<Data, Data, Plat>>();
   const droppablesMap = new SvelteMap<string, Droppable<Data, Data, Plat>>();
   const draggableElementsMap = new SvelteMap<string, El>();
   const droppableElementsMap = new SvelteMap<string, El>();
   const draggableHandlesMap = new SvelteMap<string, SvelteSet<El>>();
-  const operationsMap = new SvelteMap<number, DragOperation<Data, Plat>>();
+  const operationsMap = new SvelteMap<PointerId, DragOperation<Data, Plat>>();
   const draggedCountsMap = new SvelteMap<string, number>();
   const targetCountsMap = new SvelteMap<string, number>();
   // Node attachment ownership is bookkeeping only, never read reactively.
@@ -264,8 +259,26 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   // iterated during dispatch/attach, never read reactively.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
   const registryListeners = new Set<RegistryListener<Data, Plat>>();
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
-  const dispatchHandlers = new Map<DndEventType, Set<(event: never) => void>>();
+  // Listener sets are plain collections on purpose: they are only
+  // iterated during dispatch, never read reactively.
+  /* eslint-disable svelte/prefer-svelte-reactivity -- non-reactive callback registry */
+  const dispatchHandlers: DispatchHandlerSets<Data, Plat> = {
+    beforeStart: new Set(),
+    start: new Set(),
+    move: new Set(),
+    over: new Set(),
+    beforeDrop: new Set(),
+    drop: new Set(),
+    cancel: new Set(),
+    finish: new Set(),
+  };
+  /* eslint-enable svelte/prefer-svelte-reactivity */
+  function handlersFor<Key extends DndEventType>(
+    type: Key
+  ): Set<DndEventHandler<Key, Data, Plat>>;
+  function handlersFor(type: DndEventType) {
+    return dispatchHandlers[type];
+  }
 
   function notify(event: RegistryEvent<Data, Plat>): void {
     // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
@@ -400,36 +413,41 @@ export function createDnd<Data, Plat extends AnyPlatform>(
         registryListeners.delete(listener);
       };
     },
+    addOperation(op) {
+      operationsMap.set(op.pointerId, op);
+    },
+    removeOperation(pointerId, op) {
+      if (operationsMap.get(pointerId) === op) {
+        operationsMap.delete(pointerId);
+      }
+    },
+    adjustDraggedCount(id, delta) {
+      bumpCount(draggedCountsMap, id, delta);
+    },
+    adjustTargetCount(id, delta) {
+      bumpCount(targetCountsMap, id, delta);
+    },
     has(type) {
-      const handlers = dispatchHandlers.get(type);
-      return handlers !== undefined && handlers.size > 0;
+      return dispatchHandlers[type].size > 0;
     },
     emit(event) {
-      const handlers = dispatchHandlers.get(event.type);
-      if (!handlers) {
-        return;
-      }
+      const handlers = handlersFor(event.type);
       // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
       // handlers added during this dispatch do not hear it, and
       // handlers removed during it are skipped even if not yet called.
       // The membership check keeps removal effective despite the copy.
       for (const handler of [...handlers]) {
         if (handlers.has(handler)) {
-          handler(event as never);
+          handler(event);
         }
       }
     },
     on(type, handler) {
       assertAlive('subscribe to drag events');
-      let handlers = dispatchHandlers.get(type);
-      if (!handlers) {
-        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive callback registry
-        handlers = new Set<(event: never) => void>();
-        dispatchHandlers.set(type, handlers);
-      }
-      handlers.add(handler as (event: never) => void);
+      const handlers = handlersFor(type);
+      handlers.add(handler);
       return () => {
-        handlers.delete(handler as (event: never) => void);
+        handlers.delete(handler);
       };
     },
     resolveTargetOption(dndInstance, op) {
@@ -516,7 +534,7 @@ export function startDrag<Data, Plat extends AnyPlatform>(
   // (same pointer reusing its id, or the same source grabbed again).
   // Collect first, then stop: `stopDrag` mutates the map, and hooks may
   // re-enter.
-  const stalePointerIds: number[] = [];
+  const stalePointerIds: PointerId[] = [];
   for (const existing of state.operations.values()) {
     if (
       existing.pointerId === init.pointerId ||
@@ -544,8 +562,8 @@ export function startDrag<Data, Plat extends AnyPlatform>(
   if (prevented) {
     return op;
   }
-  mutableMap(state.operations).set(op.pointerId, op);
-  bumpCount(state.draggedCounts, op.sourceId, 1);
+  state.addOperation(op);
+  state.adjustDraggedCount(op.sourceId, 1);
   emit(dnd, { type: 'start', op });
   const sourceEntity = state.draggables.get(op.sourceId);
   sourceEntity?.[STATE].options.onStart?.({ draggable: sourceEntity, op });
@@ -555,7 +573,7 @@ export function startDrag<Data, Plat extends AnyPlatform>(
 /** Moves a drag operation: resolves the target and fires enter/move/leave hooks. */
 export function moveDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  pointerId: number,
+  pointerId: PointerId,
   point: Point,
   event?: NativeEvent
 ): void {
@@ -670,7 +688,7 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
  */
 export function stopDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
-  pointerId: number,
+  pointerId: PointerId,
   opts: StopOperationOptions = {}
 ): void {
   const state = internals(dnd);
@@ -750,7 +768,7 @@ export function stopDrag<Data, Plat extends AnyPlatform>(
 
       if (reason === 'drop' && targetEntity) {
         const dropTarget = targetEntity;
-        const data = sourceEntity[STATE].options.data?.() as Data;
+        const data = sourceEntity[STATE].data?.() as Data;
         sourceEntity[STATE].options.onBeforeDrop?.({
           data,
           draggable: sourceEntity,
@@ -779,13 +797,11 @@ export function stopDrag<Data, Plat extends AnyPlatform>(
     // incremented exactly once — while the map delete happens only if the
     // registry still holds this operation (a reentrant `startDrag` may
     // have replaced it under the same pointer id).
-    bumpCount(state.draggedCounts, op.sourceId, -1);
+    state.adjustDraggedCount(op.sourceId, -1);
     if (opState.targetId !== undefined) {
-      bumpCount(state.targetCounts, opState.targetId, -1);
+      state.adjustTargetCount(opState.targetId, -1);
     }
-    if (mutableMap(state.operations).get(pointerId) === op) {
-      mutableMap(state.operations).delete(pointerId);
-    }
+    state.removeOperation(pointerId, op);
     emit(dnd, { type: 'finish', op, reason: outcome, event: opts.event });
   }
 }
@@ -801,7 +817,7 @@ export function platformOf<Data, Plat extends AnyPlatform>(
 
 export function operations<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
-): ReadonlyMap<number, DragOperation<Data, Plat>> {
+): ReadonlyMap<PointerId, DragOperation<Data, Plat>> {
   return internals(dnd).operations;
 }
 
@@ -936,11 +952,10 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
 export function ownerOf<Item, Data, Plat extends AnyPlatform>(
   entity: Entity<Item, Data, Plat> | DragOperation<Data, Plat>
 ): Dnd<Data, Plat> {
-  const opDnd = (entity as Partial<DragOperation<Data, Plat>>)[OP_DND];
-  if (opDnd) {
-    return opDnd;
+  if (OP_DND in entity) {
+    return entity[OP_DND];
   }
-  return (entity as Draggable<Item, Data, Plat>)[OWNER];
+  return entity[OWNER];
 }
 
 // ── Monitor ──

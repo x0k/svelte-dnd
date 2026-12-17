@@ -25,7 +25,7 @@ The barrel (`@x0k/svelte-dnd`) is core-only. Everything else is a subpath, so cu
 
 ### Platforms
 
-`createRendererPlatform(renderer, options)` builds a `Platform` for a Svelte custom renderer. Tree capabilities (attributes, text, containment/traversal, class/style and tree edits) are derived from the renderer; the caller supplies `rectOf` plus any target-specific capability groups its plugins need (for example `pointerGestureOf` or `onPointerDown`, global pointer/activation/key subscriptions, `closest`, pointer capture, clone/root lookup). The default `resolveTarget` is measured with `rectOf`. See the Platform page for details.
+`createRendererPlatform(renderer, options)` builds a `Platform` for a Svelte custom renderer. Tree capabilities (attributes, text, containment/traversal, classes and tree edits) are derived from the renderer; the caller supplies `rectOf` plus any target-specific capability groups its plugins need (for example `pointerGestureOf` or `onPointerDown`, global pointer/activation/key subscriptions, `closest`, pointer capture, `setStyles`, clone/root lookup). The default `resolveTarget` is measured with `rectOf`. See the Platform page for details.
 
 ### Context
 

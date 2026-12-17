@@ -5,9 +5,9 @@
 // and per-element event listeners, but not geometry, global input, focus,
 // scrolling or selectors. `createRendererPlatform` therefore derives only
 // the capabilities a renderer can answer from its tree (attributes, text
-// content, containment/traversal, class/style and tree edits) and takes the
-// target-specific ones (geometry, global input, selectors, a11y, …) as
-// options.
+// content, containment/traversal, classes and tree edits) and takes the
+// target-specific ones (geometry, global input, selectors, a11y, inline
+// styles, …) as options.
 //
 // The input bridge is conditional: deriving `onPointerDown` from the
 // renderer's `addEventListener` requires a `pointerGestureOf` normalizer
@@ -26,8 +26,6 @@ import type {
   ActivationCapabilities,
   AddClasses,
   AnnouncerCapabilities,
-  AppendChild,
-  AttributeOf,
   AttributeReadCapabilities,
   AttributeTraversalCapabilities,
   AttributeWriteCapabilities,
@@ -49,13 +47,9 @@ import type {
   PointerDownCapabilities,
   PointerGesture,
   RectOf,
-  RemoveAttribute,
-  RemoveElement,
   RootElementCapabilities,
   ScrollCapabilities,
   SelectorCapabilities,
-  SetAttribute,
-  SetStyles,
   StyleCapabilities,
   TextContentCapabilities,
   TextContentOf,
@@ -76,9 +70,9 @@ export type PointerGestureOf<El> = (
 /**
  * Capability groups the caller must supply because the renderer contract
  * cannot answer them: measurement, global input, selectors, focus,
- * scrolling, cloning, root lookup and announcements. Derived capabilities
- * (attributes, text, containment, class/style and tree edits) and
- * `onPointerDown` are handled separately.
+ * scrolling, cloning, root lookup, inline styles and announcements.
+ * Derived capabilities (attributes, text, containment, classes and tree
+ * edits) and `onPointerDown` are handled separately.
  */
 type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   ScrollCapabilities<El> &
@@ -92,6 +86,7 @@ type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   FocusCapabilities<El> &
   CloneCapabilities<El> &
   RootElementCapabilities<El> &
+  StyleCapabilities<El> &
   AnnouncerCapabilities;
 
 /**
@@ -147,7 +142,6 @@ export interface RendererDerivedCapabilities<El>
     ContainmentCapabilities<El>,
     AttributeTraversalCapabilities<El>,
     ClassCapabilities<El>,
-    StyleCapabilities<El>,
     TreeMutationCapabilities<El> {}
 
 type DefinedKeys<O> = {
@@ -197,48 +191,33 @@ type RendererPlatformBuilder<El> = Platform<El> &
   RendererPlatformCapabilityOptions<El> &
   Partial<PointerDownCapabilities<El>>;
 
-function cssPropertyName(key: string): string {
-  return key.startsWith('--')
-    ? key
-    : key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
-}
-
 /**
- * Node record types created by a concrete renderer, derived from its
- * factory methods. Inferring the record directly as an indexed access of
- * the renderer parameter does not work in TypeScript, so the factories
- * (or a structurally equivalent renderer) are used instead.
+ * Node record types created by a concrete renderer signature. Extracts
+ * the node map from an existing `Renderer<N>` type.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- concrete node types vary by caller
-export type RendererNodesOf<R extends Renderer<any>> = {
-  fragment: ReturnType<R['createFragment']>;
-  element: ReturnType<R['createElement']>;
-  text: ReturnType<R['createText']>;
-  comment: ReturnType<R['createComment']>;
-};
+export type RendererNodesOf<R> =
+  R extends Renderer<infer N extends RendererNodes> ? N : never;
 
 /**
  * Composes a `Platform` for a Svelte custom renderer.
  *
  * Derived from the renderer automatically:
  * `attributeOf`/`setAttribute`/`removeAttribute`, `textContentOf`,
- * `contains`, `descendantsWithAttribute`, `addClasses`, `setStyles`,
- * `appendChild`, `removeElement`, plus `onPointerDown` when
- * `pointerGestureOf` or `onPointerDown` is supplied.
+ * `contains`, `descendantsWithAttribute`, `addClasses`, `appendChild`,
+ * `removeElement`, plus `onPointerDown` when `pointerGestureOf` or
+ * `onPointerDown` is supplied. Inline styles must be supplied by the
+ * caller (`setStyles`) when the target renderer supports them.
  *
  * `resolveTarget` defaults to the generic strategy from
  * `@x0k/svelte-dnd/targeting`, measured with `rectOf`.
  */
 export function createRendererPlatform<
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- concrete renderer node types vary by caller
-  R extends Renderer<any>,
-  O extends RendererPlatformOptions<RendererNodesOf<R>>,
->(renderer: R, options: O): RendererPlatform<RendererNodesOf<R>['element'], O> {
-  type N = RendererNodesOf<R>;
+  N extends RendererNodes,
+  O extends RendererPlatformOptions<N>,
+>(renderer: Renderer<N>, options: O): RendererPlatform<N['element'], O> {
   type El = N['element'];
-  type AnyNode = N[keyof N];
-  type NonFragment = N['element'] | N['text'] | N['comment'];
-  const nodes = renderer as unknown as Renderer<N>;
+  type AnyNode = N[keyof RendererNodes];
+  const nodes = renderer;
 
   const {
     rectOf,
@@ -249,10 +228,24 @@ export function createRendererPlatform<
     ...rest
   } = options;
 
+  function isFragment(node: AnyNode): node is N['fragment'] {
+    return nodes.getNodeType(node) === 'fragment';
+  }
+
+  function isElement(node: AnyNode): node is N['element'] {
+    return nodes.getNodeType(node) === 'element';
+  }
+
+  function isText(node: AnyNode): node is N['text'] {
+    return nodes.getNodeType(node) === 'text';
+  }
+
+  function isComment(node: AnyNode): node is N['comment'] {
+    return nodes.getNodeType(node) === 'comment';
+  }
+
   function nextSibling(node: AnyNode): AnyNode | null {
-    return nodes.getNodeType(node) === 'fragment'
-      ? null
-      : nodes.getNextSibling(node as NonFragment);
+    return isFragment(node) ? null : nodes.getNextSibling(node);
   }
 
   const contains: Contains<El> = (ancestor, element) => {
@@ -261,10 +254,10 @@ export function createRendererPlatform<
       if (node === ancestor) {
         return true;
       }
-      if (nodes.getNodeType(node) === 'fragment') {
+      if (isFragment(node)) {
         return false;
       }
-      node = nodes.getParent(node as NonFragment);
+      node = nodes.getParent(node);
     }
     return false;
   };
@@ -272,15 +265,17 @@ export function createRendererPlatform<
   const textContentOf: TextContentOf<El> = (element) => {
     let text = '';
     const visit = (node: AnyNode): void => {
-      const type = nodes.getNodeType(node);
-      if (type === 'text') {
-        text += nodes.getText(node as N['text'] | N['comment']) ?? '';
+      if (isText(node)) {
+        text += nodes.getText(node) ?? '';
         return;
       }
-      if (type === 'comment') {
+      if (isComment(node)) {
         return;
       }
-      let child = nodes.getFirstChild(node as N['element'] | N['fragment']);
+      if (!isElement(node) && !isFragment(node)) {
+        return;
+      }
+      let child = nodes.getFirstChild(node);
       while (child) {
         visit(child);
         child = nextSibling(child);
@@ -295,14 +290,13 @@ export function createRendererPlatform<
     name
   ) => {
     const result: El[] = [];
-    const visit = (node: AnyNode): void => {
-      let child = nodes.getFirstChild(node as N['element'] | N['fragment']);
+    const visit = (node: El | N['fragment']): void => {
+      let child = nodes.getFirstChild(node);
       while (child) {
-        const type = nodes.getNodeType(child);
-        if (type === 'element' && nodes.hasAttribute(child as El, name)) {
-          result.push(child as El);
+        if (isElement(child) && nodes.hasAttribute(child, name)) {
+          result.push(child);
         }
-        if (type === 'element' || type === 'fragment') {
+        if (isElement(child) || isFragment(child)) {
           visit(child);
         }
         child = nextSibling(child);
@@ -326,59 +320,31 @@ export function createRendererPlatform<
     nodes.setAttribute(element, 'class', tokens.join(' '));
   };
 
-  const setStyles: SetStyles<El> = (element, styles) => {
-    const declarations = new Map<string, string>();
-    const current = nodes.getAttribute(element, 'style') ?? '';
-    for (const part of current.split(';')) {
-      const separator = part.indexOf(':');
-      if (separator === -1) {
-        continue;
-      }
-      const name = part.slice(0, separator).trim();
-      const value = part.slice(separator + 1).trim();
-      if (name) {
-        declarations.set(name, value);
-      }
-    }
-    for (const key in styles) {
-      declarations.set(cssPropertyName(key), styles[key]);
-    }
-    nodes.setAttribute(
-      element,
-      'style',
-      Array.from(declarations, ([name, value]) => `${name}:${value}`).join(';')
-    );
-  };
-
   const platform: RendererPlatformBuilder<El> = {
     rectOf,
     isAttached: isAttached ?? (() => true),
-    resolveTarget: (resolveTargetOption ??
-      genericResolveTarget) as GenericResolveTarget<Platform<El>>,
+    resolveTarget: resolveTargetOption ?? genericResolveTarget,
     contains,
-    attributeOf: ((element: El, name: string) =>
-      nodes.getAttribute(element, name)) satisfies AttributeOf<El>,
-    setAttribute: ((element: El, name: string, value: string) => {
+    attributeOf: (element, name) => nodes.getAttribute(element, name),
+    setAttribute: (element, name, value) => {
       nodes.setAttribute(element, name, value);
-    }) satisfies SetAttribute<El>,
-    removeAttribute: ((element: El, name: string) => {
+    },
+    removeAttribute: (element, name) => {
       nodes.removeAttribute(element, name);
-    }) satisfies RemoveAttribute<El>,
+    },
     textContentOf,
     descendantsWithAttribute,
     addClasses,
-    setStyles,
-    appendChild: ((parent: El, child: El) => {
+    appendChild: (parent, child) => {
       nodes.insert(parent, child, null);
-    }) satisfies AppendChild<El>,
-    removeElement: ((element: El) => {
+    },
+    removeElement: (element) => {
       nodes.remove(element);
-    }) satisfies RemoveElement<El>,
+    },
   };
 
   const supplied: RendererPlatformCapabilityOptions<El> = rest;
-  for (const key of Object.keys(supplied) as (keyof typeof supplied)[]) {
-    const value = supplied[key];
+  for (const [key, value] of Object.entries(supplied)) {
     if (value !== undefined) {
       Object.assign(platform, { [key]: value });
     }
