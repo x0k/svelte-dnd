@@ -14,13 +14,13 @@ import {
   type PointerCaptureCapabilities,
   type PointerDownCapabilities,
   type PointerGesture,
-  type Rect,
   type SelectorCapabilities,
   type TextContentOf,
   type TouchActionCapabilities,
   type UserSelectCapabilities,
-} from '../index.ts';
-import { resolveTarget } from '../targeting.ts';
+} from '../core/index.ts';
+import { resolveTarget } from '../core/index.ts';
+import type { Rect } from '../helpers/collision.ts';
 import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';
 
 interface FragmentNode {

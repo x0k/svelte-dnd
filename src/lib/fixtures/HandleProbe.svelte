@@ -5,7 +5,7 @@
     drag,
     dragHandle,
     isDragged,
-  } from '#lib/index.js';
+  } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
 

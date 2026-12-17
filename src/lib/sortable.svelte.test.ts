@@ -15,7 +15,7 @@ import {
   subscribe,
   targetIdOf,
   type Draggable,
-} from './index.ts';
+} from './core/index.ts';
 import * as platform from './platforms/dom.ts';
 import {
   createSortableList,

@@ -1,30 +1,29 @@
 import {
+  handlesOf,
+  isDisabled,
   moveDrag,
   operations,
   platformOf,
   startDrag,
   stopDrag,
-} from '../dnd.svelte.ts';
-import { withDraggableBindings } from '../draggable-bindings.ts';
-import { handlesOf, isDisabled } from '../entities.svelte.ts';
-import type {
-  ActivationCapabilities,
-  AnyPlatform,
-  ContainmentCapabilities,
-  Dnd,
-  Draggable,
-  GlobalPointerCapabilities,
-  KeyDownCapabilities,
-  NativeEvent,
-  PlatformElement,
-  PointerCaptureCapabilities,
-  PointerDownCapabilities,
-  PointerGesture,
-  SelectorCapabilities,
-  TouchActionCapabilities,
-  Unsubscribe,
-  UserSelectCapabilities,
-} from '../model.ts';
+  withDraggableBindings,
+  type ActivationCapabilities,
+  type AnyPlatform,
+  type ContainmentCapabilities,
+  type Dnd,
+  type Draggable,
+  type GlobalPointerCapabilities,
+  type KeyDownCapabilities,
+  type NativeEvent,
+  type PlatformElement,
+  type PointerCaptureCapabilities,
+  type PointerDownCapabilities,
+  type PointerGesture,
+  type SelectorCapabilities,
+  type TouchActionCapabilities,
+  type Unsubscribe,
+  type UserSelectCapabilities,
+} from '../core/index.ts';
 
 export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
@@ -67,7 +66,7 @@ const CLICK_SUPPRESSION_MS = 100;
  * to pointer/key/click/contextmenu gestures, selector matching (`closest`/
  * `contains`), pointer capture, `touch-action` and `user-select`. The
  * plugin composes this requirement itself from the primitive groups in
- * `model.ts`, so the sensor is platform-independent given an adapter (the
+ * `core/platform.ts`, so the sensor is platform-independent given an adapter (the
  * DOM adapter in `platforms/dom` provides them). Carried by the plugin
  * type (`PointerSensorPlugin` below).
  */

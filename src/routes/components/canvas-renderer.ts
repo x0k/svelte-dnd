@@ -15,9 +15,9 @@ import type {
   KeyGesture,
   ListenOptions,
   PointerGesture,
-  Rect,
   Unsubscribe,
-} from '#lib/index.js';
+} from '#lib/core/index.js';
+import type { Rect } from '#lib/helpers/collision.js';
 
 interface CanvasFragment {
   type: 'fragment';

@@ -56,8 +56,8 @@ import type {
   TouchActionCapabilities,
   TreeMutationCapabilities,
   UserSelectCapabilities,
-} from '../model.ts';
-import { resolveTarget as genericResolveTarget } from '../targeting.ts';
+} from '../core/index.ts';
+import { resolveTarget as genericResolveTarget } from '../core/index.ts';
 
 /**
  * Converts a raw renderer event payload into the normalized gesture the
@@ -130,7 +130,7 @@ export type RendererPlatformOptions<N extends RendererNodes> = {
   rectOf: RectOf<N['element']>;
   /** Defaults to `() => true` (no detached state). */
   isAttached?: IsAttached<N['element']>;
-  /** Defaults to the generic `resolveTarget` from `@x0k/svelte-dnd/targeting`. */
+  /** Defaults to the generic `resolveTarget` from `@x0k/svelte-dnd`. */
   resolveTarget?: GenericResolveTarget<Platform<N['element']>>;
 } & RendererPointerOptions<N['element']> &
   RendererPlatformCapabilityOptions<N['element']>;
@@ -211,7 +211,7 @@ export type RendererNodesOf<R> =
  * caller (`setStyles`) when the target renderer supports them.
  *
  * `resolveTarget` defaults to the generic strategy from
- * `@x0k/svelte-dnd/targeting`, measured with `rectOf`.
+ * `@x0k/svelte-dnd`, measured with `rectOf`.
  */
 export function createRendererPlatform<
   N extends RendererNodes,

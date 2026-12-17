@@ -1,10 +1,10 @@
 # Collision detection and targeting
 
-Hit testing is per-droppable via `detect` (from `@x0k/svelte-dnd/collision`): `rectContains` (default, first hit wins ties), `rectIntersection` (negative overlap area, for large draggables) and `closestCenter` (nearest centre, never misses). A detector returns a score (lower wins) or `null` (miss). Resolution ranks by the droppable's `priority` first (higher wins, default `0`) — the nesting knob: give a container a higher priority than the items inside it instead of encoding that in detector scores.
+Hit testing is per-droppable via `detect` (from `@x0k/svelte-dnd/lib/collision`): `rectContains` (default, first hit wins ties), `rectIntersection` (negative overlap area, for large draggables) and `closestCenter` (nearest centre, never misses). A detector returns a score (lower wins) or `null` (miss). Resolution ranks by the droppable's `priority` first (higher wins, default `0`) — the nesting knob: give a container a higher priority than the items inside it instead of encoding that in detector scores.
 
 ```ts
 import { createDroppable } from '@x0k/svelte-dnd';
-import { rectIntersection } from '@x0k/svelte-dnd/collision';
+import { rectIntersection } from '@x0k/svelte-dnd/lib/collision';
 
 const droppable = createDroppable(dnd, {
   id: 'large-target',
@@ -13,7 +13,7 @@ const droppable = createDroppable(dnd, {
 });
 ```
 
-Targeting is owned by the platform: the `resolveTarget` capability of the platform passed to `createDnd` fully owns it, and returning `undefined` means "no target". The default strategy (priority first, then detector score) is `resolveTarget` at `@x0k/svelte-dnd/targeting` — the DOM adapter exports it specialized as its ready-made `resolveTarget` as part of its `platform` from `@x0k/svelte-dnd/platforms/dom`. To customize targeting, pass a platform object whose `resolveTarget` wraps or replaces the default. Next to it, `collisions(dnd, op)` exposes the full ranked detector scores:
+Targeting is owned by the platform: the `resolveTarget` capability of the platform passed to `createDnd` fully owns it, and returning `undefined` means "no target". The default strategy (priority first, then detector score) is `resolveTarget` from `@x0k/svelte-dnd` — the DOM adapter exports it specialized as its ready-made `resolveTarget` as part of its `platform` from `@x0k/svelte-dnd/platforms/dom`. To customize targeting, pass a platform object whose `resolveTarget` wraps or replaces the default. Next to it, `collisions(dnd, op)` exposes the full ranked detector scores:
 
 ```ts
 import { createDnd } from '@x0k/svelte-dnd';
@@ -33,7 +33,7 @@ const dnd = createDnd({
 Geometry helpers on the collision subpath: `midpoint(rect)` and `insertionIndex(point, rects, axis?)` (first rect whose midpoint is past the point, for precise placement) — these are platform-abstract and work on any measured rects. The DOM platform adds `layoutRectOf(el)` at `@x0k/svelte-dnd/platforms/dom` (layout box ignoring CSS transforms — use instead of `getBoundingClientRect` for hit tests while FLIP animations are in flight).
 
 ```ts
-import { insertionIndex } from '@x0k/svelte-dnd/collision';
+import { insertionIndex } from '@x0k/svelte-dnd/lib/collision';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom';
 
 const rect = layoutRectOf(el);

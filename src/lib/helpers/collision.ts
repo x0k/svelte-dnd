@@ -1,7 +1,7 @@
 // ── Geometry types ──
 //
-// These live in the leaf helper layer (not core `model.ts`) so helpers
-// never depend on core; `model.ts` imports and re-exports them from here.
+// These live in the leaf helper layer (not core types) so helpers never
+// depend on core; core domain types import them from here.
 
 export interface Point {
   readonly x: number;

@@ -1,5 +1,7 @@
 import {
   draggables,
+  elementOf,
+  isDisabled,
   moveDrag,
   operations,
   platformOf,
@@ -9,26 +11,23 @@ import {
   subscribe,
   targetIdOf,
   targetOf,
-} from '../dnd.svelte.ts';
-import { withDraggableBindings } from '../draggable-bindings.ts';
-import { elementOf, isDisabled } from '../entities.svelte.ts';
-import type {
-  Announcer,
-  AnnouncerCapabilities,
-  AnyPlatform,
-  AttributeReadCapabilities,
-  AttributeWriteCapabilities,
-  Dnd,
-  Draggable,
-  Droppable,
-  FocusCapabilities,
-  KeyDownCapabilities,
-  KeyGesture,
-  KeyUpCapabilities,
-  PlatformElement,
-  TextContentCapabilities,
-  Unsubscribe,
-} from '../model.ts';
+  withDraggableBindings,
+  type Announcer,
+  type AnnouncerCapabilities,
+  type AnyPlatform,
+  type AttributeReadCapabilities,
+  type AttributeWriteCapabilities,
+  type Dnd,
+  type Draggable,
+  type Droppable,
+  type FocusCapabilities,
+  type KeyDownCapabilities,
+  type KeyGesture,
+  type KeyUpCapabilities,
+  type PlatformElement,
+  type TextContentCapabilities,
+  type Unsubscribe,
+} from '../core/index.ts';
 
 export interface KeyboardSensorOptions {
   /** Pixels per arrow-press (×4 with Shift). @default 24 */
@@ -42,7 +41,7 @@ export interface KeyboardSensorOptions {
  * `Platform` plus the capability groups it uses — key subscriptions,
  * attributes/text/tabindex, focus and the live-region announcer. The
  * plugin composes this requirement itself from the primitive groups in
- * `model.ts`, so the sensor is platform-independent given an adapter
+ * `core/platform.ts`, so the sensor is platform-independent given an adapter
  * (the DOM adapter in `platforms/dom` provides them). Carried by the
  * plugin type (`KeyboardSensorPlugin` below).
  */

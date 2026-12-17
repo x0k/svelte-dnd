@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  import { createDnd, createDraggable, deltaOf, drag } from '#lib/index.js';
+  import {
+    createDnd,
+    createDraggable,
+    deltaOf,
+    drag,
+  } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
 

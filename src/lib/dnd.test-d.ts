@@ -16,7 +16,7 @@ import {
   type Draggable,
   type DraggableOptions,
   type Droppable,
-} from './index.ts';
+} from './core/index.ts';
 import * as platform from './platforms/dom.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
 import { ghost } from './plugins/ghost.ts';

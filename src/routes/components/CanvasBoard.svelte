@@ -10,7 +10,7 @@
     isDragged,
     isOver,
     itemType,
-  } from '#lib/index.js';
+  } from '#lib/core/index.js';
   import { createRendererPlatform } from '#lib/platforms/renderer.js';
   import { ghost } from '#lib/plugins/ghost.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
