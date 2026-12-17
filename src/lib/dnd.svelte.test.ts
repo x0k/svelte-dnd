@@ -5,6 +5,7 @@ import { collisions } from './core/index.ts';
 import {
   accepts,
   createDnd,
+  itemType,
   createDraggable,
   createDroppable,
   currentPointOf,
@@ -27,6 +28,7 @@ import {
   operations,
   ownerOf,
   positionOf,
+  refreshDrag,
   shapeOf,
   sourceOf,
   startDrag,
@@ -55,8 +57,12 @@ import type {
   Platform,
 } from './core/index.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
+import { dragScroll } from './plugins/drag-scroll.ts';
 import { ghost } from './plugins/ghost.ts';
-import { keyboardSensor } from './plugins/keyboard-sensor.ts';
+import {
+  keyboardAnnouncements,
+  keyboardSensor,
+} from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
 
 interface Item {
@@ -68,7 +74,8 @@ function fire(
   type: string,
   x: number,
   y: number,
-  pointerId = 1
+  pointerId = 1,
+  pointerType = 'mouse'
 ) {
   el.dispatchEvent(
     new PointerEvent(type, {
@@ -77,6 +84,7 @@ function fire(
       clientY: y,
       pointerId,
       isPrimary: true,
+      pointerType,
     })
   );
 }
@@ -85,8 +93,13 @@ function fire(
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-async function moveWindow(x: number, y: number, pointerId = 1) {
-  fire(window, 'pointermove', x, y, pointerId);
+async function moveWindow(
+  x: number,
+  y: number,
+  pointerId = 1,
+  pointerType = 'mouse'
+) {
+  fire(window, 'pointermove', x, y, pointerId, pointerType);
   await nextFrame();
 }
 
@@ -304,8 +317,9 @@ describe('dnd', () => {
     document.body.appendChild(handleEl);
 
     const detachHandle = dragHandle(draggable)(handleEl) as () => void;
-    // A late-attached handle is bound (and touch-action managed) at once.
-    expect(handleEl.style.touchAction).toBe('none');
+    // Binding does not override the consumer's touch-action; touch
+    // scrolling stays possible until a touch drag actually activates.
+    expect(handleEl.style.touchAction).toBe('pan-y');
 
     fire(handleEl, 'pointerdown', 10, 10);
     await moveWindow(80, 80);
@@ -595,7 +609,7 @@ describe('dnd', () => {
       platform,
       plugins: [typedPlugin],
     });
-    expectTypeOf(dnd).toEqualTypeOf<Dnd<Item, DomPlatform>>();
+    expectTypeOf(dnd).toExtend<Dnd<Item, DomPlatform>>();
 
     const el = document.createElement('div');
     const draggable = createDraggable(dnd, {
@@ -635,6 +649,7 @@ describe('dnd', () => {
 
   it('should notify registry subscribers on registration', () => {
     const dnd = createDnd({
+      plugins: [],
       platform,
     });
     const events: unknown[] = [];
@@ -710,6 +725,7 @@ describe('dnd', () => {
 
   it('should expose entity reads for custom strategies', () => {
     const dnd = createDnd({
+      plugins: [],
       platform,
     });
     const dpOptions: DroppableOptions<unknown, unknown, unknown, DomPlatform> =
@@ -742,6 +758,7 @@ describe('dnd', () => {
 
   it('should evaluate disabled readers lazily', () => {
     const dnd = createDnd({
+      plugins: [],
       platform,
     });
     let flag = false;
@@ -757,7 +774,9 @@ describe('dnd', () => {
   });
 
   it('should expose ranked collision lists', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -819,7 +838,8 @@ describe('dnd', () => {
   });
 
   it('should support custom targeting built from the public API', async () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform: {
         ...platform,
         resolveTarget: (ctx, op) => {
@@ -886,6 +906,7 @@ describe('dnd', () => {
 
   it('should keep records opaque: no public props besides identity', () => {
     const dnd = createDnd({
+      plugins: [],
       platform,
     });
     const draggable = createDraggable(dnd, { id: 'x' });
@@ -909,7 +930,9 @@ describe('dnd', () => {
 
   it('should run draggable hooks in order, onBeforeDrop before onDrop', () => {
     const order: string[] = [];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -982,7 +1005,11 @@ describe('dnd', () => {
     await tick();
     expect(el.textContent).toBe('before');
 
-    const dnd = createDnd<Item, typeof platform>({ platform });
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -1041,7 +1068,11 @@ describe('dnd', () => {
     await tick();
     expect(el.textContent).toBe('before');
 
-    const dnd = createDnd<Item, typeof platform>({ platform });
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -1087,7 +1118,9 @@ describe('dnd', () => {
   });
 
   it('should re-resolve the target at stop time, not trust the last move', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -1174,6 +1207,93 @@ describe('dnd', () => {
     elB.remove();
   });
 
+  it('should refresh a target at the current point without moving or re-running modifiers', () => {
+    const modifier = vi.fn((point: { x: number; y: number }) => point);
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+      modifiers: [modifier],
+    });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:400px;top:400px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+
+    const hookLog: string[] = [];
+    const overEvents: (string | undefined)[] = [];
+    let moveEvents = 0;
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+      onMove: ({ event }) => {
+        hookLog.push(`source:${(event as Event | undefined)?.type ?? 'none'}`);
+      },
+    });
+    const droppable = createDroppable(dnd, {
+      id: 'dst',
+      onEnter: () => hookLog.push('enter'),
+      onLeave: () => hookLog.push('leave'),
+      onMove: ({ event }) => {
+        hookLog.push(`target:${(event as Event | undefined)?.type ?? 'none'}`);
+      },
+    });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+    subscribe(dnd, 'move', () => moveEvents++);
+    subscribe(dnd, 'over', ({ targetId }) => overEvents.push(targetId));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(modifier).toHaveBeenCalledTimes(1);
+    expect(moveEvents).toBe(1);
+    hookLog.length = 0;
+    overEvents.length = 0;
+
+    // Layout shifts under the stationary pointer; a refresh resolves the
+    // newly covering target and runs the move hooks with the given event.
+    targetEl.style.left = '200px';
+    targetEl.style.top = '200px';
+    const scrollEvent = new Event('scroll');
+    refreshDrag(dnd, 1, scrollEvent);
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+    expect(isOver(droppable)).toBe(true);
+    expect(hookLog).toEqual(['enter', 'target:scroll', 'source:scroll']);
+    expect(overEvents).toEqual(['dst']);
+    expect(currentPointOf(operation(dnd)!)).toEqual({ x: 250, y: 250 });
+    expect(modifier).toHaveBeenCalledTimes(1);
+    expect(moveEvents).toBe(1);
+
+    // Leaving on a later refresh is balanced and still emits no move event.
+    hookLog.length = 0;
+    targetEl.style.left = '400px';
+    targetEl.style.top = '400px';
+    refreshDrag(dnd, 1);
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(isOver(droppable)).toBe(false);
+    expect(hookLog).toEqual(['leave', 'source:none']);
+    expect(overEvents).toEqual(['dst', undefined]);
+    expect(modifier).toHaveBeenCalledTimes(1);
+    expect(moveEvents).toBe(1);
+
+    // Unknown operations are ignored.
+    expect(() => refreshDrag(dnd, 'missing')).not.toThrow();
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
   it('should cancel active drags on dispose and reject new drags', async () => {
     const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
     let reason: string | undefined;
@@ -1234,7 +1354,8 @@ describe('dnd', () => {
   });
 
   it('should restrict movement to one axis via context modifiers', async () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
       modifiers: [restrictToAxis('x')],
@@ -1269,7 +1390,8 @@ describe('dnd', () => {
   });
 
   it('should apply per-draggable modifiers', async () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
     });
@@ -1303,6 +1425,7 @@ describe('dnd', () => {
 
   it('should snap move points to a grid via modifiers', () => {
     const dnd = createDnd({
+      plugins: [],
       platform,
       modifiers: [snapToGrid(100)],
     });
@@ -1321,7 +1444,7 @@ describe('dnd', () => {
   it('should drag with the keyboard: pick up, arrows, drop', () => {
     let dropped: unknown;
     const { dnd, draggable, droppable, sourceEl, dispose } = setup(
-      [keyboardSensor({ step: 100 })],
+      [keyboardSensor({ step: 100, announce: keyboardAnnouncements() })],
       {
         onDrop: ({ data }) => {
           dropped = data;
@@ -1397,7 +1520,8 @@ describe('dnd', () => {
   });
 
   it('should replace a registered descriptor when a new attachment binds the same id', async () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
     });
@@ -1480,7 +1604,9 @@ describe('dnd', () => {
   });
 
   it('should rank by priority before score (nested droppables)', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -1628,7 +1754,9 @@ describe('dnd', () => {
   });
 
   it('should not score droppables that cannot beat the current best priority', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -1675,7 +1803,8 @@ describe('dnd', () => {
   });
 
   it('should autoscroll only while the pointer is near an edge', async () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll()],
     });
@@ -1729,7 +1858,9 @@ describe('dnd', () => {
   });
 
   it('should reject creation/subscription on a disposed context', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     dnd[Symbol.dispose]();
@@ -1986,6 +2117,81 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should activate a touch drag after touchDelay while held still', async () => {
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ touchDelay: 40 }),
+    ]);
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+
+    // Before the delay elapses touchmove stays cancelable by the browser.
+    const early = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(early);
+    expect(early.defaultPrevented).toBe(false);
+
+    await vi.waitFor(() => {
+      expect(status(dnd)).toBe('dragging');
+    });
+
+    // Once the long press armed the drag, touch scrolling is suppressed.
+    const during = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(during);
+    expect(during.defaultPrevented).toBe(true);
+
+    fire(window, 'pointerup', 10, 10, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+    const after = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+    dispose();
+  });
+
+  it('should cancel a pending touch drag when the finger moves before touchDelay', async () => {
+    let starts = 0;
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ touchDelay: 80 }),
+    ]);
+    subscribe(dnd, 'start', () => starts++);
+
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+    await moveWindow(250, 250, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+    expect(starts).toBe(0);
+
+    // The gesture is abandoned entirely: it no longer suppresses scroll
+    // and the pending timer cannot activate a drag later.
+    const move = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+    await sleep(140);
+    expect(status(dnd)).toBe('idle');
+    expect(starts).toBe(0);
+
+    fire(window, 'pointerup', 250, 250, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
+  it('should suppress touch scrolling only once a drag activates', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+
+    // Below the threshold the browser still owns touch scrolling.
+    const before = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(before);
+    expect(before.defaultPrevented).toBe(false);
+
+    await moveWindow(60, 60, 1, 'touch');
+    expect(status(dnd)).toBe('dragging');
+    const during = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(during);
+    expect(during.defaultPrevented).toBe(true);
+
+    fire(window, 'pointerup', 60, 60, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
   it('should keep keyboard control after focus moves and restore focus', () => {
     const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
 
@@ -2019,7 +2225,8 @@ describe('dnd', () => {
   });
 
   it('should preserve an explicit negative tabindex on cleanup', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [keyboardSensor()],
     });
@@ -2042,7 +2249,7 @@ describe('dnd', () => {
   });
 
   it('should support sharing one sensor instance across contexts', () => {
-    const sensor = keyboardSensor();
+    const sensor = keyboardSensor({ announce: keyboardAnnouncements() });
     const a = setup([sensor]);
     const b = setup([sensor]);
 
@@ -2184,7 +2391,9 @@ describe('dnd', () => {
   });
 
   it('should notify the registry for droppables and for handle changes', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const events: unknown[] = [];
@@ -2305,7 +2514,9 @@ describe('dnd', () => {
   });
 
   it('should read drop data lazily at drop time, preserving identity', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -2357,7 +2568,11 @@ describe('dnd', () => {
   });
 
   it('should deliver undefined data when an optional payload omits data', () => {
-    const dnd = createDnd<Item | undefined, DomPlatform>({ platform });
+    const dnd = createDnd({
+      itemType: itemType<Item | undefined>(),
+      plugins: [],
+      platform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -2397,7 +2612,9 @@ describe('dnd', () => {
   });
 
   it('should fire enter/leave/over only on target changes across A → B → none → A', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const els: Record<string, HTMLDivElement> = {};
@@ -2466,7 +2683,9 @@ describe('dnd', () => {
   });
 
   it('should ignore a reentrant moveDrag while a drop is being delivered', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const make = (id: string, left: number) => {
@@ -2532,7 +2751,8 @@ describe('dnd', () => {
         order.push(`init:${name}`);
         return () => order.push(`cleanup:${name}`);
       };
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [plugin('a'), plugin('b'), plugin('c')],
     });
@@ -2621,7 +2841,9 @@ describe('dnd', () => {
   });
 
   it('should drop on the remaining collision when the winner is removed mid-drag', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -2729,7 +2951,9 @@ describe('dnd', () => {
   });
 
   it('should honor accepts against the actual source and its mid-drag replacement', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -2803,7 +3027,9 @@ describe('dnd', () => {
   });
 
   it('should re-rank collisions when priority or detector options are replaced mid-drag', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -2946,7 +3172,9 @@ describe('dnd', () => {
   it('should target an element that is both the draggable and the droppable', () => {
     // Ported from dnd-kit's drag-event-order suite: a self-droppable
     // source still receives start before over.
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const el = document.createElement('div');
@@ -2977,7 +3205,9 @@ describe('dnd', () => {
   });
 
   it('should break score ties by registration order', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -3015,7 +3245,9 @@ describe('dnd', () => {
   });
 
   it('should target by closestCenter from arbitrarily far away', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -3054,7 +3286,9 @@ describe('dnd', () => {
   });
 
   it('should target by rectIntersection when the shape overlaps but the pointer is outside', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sourceEl = document.createElement('div');
@@ -3153,7 +3387,7 @@ describe('dnd', () => {
         return platform.resolveTarget(dnd, op);
       },
     };
-    const dnd = createDnd({ platform: methodPlatform });
+    const dnd = createDnd({ plugins: [], platform: methodPlatform });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -3500,6 +3734,138 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should retarget an active drag on scroll without pointer movement', async () => {
+    const onEnter = vi.fn();
+    const onMove = vi.fn();
+    const { dnd, sourceEl, targetEl, dispose } = setup(
+      [pointerSensor(), dragScroll()],
+      {
+        onEnter,
+        onMove,
+      }
+    );
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(100, 100);
+    const op = operation(dnd)!;
+    expect(status(dnd)).toBe('dragging');
+    expect(targetIdOf(op)).toBeUndefined();
+
+    // The target shifts under the stationary pointer; a scroll event from a
+    // nested container (captured globally) re-resolves the target.
+    targetEl.style.left = '50px';
+    targetEl.style.top = '50px';
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.dispatchEvent(new Event('scroll'));
+    window.dispatchEvent(new Event('scroll'));
+    // Scroll events are coalesced into one target pass per frame.
+    expect(targetIdOf(op)).toBeUndefined();
+    await nextFrame();
+    expect(targetIdOf(op)).toBe('dst');
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenCalledTimes(1);
+
+    // And handles scrolling back out under the pointer.
+    targetEl.style.left = '400px';
+    targetEl.style.top = '400px';
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+    expect(targetIdOf(op)).toBeUndefined();
+
+    fire(window, 'pointerup', 100, 100);
+    container.remove();
+    dispose();
+  });
+
+  it('should forward wheel scrolling below a covering dragged element and retarget', async () => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '2000px';
+    const scroller = document.createElement('div');
+    scroller.style.cssText =
+      'position:absolute;left:100px;top:0;width:100px;height:120px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.height = '1000px';
+    const targetEl = document.createElement('div');
+    targetEl.style.cssText =
+      'position:absolute;left:0;top:200px;width:100px;height:800px;';
+    content.appendChild(targetEl);
+    scroller.appendChild(content);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:100px;top:0;width:100px;height:120px;z-index:10;';
+    document.body.append(spacer, scroller, sourceEl);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [pointerSensor(), dragScroll()],
+    });
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    fire(sourceEl, 'pointerdown', 150, 100);
+    await moveWindow(150, 112);
+    const op = operation(dnd)!;
+    expect(status(dnd)).toBe('dragging');
+    expect(targetIdOf(op)).toBeUndefined();
+
+    // A wheel over the covering dragged element is forwarded to the
+    // scrollable content below instead of scrolling the document.
+    const wheel = new WheelEvent('wheel', {
+      deltaY: 100,
+      clientX: 150,
+      clientY: 112,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(scroller.scrollTop).toBe(100);
+    expect(window.scrollY).toBe(0);
+
+    // The scroll event from the forwarded scroll re-resolves the target
+    // under the stationary pointer.
+    await vi.waitFor(() => {
+      expect(isOver(droppable)).toBe(true);
+    });
+
+    // Wheels whose target is not the dragged overlay are left to the browser.
+    const native = new WheelEvent('wheel', {
+      deltaY: 100,
+      clientX: 150,
+      clientY: 112,
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(native);
+    expect(native.defaultPrevented).toBe(false);
+
+    // Pinch zoom (ctrlKey) is likewise left to the browser.
+    const pinch = new WheelEvent('wheel', {
+      deltaY: 100,
+      clientX: 150,
+      clientY: 112,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(pinch);
+    expect(pinch.defaultPrevented).toBe(false);
+
+    fire(window, 'pointerup', 150, 112);
+    dnd[Symbol.dispose]();
+    spacer.remove();
+    scroller.remove();
+    sourceEl.remove();
+    targetEl.remove();
+    window.scrollTo(0, 0);
+  });
+
   it('should cancel a drag on contextmenu and prevent its default', async () => {
     let reason: string | undefined;
     const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
@@ -3742,7 +4108,8 @@ describe('dnd', () => {
   it('should let only the inner draggable start when draggables are nested', async () => {
     // Ported from pragmatic-drag-and-drop nested draggables and
     // hello-pangea nested handles: one pointerdown, one winning drag.
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
     });
@@ -3783,11 +4150,14 @@ describe('dnd', () => {
     outerEl.remove();
   });
 
-  it('should restore touch-action on the draggable element after detach', async () => {
+  it('should leave touch-action untouched on the draggable element', async () => {
     const { sourceEl, detachSource, dispose } = setup([pointerSensor()]);
-    expect(sourceEl.style.touchAction).toBe('none');
-    detachSource();
+    // Binding does not eagerly write touch-action, and detach does not
+    // restore over a consumer value.
     expect(sourceEl.style.touchAction).toBe('');
+    sourceEl.style.touchAction = 'pan-y';
+    detachSource();
+    expect(sourceEl.style.touchAction).toBe('pan-y');
     dispose();
   });
 
@@ -3885,7 +4255,9 @@ describe('dnd', () => {
   });
 
   it('should announce pickup, over, no-target and drop through a polite live region', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ step: 100, announce: keyboardAnnouncements() }),
+    ]);
 
     fireKey(sourceEl, ' ');
     const region = document.querySelector('[aria-live]');
@@ -3916,7 +4288,7 @@ describe('dnd', () => {
 
   it('should use accessible labels in keyboard announcements', () => {
     const { sourceEl, targetEl, dispose } = setup([
-      keyboardSensor({ step: 100 }),
+      keyboardSensor({ step: 100, announce: keyboardAnnouncements() }),
     ]);
     sourceEl.setAttribute('aria-label', 'Card A');
     targetEl.setAttribute('aria-label', 'Column B');
@@ -3947,7 +4319,7 @@ describe('dnd', () => {
       }),
     };
     const { sourceEl, dispose } = setup(
-      [keyboardSensor({ step: 100 })],
+      [keyboardSensor({ step: 100, announce: keyboardAnnouncements() })],
       {},
       dndPlatform
     );
@@ -3982,8 +4354,8 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should create no live region when announcements are disabled', () => {
-    const { sourceEl, dispose } = setup([keyboardSensor({ announce: false })]);
+  it('should create no live region when no announcement strategy is passed', () => {
+    const { sourceEl, dispose } = setup([keyboardSensor()]);
     fireKey(sourceEl, ' ');
     expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
     fireKey(sourceEl, 'Escape');
@@ -3991,7 +4363,9 @@ describe('dnd', () => {
   });
 
   it('should not pick up a disabled draggable with the keyboard, but pick up from a child', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ announce: keyboardAnnouncements() }),
+    ]);
     const disabledEl = document.createElement('div');
     disabledEl.style.cssText =
       'position:absolute;left:300px;top:0;width:50px;height:50px;';
@@ -4029,7 +4403,11 @@ describe('dnd', () => {
         dispose: () => {},
       }),
     };
-    const { dnd, dispose } = setup([keyboardSensor()], {}, dndPlatform);
+    const { dnd, dispose } = setup(
+      [keyboardSensor({ announce: keyboardAnnouncements() })],
+      {},
+      dndPlatform
+    );
     const disabledEl = document.createElement('div');
     disabledEl.style.cssText =
       'position:absolute;left:300px;top:0;width:50px;height:50px;';
@@ -4086,6 +4464,172 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should honor the configured keyboard trigger', () => {
+    const space = setup([
+      keyboardSensor({ trigger: 'space', announce: keyboardAnnouncements() }),
+    ]);
+    fireKey(space.sourceEl, 'Enter');
+    expect(status(space.dnd)).toBe('idle');
+    fireKey(space.sourceEl, ' ');
+    expect(status(space.dnd)).toBe('dragging');
+    expect(document.querySelector('[aria-live]')?.textContent).toContain(
+      'Space to drop'
+    );
+    // Enter neither drops nor cancels a Space-only drag.
+    fireKey(space.sourceEl, 'Enter');
+    expect(status(space.dnd)).toBe('dragging');
+    fireKey(space.sourceEl, ' ');
+    expect(status(space.dnd)).toBe('idle');
+    space.dispose();
+
+    const enter = setup([
+      keyboardSensor({ trigger: 'enter', announce: keyboardAnnouncements() }),
+    ]);
+    fireKey(enter.sourceEl, ' ');
+    expect(status(enter.dnd)).toBe('idle');
+    fireKey(enter.sourceEl, 'Enter');
+    expect(status(enter.dnd)).toBe('dragging');
+    expect(document.querySelector('[aria-live]')?.textContent).toContain(
+      'Enter to drop'
+    );
+    fireKey(enter.sourceEl, ' ');
+    expect(status(enter.dnd)).toBe('dragging');
+    fireKey(enter.sourceEl, 'Enter');
+    expect(status(enter.dnd)).toBe('idle');
+    enter.dispose();
+  });
+
+  it('should support custom keyboard announcement templates and safe fallback', () => {
+    const dndPlatform = {
+      ...platform,
+      createAnnouncer: () => {
+        const region = document.querySelector('[data-test-announcer]')!;
+        return {
+          announce: (message: string) => {
+            region.textContent = message;
+          },
+          dispose: () => region.remove(),
+        };
+      },
+    };
+    // Custom announcer needs a node in the document to record messages.
+    const region = document.createElement('div');
+    region.setAttribute('data-test-announcer', '');
+    document.body.append(region);
+    try {
+      const { sourceEl, dispose } = setup(
+        [
+          keyboardSensor({
+            step: 100,
+            trigger: 'space',
+            announce: keyboardAnnouncements({
+              messages: {
+                pickUp: ({ itemLabel, trigger }) =>
+                  `Took ${itemLabel} with ${trigger}`,
+                dropped: 'All done',
+              },
+            }),
+          }),
+        ],
+        {},
+        dndPlatform
+      );
+      fireKey(sourceEl, ' ');
+      expect(region.textContent).toBe('Took src with space');
+      fireKey(sourceEl, 'ArrowRight');
+      fireKey(sourceEl, 'ArrowRight');
+      fireKey(sourceEl, 'ArrowDown');
+      fireKey(sourceEl, 'ArrowDown');
+      fireKey(sourceEl, ' ');
+      expect(region.textContent).toBe('All done');
+      dispose();
+    } finally {
+      region.remove();
+    }
+
+    const fallback = setup([
+      keyboardSensor({
+        step: 100,
+        announce: keyboardAnnouncements({
+          messages: {
+            pickUp: () => {
+              throw new Error('formatter failed');
+            },
+          },
+        }),
+      }),
+    ]);
+    fireKey(fallback.sourceEl, ' ');
+    expect(document.querySelector('[aria-live]')?.textContent).toContain(
+      'Picked up src'
+    );
+    fireKey(fallback.sourceEl, 'Escape');
+    fallback.dispose();
+  });
+
+  it('should validate keyboard message overrides', () => {
+    expect(() =>
+      keyboardAnnouncements({ messages: { unknownKey: 'x' } as never })
+    ).toThrow(/unknown keyboard message/);
+    expect(() =>
+      keyboardAnnouncements({ messages: { pickUp: 42 } as never })
+    ).toThrow(/must be a string or a function/);
+  });
+
+  it('should leave keys inside interactive descendants to them at pickup', () => {
+    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const input = document.createElement('input');
+    sourceEl.append(input);
+    fireKey(input, ' ');
+    fireKey(input, 'Enter');
+    expect(status(dnd)).toBe('idle');
+    // Non-interactive descendants still pick up.
+    const span = document.createElement('span');
+    sourceEl.append(span);
+    fireKey(span, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(sourceEl, 'Escape');
+    dispose();
+
+    const optedOut = setup([keyboardSensor({ interactive: [] })]);
+    const button = document.createElement('button');
+    optedOut.sourceEl.append(button);
+    fireKey(button, ' ');
+    expect(status(optedOut.dnd)).toBe('dragging');
+    fireKey(optedOut.sourceEl, 'Escape');
+    optedOut.dispose();
+
+    // A draggable that is itself an interactive element (or nested inside
+    // one) is not a nested interactive descendant and still handles keys.
+    const ownButtonSetup = setup([keyboardSensor()]);
+    const ownButton = document.createElement('button');
+    ownButton.textContent = 'Draggable button';
+    const detachOwnButton = drag(ownButtonSetup.draggable)(
+      ownButton
+    ) as () => void;
+    ownButtonSetup.detachSource();
+    document.body.append(ownButton);
+    fireKey(ownButton, ' ');
+    expect(status(ownButtonSetup.dnd)).toBe('dragging');
+    fireKey(ownButton, 'Escape');
+    expect(status(ownButtonSetup.dnd)).toBe('idle');
+    detachOwnButton();
+    ownButton.remove();
+    ownButtonSetup.dispose();
+
+    const wrapped = setup([keyboardSensor()]);
+    const anchor = document.createElement('a');
+    anchor.href = '#';
+    document.body.append(anchor);
+    anchor.append(wrapped.sourceEl);
+    fireKey(wrapped.sourceEl, ' ');
+    expect(status(wrapped.dnd)).toBe('dragging');
+    fireKey(wrapped.sourceEl, 'Escape');
+    wrapped.sourceEl.remove();
+    anchor.remove();
+    wrapped.dispose();
+  });
+
   it('should append the ghost to the platform root element and position it at the grab offset', async () => {
     const { sourceEl, dispose } = setup([
       pointerSensor(),
@@ -4115,7 +4659,8 @@ describe('dnd', () => {
   });
 
   it('should propagate a platform rootElement error from the ghost', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform: {
         ...platform,
         rootElement: () => {
@@ -4202,7 +4747,8 @@ describe('dnd', () => {
   it('should ignore a programmatic drag whose source has no element for the ghost', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform: { ...platform, rootElement: () => portal },
       plugins: [ghost()],
     });
@@ -4229,7 +4775,8 @@ describe('dnd', () => {
     contentCss: string,
     options?: Parameters<typeof autoscroll>[0]
   ) => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll(options)],
     });
@@ -4308,6 +4855,36 @@ describe('dnd', () => {
     cleanup();
   });
 
+  it('should retarget an active drag after autoscroll shifts layout under the pointer', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;'
+    );
+    const content = container.firstElementChild as HTMLElement;
+    const targetEl = document.createElement('div');
+    targetEl.style.cssText =
+      'position:absolute;left:0;top:200px;width:200px;height:800px;';
+    content.appendChild(targetEl);
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    drop(droppable)(targetEl);
+
+    // Initially the target's top (200) is just below the stationary pointer.
+    moveDrag(dnd, 1, { x: 100, y: 190 });
+    expect(isOver(droppable)).toBe(false);
+
+    // Autoscroll scrolls the container; the target slides under the pointer
+    // and must be entered without another pointer move.
+    await vi.waitFor(
+      () => {
+        expect(container.scrollTop).toBeGreaterThan(0);
+        expect(isOver(droppable)).toBe(true);
+      },
+      { timeout: 1500 }
+    );
+
+    cleanup();
+  });
+
   it('should stop autoscrolling once the operation finishes', async () => {
     const { dnd, container, cleanup } = setupAutoscroll(
       'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
@@ -4343,7 +4920,8 @@ describe('dnd', () => {
     const spacer = document.createElement('div');
     spacer.style.height = '3000px';
     document.body.appendChild(spacer);
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll()],
     });
@@ -4377,7 +4955,9 @@ describe('dnd', () => {
     // library's composition semantics: context-level modifiers run
     // first, then the source's own — on every drag, for every source,
     // and they survive drag stops (nothing is destroyed per operation).
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
       modifiers: [(point) => ({ x: point.x + 10, y: point.y })],
     });
@@ -4434,7 +5014,9 @@ describe('dnd', () => {
   });
 
   it('should own registration by attachment cleanup and enforce node ownership', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const el = document.createElement('div');
@@ -4625,7 +5207,9 @@ describe('dnd', () => {
   });
 
   it('should clear registrations and attachment state on context disposal', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const el = document.createElement('div');

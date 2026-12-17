@@ -8,18 +8,26 @@ import {
   drag,
   drop,
   isOver,
+  itemType,
   moveDrag,
   operation,
   startDrag,
+  status,
   stopDrag,
   subscribe,
   targetIdOf,
   type Draggable,
 } from './core/index.ts';
 import * as platform from './platforms/dom.ts';
+import { ghost } from './plugins/ghost.ts';
+import {
+  keyboardAnnouncements,
+  keyboardSensor,
+} from './plugins/keyboard-sensor.ts';
 import {
   createSortableList,
   createSortableLists,
+  sortableKeyboard,
   type SortableList,
 } from './sortable.ts';
 
@@ -29,6 +37,12 @@ interface Item {
 }
 
 const ids = (items: readonly Item[]): string[] => items.map((item) => item.id);
+
+function fireKey(el: Element, key: string, init: KeyboardEventInit = {}) {
+  el.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, ...init })
+  );
+}
 
 function box(
   parent: HTMLElement,
@@ -44,7 +58,9 @@ describe('sortable (single list)', () => {
   it('reorders live by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -130,7 +146,9 @@ describe('sortable (multi list)', () => {
       right: [{ id: 'c' }, { id: 'd' }],
       empty: [],
     };
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableLists(dnd, {
@@ -226,9 +244,402 @@ describe('sortable (multi list)', () => {
   });
 });
 
+describe('sortable keyboard navigation', () => {
+  it('reorders by index with arrows and Home/End, drops, cancels and announces positions', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboardSensor({
+          navigation: keyboard,
+          announce: keyboardAnnouncements(),
+        }),
+      ],
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+      keyboard,
+    });
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    items.forEach((item, i) => {
+      const label = item.id.toUpperCase();
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      el.setAttribute('aria-label', label);
+      elements[item.id] = el;
+      const entities = sortable.item(item);
+      cleanups.push(detach);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+    const region = () => document.querySelector('[aria-live]')?.textContent;
+    let drops = 0;
+    subscribe(dnd, 'drop', () => drops++);
+
+    fireKey(elements['a']!, ' ');
+    expect(status(dnd)).toBe('dragging');
+    expect(region()).toContain('Picked up A');
+    // Focus moved onto the dragged item and stayed there.
+    expect(document.activeElement).toBe(elements['a']);
+
+    // Moving past the list edge is consumed without a bogus move message.
+    const pickupAnnouncement = region();
+    fireKey(elements['a']!, 'ArrowUp');
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+    expect(region()).toBe(pickupAnnouncement);
+
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(ids(items)).toEqual(['b', 'a', 'c']);
+    expect(region()).toBe('Moved A to position 2 of 3');
+    expect(document.activeElement).toBe(elements['a']);
+
+    fireKey(elements['a']!, 'End');
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+    expect(region()).toBe('Moved A to position 3 of 3');
+
+    fireKey(elements['a']!, 'Home');
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+    expect(region()).toBe('Moved A to position 1 of 3');
+
+    fireKey(elements['a']!, 'ArrowDown');
+    fireKey(elements['a']!, ' ');
+    expect(status(dnd)).toBe('idle');
+    expect(drops).toBe(1);
+    expect(ids(items)).toEqual(['b', 'a', 'c']);
+    expect(region()).toBe('Dropped A at position 2 of 3');
+    expect(document.activeElement).toBe(elements['a']);
+
+    // Escape restores the original slot (list and index).
+    fireKey(elements['a']!, ' ');
+    fireKey(elements['a']!, 'End');
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+    fireKey(elements['a']!, 'Escape');
+    expect(status(dnd)).toBe('idle');
+    expect(ids(items)).toEqual(['b', 'a', 'c']);
+    expect(region()).toBe('Cancelled A');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('uses one roving tab stop per list and moves focus with arrows, Home/End and interactive checks', () => {
+    const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [keyboardSensor({ navigation: keyboard })],
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: () => {},
+      keyboard,
+    });
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    items.forEach((item, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      el.setAttribute('aria-label', item.id.toUpperCase());
+      elements[item.id] = el;
+      const entities = sortable.item(item);
+      cleanups.push(detach);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    expect(elements['a']!.getAttribute('tabindex')).toBe('0');
+    expect(elements['b']!.getAttribute('tabindex')).toBe('-1');
+    expect(elements['c']!.getAttribute('tabindex')).toBe('-1');
+
+    elements['a']!.focus();
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(document.activeElement).toBe(elements['b']);
+    expect(elements['a']!.getAttribute('tabindex')).toBe('-1');
+    expect(elements['b']!.getAttribute('tabindex')).toBe('0');
+
+    fireKey(elements['b']!, 'End');
+    expect(document.activeElement).toBe(elements['c']);
+    fireKey(elements['c']!, 'Home');
+    expect(document.activeElement).toBe(elements['a']);
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(document.activeElement).toBe(elements['b']);
+
+    // Nested interactive controls keep their own arrow/Space/Enter keys.
+    const input = document.createElement('input');
+    elements['c']!.append(input);
+    input.focus();
+    fireKey(input, 'ArrowDown');
+    expect(document.activeElement).toBe(input);
+    fireKey(input, ' ');
+    expect(status(dnd)).toBe('idle');
+    fireKey(input, 'Enter');
+    expect(status(dnd)).toBe('idle');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('moves items between ordered lists with cross-axis arrows and disables pickup per list', async () => {
+    let lists: Record<string, Item[]> = {
+      left: [{ id: 'a' }, { id: 'b' }],
+      right: [{ id: 'c' }],
+    };
+    const keyboard = sortableKeyboard({
+      disabled: (listId) => listId === 'right',
+    });
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboardSensor({
+          navigation: keyboard,
+          announce: keyboardAnnouncements(),
+        }),
+      ],
+    });
+    const sortable = createSortableLists(dnd, {
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+      },
+      keyboard,
+    });
+    const cleanups: (() => void)[] = [];
+    const elements: Record<string, HTMLElement> = {};
+    for (const [listId, listItems] of Object.entries(lists)) {
+      const left = listId === 'left' ? 0 : 200;
+      const { el: container, detach: detachContainer } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      container.setAttribute(
+        'aria-label',
+        listId === 'left' ? 'Left' : 'Right'
+      );
+      const listDroppable = sortable.list(listId);
+      cleanups.push(detachContainer);
+      cleanups.push(drop(listDroppable)(container) as () => void);
+      listItems.forEach((item, i) => {
+        const { el, detach } = box(
+          container,
+          `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+        );
+        el.setAttribute('aria-label', item.id.toUpperCase());
+        elements[item.id] = el;
+        const entities = sortable.item(item);
+        cleanups.push(detach);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    }
+    const region = () => document.querySelector('[aria-live]')?.textContent;
+
+    fireKey(elements['a']!, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(elements['a']!, 'ArrowRight');
+    expect(ids(lists['left'] ?? [])).toEqual(['b']);
+    expect(ids(lists['right'] ?? [])).toEqual(['a', 'c']);
+    expect(region()).toBe('Moved A to position 1 of 2 in Right');
+
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(ids(lists['right'] ?? [])).toEqual(['c', 'a']);
+    expect(region()).toBe('Moved A to position 2 of 2 in Right');
+
+    fireKey(elements['a']!, 'ArrowLeft');
+    expect(ids(lists['left'] ?? [])).toEqual(['b', 'a']);
+    expect(ids(lists['right'] ?? [])).toEqual(['c']);
+    expect(region()).toBe('Moved A to position 2 of 2 in Left');
+
+    fireKey(elements['a']!, ' ');
+    expect(status(dnd)).toBe('idle');
+    expect(ids(lists['left'] ?? [])).toEqual(['b', 'a']);
+    expect(region()).toBe('Dropped A at position 2 of 2 in Left');
+
+    // Cancelling a cross-list keyboard move restores the slot and roving
+    // tab stops/focus once the restore has settled.
+    fireKey(elements['a']!, ' ');
+    fireKey(elements['a']!, 'ArrowRight');
+    expect(ids(lists['right'] ?? [])).toEqual(['c', 'a']);
+    fireKey(elements['a']!, 'Escape');
+    expect(ids(lists['left'] ?? [])).toEqual(['b', 'a']);
+    expect(ids(lists['right'] ?? [])).toEqual(['c']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(elements['a']);
+    expect(elements['a']!.getAttribute('tabindex')).toBe('0');
+    expect(elements['b']!.getAttribute('tabindex')).toBe('-1');
+    expect(elements['c']!.getAttribute('tabindex')).toBe('0');
+
+    // The right list has keyboard pickup disabled.
+    fireKey(elements['c']!, ' ');
+    expect(status(dnd)).toBe('idle');
+    expect(region()).toBe('C is disabled');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('keeps the ghost aligned with the dragged item after keyboard moves', async () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform: { ...platform, rootElement: () => portal },
+      itemType: itemType<Item>(),
+      plugins: [keyboardSensor({ navigation: keyboard }), ghost()],
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+        // Mirror a Svelte render: layout updates asynchronously after state.
+        queueMicrotask(() => {
+          items.forEach((item, i) => {
+            elements[item.id]!.style.top = `${i * 60}px`;
+          });
+        });
+      },
+      keyboard,
+    });
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    items.forEach((item, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      elements[item.id] = el;
+      const entities = sortable.item(item);
+      cleanups.push(detach);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    fireKey(elements['a']!, ' ');
+    const clone = portal.children[0] as HTMLElement;
+    expect(clone).toBeDefined();
+    expect(clone.style.transform).toBe('translate3d(0px, 0px, 0px)');
+
+    fireKey(elements['a']!, 'ArrowDown');
+    await Promise.resolve();
+    expect(clone.style.transform).toBe('translate3d(0px, 60px, 0px)');
+
+    fireKey(elements['a']!, 'ArrowDown');
+    await Promise.resolve();
+    expect(clone.style.transform).toBe('translate3d(0px, 120px, 0px)');
+
+    fireKey(elements['a']!, 'Escape');
+    expect(portal.children).toHaveLength(0);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    portal.remove();
+    document.body.replaceChildren();
+  });
+
+  it('aligns the ghost with the item across lists rather than the list centre', async () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    let lists: Record<string, Item[]> = {
+      left: [{ id: 'a' }, { id: 'b' }],
+      right: [{ id: 'c' }],
+    };
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform: { ...platform, rootElement: () => portal },
+      itemType: itemType<Item>(),
+      plugins: [keyboardSensor({ navigation: keyboard }), ghost()],
+    });
+    let render = () => {};
+    const sortable = createSortableLists(dnd, {
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+        // Mirror a Svelte render: layout updates asynchronously after state.
+        queueMicrotask(render);
+      },
+      keyboard,
+    });
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    const containers: Record<string, HTMLElement> = {};
+    for (const [listId, listItems] of Object.entries(lists)) {
+      const left = listId === 'left' ? 0 : 200;
+      const { el: container, detach } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      containers[listId] = container;
+      cleanups.push(detach);
+      cleanups.push(drop(sortable.list(listId))(container) as () => void);
+      listItems.forEach((item) => {
+        const { el, detach: detachItem } = box(
+          document.body,
+          `position:absolute;left:${left}px;top:0;width:100px;height:50px;`
+        );
+        elements[item.id] = el;
+        cleanups.push(detachItem);
+        const entities = sortable.item(item);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    }
+    render = () => {
+      for (const [listId, listItems] of Object.entries(lists)) {
+        listItems.forEach((item, i) => {
+          const el = elements[item.id]!;
+          el.style.left = `${containers[listId]!.style.left}`;
+          el.style.top = `${i * 60}px`;
+        });
+      }
+    };
+    render();
+
+    fireKey(elements['a']!, ' ');
+    const clone = portal.children[0] as HTMLElement;
+    fireKey(elements['a']!, 'ArrowRight');
+    await Promise.resolve();
+    // a moved to the top of the right list at (200, 0), so the ghost
+    // shifts right by 200px from its pickup position at (0, 0).
+    expect(clone.style.transform).toBe('translate3d(200px, 0px, 0px)');
+
+    fireKey(elements['a']!, 'ArrowDown');
+    await Promise.resolve();
+    expect(clone.style.transform).toBe('translate3d(200px, 60px, 0px)');
+
+    fireKey(elements['a']!, 'Escape');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    portal.remove();
+    document.body.replaceChildren();
+  });
+});
+
 describe('sortable reserved droppable ids', () => {
   it('throws when a consumer droppable already uses a sortable-owned id', () => {
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const el = document.createElement('div');
@@ -249,7 +660,9 @@ describe('sortable reserved droppable ids', () => {
 
   it('returns fresh descriptors whose attachments replace the current registration', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -302,7 +715,9 @@ describe('sortable reserved droppable ids', () => {
 describe('sortable (removed item)', () => {
   it('surfaces the removed-item error on drop and still cancels/cleans up', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -375,7 +790,9 @@ function attachItems(
 describe('sortable (horizontal axis)', () => {
   it('reorders right and left by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -426,7 +843,9 @@ describe('sortable (horizontal axis)', () => {
 describe('sortable (live: false)', () => {
   it('places only at drop and leaves items untouched on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -479,7 +898,9 @@ describe('sortable (multi list, transfer then reorder)', () => {
       left: [{ id: 'a' }],
       right: [{ id: 'b' }, { id: 'c' }],
     };
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableLists(dnd, {
@@ -549,7 +970,9 @@ describe('sortable (cancel interactions)', () => {
   it('restores the dragged item when beforeDrop vetoes the drop', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -590,7 +1013,9 @@ describe('sortable (cancel interactions)', () => {
 
   it('preserves another concurrent drag reorder when one drag cancels', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {
@@ -638,7 +1063,9 @@ describe('sortable (cancel interactions)', () => {
 
   it('no longer restores the dragged item on cancel after the sortable is disposed', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const dnd = createDnd<Item, typeof platform>({
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
       platform,
     });
     const sortable = createSortableList(dnd, {

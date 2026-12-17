@@ -14,10 +14,14 @@ import {
   type PointerCaptureCapabilities,
   type PointerDownCapabilities,
   type PointerGesture,
+  type ScrollEventCapabilities,
   type SelectorCapabilities,
   type TextContentOf,
   type TouchActionCapabilities,
+  type TouchMoveCapabilities,
   type UserSelectCapabilities,
+  type WheelEventCapabilities,
+  type WheelScrollCapabilities,
 } from '../core/index.ts';
 import { resolveTarget } from '../core/index.ts';
 import type { Rect } from '../helpers/collision.ts';
@@ -62,6 +66,7 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
     pointerId: 1,
     button: 0,
     isPrimary: true,
+    pointerType: 'mouse',
     point: { x: 0, y: 0 },
     target: element,
     preventDefault() {},
@@ -74,6 +79,10 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
 type PointerCapabilities = PointerDownCapabilities<ElementNode> &
   GlobalPointerCapabilities<ElementNode> &
   ActivationCapabilities &
+  ScrollEventCapabilities &
+  TouchMoveCapabilities &
+  WheelEventCapabilities<ElementNode> &
+  WheelScrollCapabilities<ElementNode> &
   SelectorCapabilities<ElementNode> &
   ContainmentCapabilities<ElementNode> &
   PointerCaptureCapabilities<ElementNode> &
@@ -89,6 +98,14 @@ const onPointerCancel: GlobalPointerCapabilities<ElementNode>['onPointerCancel']
   () => () => {};
 const onContextMenu: ActivationCapabilities['onContextMenu'] = () => () => {};
 const onClick: ActivationCapabilities['onClick'] = () => () => {};
+const onScroll: ScrollEventCapabilities['onScroll'] = () => () => {};
+const onTouchMove: TouchMoveCapabilities['onTouchMove'] = () => () => {};
+const onWheel: WheelEventCapabilities<ElementNode>['onWheel'] = () => () => {};
+const elementsFromPoint: WheelScrollCapabilities<ElementNode>['elementsFromPoint'] =
+  () => [];
+const scrollableAncestorsOf: WheelScrollCapabilities<ElementNode>['scrollableAncestorsOf'] =
+  () => [];
+const scrollBy: WheelScrollCapabilities<ElementNode>['scrollBy'] = () => false;
 const closest: SelectorCapabilities<ElementNode>['closest'] = () => null;
 const capturePointer: PointerCaptureCapabilities<ElementNode>['capturePointer'] =
   () => {};
@@ -150,6 +167,12 @@ test('onPointerDown is conditionally required', () => {
     onPointerCancel,
     onContextMenu,
     onClick,
+    onScroll,
+    onTouchMove,
+    onWheel,
+    elementsFromPoint,
+    scrollableAncestorsOf,
+    scrollBy,
     closest,
     capturePointer,
     releasePointerCapture,
@@ -159,6 +182,12 @@ test('onPointerDown is conditionally required', () => {
     setUserSelect,
   });
   expectTypeOf(full).toExtend<PointerCapabilities>();
+  expectTypeOf(full).toExtend<
+    ScrollEventCapabilities &
+      TouchMoveCapabilities &
+      WheelEventCapabilities<ElementNode> &
+      WheelScrollCapabilities<ElementNode>
+  >();
 });
 
 test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
@@ -176,7 +205,7 @@ test('attachments accept non-EventTarget renderer nodes', () => {
     isAttached: () => true,
     resolveTarget,
   };
-  const dnd = createDnd({ platform });
+  const dnd = createDnd({ plugins: [], platform });
   const draggable = createDraggable(dnd, { id: 'a' });
   const attachment = drag(draggable);
   expectTypeOf(attachment).toEqualTypeOf<EntityAttachment<ElementNode>>();

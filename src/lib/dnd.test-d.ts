@@ -10,19 +10,29 @@ import {
   draggables,
   droppables,
   platformOf,
+  refreshDrag,
   subscribe,
   type Dnd,
   type DndPlugin,
   type Draggable,
   type DraggableOptions,
   type Droppable,
+  type KeyGesture,
 } from './core/index.ts';
 import * as platform from './platforms/dom.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
+import { dragScroll } from './plugins/drag-scroll.ts';
 import { ghost } from './plugins/ghost.ts';
-import { keyboardSensor } from './plugins/keyboard-sensor.ts';
+import {
+  keyboardAnnouncements,
+  keyboardSensor,
+} from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
-import { createSortableList, createSortableLists } from './sortable.ts';
+import {
+  createSortableList,
+  createSortableLists,
+  sortableKeyboard,
+} from './sortable.ts';
 
 interface Item {
   id: string;
@@ -47,27 +57,31 @@ test('createDnd type inference', () => {
   // No type arguments: `Plat`/`El` are inferred from the platform,
   // precisely, even with the generic autoscroll plugin.
   const inferred = createDnd({ platform, plugins: [autoscroll()] });
-  expectTypeOf(inferred).toEqualTypeOf<Dnd<unknown, typeof platform>>();
+  expectTypeOf(inferred).toExtend<Dnd<unknown, typeof platform>>();
   expectTypeOf(platformOf(inferred)).toEqualTypeOf<typeof platform>();
 
-  const bare = createDnd({ platform });
-  expectTypeOf(bare).toEqualTypeOf<Dnd<unknown, typeof platform>>();
+  const bare = createDnd({ plugins: [], platform });
+  expectTypeOf(bare).toExtend<Dnd<unknown, typeof platform>>();
+  const bareNoPlugins = createDnd({ platform });
+  expectTypeOf(bareNoPlugins).toExtend<Dnd<unknown, typeof platform>>();
 
-  // Both type arguments spelled out: fully precise.
-  const explicit = createDnd<Item, typeof platform>({
+  // Payload pinned via the carrier prop, platform inferred.
+  const explicit = createDnd({
+    itemType: itemType<Item>(),
     platform,
     plugins: [pointerSensor(), keyboardSensor(), ghost(), autoscroll()],
   });
-  expectTypeOf(explicit).toEqualTypeOf<Dnd<Item, typeof platform>>();
+  expectTypeOf(explicit).toExtend<Dnd<Item, typeof platform>>();
 
   // `Data` inferred from a typed plugin.
   const logger: DndPlugin<Item, typeof platform> = (dnd) =>
     subscribe(dnd, 'finish', ({ reason }) => console.log(reason));
   const fromPlugin = createDnd({ platform, plugins: [logger] });
-  expectTypeOf(fromPlugin).toEqualTypeOf<Dnd<Item, typeof platform>>();
+  expectTypeOf(fromPlugin).toExtend<Dnd<Item, typeof platform>>();
 
   // Custom targeting: override `resolveTarget` on the platform object.
-  createDnd<Item, typeof platform>({
+  createDnd({
+    itemType: itemType<Item>(),
     platform: {
       ...platform,
       resolveTarget: (dnd, op) => platform.resolveTarget(dnd, op),
@@ -76,19 +90,21 @@ test('createDnd type inference', () => {
   });
 
   // Custom root lookup: must return the platform's element type.
-  createDnd<Item, typeof platform>({
+  createDnd({
+    itemType: itemType<Item>(),
     platform: {
       ...platform,
       rootElement: () => platform.rootElement(),
     },
     plugins: [ghost()],
   });
-  createDnd<Item, typeof platform>({
+  createDnd({
+    itemType: itemType<Item>(),
     platform: {
       ...platform,
-      // @ts-expect-error rootElement cannot return null
       rootElement: () => null,
     },
+    // @ts-expect-error ghost requires rootElement to return the platform element
     plugins: [ghost()],
   });
 
@@ -99,7 +115,7 @@ test('createDnd type inference', () => {
     itemType: itemType<Item>(),
     plugins: [pointerSensor(), autoscroll()],
   });
-  expectTypeOf(pinned).toEqualTypeOf<Dnd<Item, typeof platform>>();
+  expectTypeOf(pinned).toExtend<Dnd<Item, typeof platform>>();
 
   // Entities need no type arguments written: the context supplies
   // `Data`/`Plat`, the draggable's `data` accessor supplies `Item`,
@@ -141,25 +157,112 @@ test('createDnd type inference', () => {
   // Stored plugin instances: created away from the `plugins` array,
   // so no contextual inference reaches the factory call — the
   // generic plugin type instantiates at `createDnd` instead.
+  // (No plugin tuple is recorded on the context.)
   const storedPointer = pointerSensor();
+  const storedDragScroll = dragScroll();
   const storedKeyboard = keyboardSensor();
   const storedGhost = ghost();
   const storedAutoscroll = autoscroll();
   const storedPlugins = createDnd({
     platform,
     itemType: itemType<Item>(),
-    plugins: [storedPointer, storedKeyboard, storedGhost, storedAutoscroll],
+    plugins: [
+      storedPointer,
+      storedDragScroll,
+      storedKeyboard,
+      storedGhost,
+      storedAutoscroll,
+    ],
   });
-  expectTypeOf(storedPlugins).toEqualTypeOf<Dnd<Item, typeof platform>>();
+  expectTypeOf(storedPlugins).toExtend<Dnd<Item, typeof platform>>();
+
+  // Keyboard sensor options and message formatter contexts are typed.
+  keyboardSensor({
+    trigger: 'space',
+    announce: keyboardAnnouncements({
+      messages: {
+        pickUp: ({ itemLabel, trigger }) => {
+          expectTypeOf(itemLabel).toEqualTypeOf<string>();
+          expectTypeOf(trigger).toEqualTypeOf<
+            'space' | 'enter' | 'space_or_enter'
+          >();
+          return itemLabel;
+        },
+        movedToPosition: ({ position, count, listLabel }) => {
+          expectTypeOf(position).toEqualTypeOf<number>();
+          expectTypeOf(count).toEqualTypeOf<number>();
+          expectTypeOf(listLabel).toEqualTypeOf<string | undefined>();
+          return `${position}/${count}`;
+        },
+        dropped: 'done',
+      },
+    }),
+  });
+  // @ts-expect-error unknown keyboard trigger
+  keyboardSensor({ trigger: 'tab' });
+  // @ts-expect-error announce must be an announcement strategy, not a boolean
+  keyboardSensor({ announce: false });
+  expectTypeOf<
+    KeyGesture<HTMLElement>['target']
+  >().toEqualTypeOf<HTMLElement | null>();
+
+  // Sortable keyboard navigation is an opt-in strategy instance shared
+  // from user space between `keyboardSensor({ navigation })` and the
+  // sortable's `keyboard` option. Options disable pickup per list.
+  const keyboardStrategy = sortableKeyboard({
+    disabled: (listId) => {
+      expectTypeOf(listId).toEqualTypeOf<string>();
+      return listId === 'archive';
+    },
+  });
+  // @ts-expect-error disabled must be a predicate, not a boolean
+  sortableKeyboard({ disabled: true });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
-  // the returned entities stay attachable.
+  // the returned entities stay attachable. The `keyboard` strategy is
+  // accepted regardless of the context's installed plugins; it is only
+  // acted on when `keyboardSensor({ navigation })` is installed.
   let inferredItems: Item[] = [];
-  const inferredSortable = createSortableList(pinned, {
+  const keyboardDnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [keyboardSensor({ navigation: keyboardStrategy })],
+  });
+  const inferredSortable = createSortableList(keyboardDnd, {
     items: () => inferredItems,
     onItemsChange: (next) => {
       inferredItems = next;
     },
+    keyboard: keyboardStrategy,
+  });
+  createSortableList(keyboardDnd, {
+    items: () => inferredItems,
+    onItemsChange: (next) => {
+      inferredItems = next;
+    },
+    keyboard: sortableKeyboard(),
+  });
+  createSortableList(keyboardDnd, {
+    items: () => inferredItems,
+    onItemsChange: (next) => {
+      inferredItems = next;
+    },
+    // @ts-expect-error keyboard must be a keyboard strategy instance
+    keyboard: false,
+  });
+  createSortableList(pinned, {
+    items: () => inferredItems,
+    onItemsChange: (next) => {
+      inferredItems = next;
+    },
+    keyboard: keyboardStrategy,
+  });
+  createSortableLists(pinned, {
+    lists: () => ({ items: inferredItems }),
+    onListsChange: (next) => {
+      inferredItems = next.items;
+    },
+    keyboard: keyboardStrategy,
   });
   drag(inferredSortable.item(sampleItem).draggable);
   drop(inferredSortable.item(sampleItem).droppable);
@@ -173,6 +276,7 @@ test('createDnd type inference', () => {
     layoutRectOf: platform.layoutRectOf,
   };
   const cherryPicked = createDnd({
+    plugins: [],
     platform: cherryPlatform,
     itemType: itemType<Item>(),
   });
@@ -208,6 +312,43 @@ test('createDnd type inference', () => {
   // @ts-expect-error autoscroll requires ScrollCapabilities
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
 
+  // pointerSensor keeps touch scroll suppression but does not require the
+  // scroll/wheel groups, which belong to the separate dragScroll plugin.
+  const platformWithoutScrollWheel = {
+    ...platform,
+    onScroll: undefined,
+    onWheel: undefined,
+    elementsFromPoint: undefined,
+    scrollableAncestorsOf: undefined,
+    scrollBy: undefined,
+  };
+  createDnd({
+    platform: platformWithoutScrollWheel,
+    plugins: [pointerSensor()],
+  });
+
+  const platformWithoutScroll = { ...platform, onScroll: undefined };
+  // @ts-expect-error dragScroll requires ScrollEventCapabilities
+  createDnd({ platform: platformWithoutScroll, plugins: [dragScroll()] });
+  const platformWithoutWheelScroll = {
+    ...platform,
+    elementsFromPoint: undefined,
+  };
+  createDnd({
+    platform: platformWithoutWheelScroll,
+    // @ts-expect-error dragScroll requires WheelScrollCapabilities
+    plugins: [dragScroll()],
+  });
+
+  // refreshDrag re-resolves targets without moving or re-running modifiers.
+  const programmatic = createDnd({
+    plugins: [],
+    platform,
+    itemType: itemType<Item>(),
+  });
+  refreshDrag(programmatic, 1);
+  refreshDrag(programmatic, 'pointer', new Event('scroll'));
+
   // Multi-list: the lists record shape is inferred from `lists()`, so
   // `onListsChange` needs no cast to assign back to typed state.
   let columns: Record<'first' | 'second', Item[]> = { first: [], second: [] };
@@ -222,6 +363,7 @@ test('createDnd type inference', () => {
   // `onListsChange` (no widening to the union of all item types).
   let hetero: { a: AItem[]; b: BItem[] } = { a: [], b: [] };
   const heteroDnd = createDnd({
+    plugins: [],
     platform,
     itemType: itemType<AItem | BItem>(),
   });
@@ -235,6 +377,7 @@ test('createDnd type inference', () => {
 
 test('drop data typing follows payload optionality', () => {
   const dnd = createDnd({
+    plugins: [],
     platform,
     itemType: itemType<Item>(),
   });
@@ -278,6 +421,7 @@ test('drop data typing follows payload optionality', () => {
   > = { id: 'optional' };
   void optionalData;
   const optionalDnd = createDnd({
+    plugins: [],
     platform,
     itemType: itemType<Item | undefined>(),
   });

@@ -1,11 +1,8 @@
 // The default targeting strategy, exported from the core barrel
-// (`@x0k/svelte-dnd`). `resolveTarget` measures over the context
-// platform's `rectOf` (see `Platform` in the core types), so it always
-// measures exactly like `collisions()`, `accepts()`, and the plugins;
-// the DOM adapter exports it specialized to
-// `GenericResolveTarget<Platform<HTMLElement>>` (`@x0k/svelte-dnd/platforms/dom`).
-// `collisions()` exposes the full ranked scoring for inspection and
-// custom strategies.
+// (`@x0k/svelte-dnd`). Both `resolveTarget` and `collisions()` measure over
+// the context platform's `rectOf`, so they agree with `accepts()` and the
+// plugins; the DOM adapter exports `resolveTarget` specialized to
+// `Platform<HTMLElement>`.
 
 import { rectContains, type CollisionInput } from '../helpers/collision.ts';
 import type { Dnd } from './dnd.ts';
@@ -43,22 +40,12 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * The default targeting strategy: among registered, non-disabled
- * droppables that accept the source, picks by priority first (higher
- * wins — the nesting knob), then by detector score (lower wins).
- * Put it on the platform object passed to `createDnd` (as its
- * `resolveTarget` capability — a platform adapter specializes it to
- * its element type, e.g. `GenericResolveTarget<Platform<HTMLElement>>` in
- * `platforms/dom`), or compose with it in a custom resolver.
- *
- * Measurement always comes from the context's own platform
- * (`dnd[PLATFORM].rectOf` — the same source `collisions()` and
- * `accepts()` use, so all three always agree). To target against a
- * different measurement consistently, patch it on the platform
- * object before passing it to `createDnd` (e.g.
- * `{ ...platform, rectOf: layoutRectOf }`); to diverge for one
- * droppable only, measure inside its `detect` instead (as the
- * sortable preset does with `layoutRectOf`).
+ * The default targeting strategy: among eligible droppables, picks by
+ * priority first (higher wins), then detector score (lower wins). Put it
+ * on the platform object passed to `createDnd`, or compose with it in a
+ * custom resolver. Measurement uses the context platform's `rectOf`; to
+ * target with different geometry, patch `rectOf` on the platform or
+ * measure inside a droppable's `detect`.
  */
 export function resolveTarget<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -80,9 +67,7 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
   let bestPriority = -Infinity;
   for (const droppable of state.droppables.values()) {
     const priority = droppable[STATE].options.priority ?? 0;
-    // Prune: a strictly lower priority than the current best can never
-    // win, whatever its score — skip eligibility, measurement and
-    // detection for it entirely.
+    // Lower priority than the current best can never win: skip it.
     if (priority < bestPriority) {
       continue;
     }
@@ -106,12 +91,9 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Every droppable the default detector pipeline scores for this
- * operation (measured with the context platform's `rectOf`), ranked
+ * Every eligible droppable scored by the default detector pipeline, ranked
  * by priority (higher first), then score (lower first), ties in
- * registration order. Uses detector scoring regardless of the
- * platform's configured `resolveTarget`; `targetOf(op)` remains the
- * resolver's actual pick.
+ * registration order. Independent of any custom `resolveTarget`.
  */
 export function collisions<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,

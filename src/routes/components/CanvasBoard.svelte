@@ -74,6 +74,7 @@
     setStyles,
     cloneElement,
     rootElement,
+    onTouchMove: () => () => {},
   });
 
   const dnd = createDnd({

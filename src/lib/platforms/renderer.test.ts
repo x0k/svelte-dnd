@@ -245,6 +245,7 @@ describe('createRendererPlatform', () => {
         pointerId: 1,
         button: 0,
         isPrimary: true,
+        pointerType: 'mouse',
         point: { x: data.x, y: data.y },
         target,
         preventDefault() {},

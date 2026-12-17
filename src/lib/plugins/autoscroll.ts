@@ -2,6 +2,7 @@ import {
   currentPointOf,
   operations,
   platformOf,
+  refreshDrag,
   subscribe,
   type AnyPlatform,
   type Dnd,
@@ -20,42 +21,23 @@ export interface AutoscrollOptions {
 }
 
 /**
- * The platform capabilities autoscroll requires: the core `Platform`
- * plus the shared `ScrollCapabilities` group (defined once in
- * `core/platform.ts` alongside the other capability groups), carried by its
- * plugin type (`AutoscrollPlugin` below): the plugins array forms
- * the end platform type the user provides to `createDnd`, and this
- * plugin reads its capabilities from there via `platformOf`.
- * Platform adapters satisfy this structurally (the DOM platform
- * functions in `platforms/dom` provide them).
+ * The platform capabilities autoscroll requires: the core `Platform` plus
+ * `ScrollCapabilities`.
  */
 export type AutoscrollPlatform<Plat extends AnyPlatform> = Plat &
   ScrollCapabilities<PlatformElement<Plat>>;
 
-/**
- * The autoscroll plugin type: generic over the context's payload
- * and platform, constrained to platforms satisfying
- * `AutoscrollPlatform`. A generic plugin instantiates at the
- * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
- * instance can be created and stored before any context exists:
- * `const scroll = autoscroll()` usable with any suitable platform.
- */
+/** Generic autoscroll plugin type (see `DndPlugin`). */
 export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, AutoscrollPlatform<Plat>>
 ) => Unsubscribe;
 
 /**
- * Autoscroll: while dragging, scrolls every scrollable ancestor of
- * the element under the pointer when it is near an edge. Falls back
- * to the platform's scrolling element when no ancestor is scrollable.
- * The frame loop only runs while the pointer is in an edge zone —
- * move events start it, and it stops scheduling itself once nothing
- * scrolls — so idle drags away from edges cost nothing per frame.
- *
- * The plugin type carries its platform requirement: the context
- * platform must also provide the scroll capabilities for its own
- * element type (the DOM platform functions satisfy it — star-import
- * `platforms/dom`, or cherry-pick).
+ * Autoscroll: while dragging, scrolls edge-nearest scrollable ancestors of
+ * the element under the pointer (falling back to the scrolling element),
+ * then refreshes active operations so targets under the stationary pointer
+ * re-resolve. The frame loop starts on near-edge moves and stops when
+ * nothing scrolls, so idle drags cost nothing.
  */
 export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   const edgeZone = options.edgeZone ?? 40;
@@ -69,11 +51,8 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     let raf = 0;
     let lastTime: number | null = null;
     let running = false;
-    // Scrollable ancestors per operation, keyed by the top element under
-    // the pointer: recomputing the chain every frame is the expensive
-    // part, and while the pointer holds still at an edge the chain
-    // doesn't change for the next frame. Rects are still read fresh each
-    // frame; moves, start and finish invalidate the cache.
+    // Scrollable ancestors per operation, reused across frames while the
+    // top element is unchanged; rects are read fresh each frame.
     const ancestorCache = new Map<
       PointerId,
       { top: El | null; scrollables: El[] }
@@ -89,6 +68,9 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       return scrollables;
     }
 
+    // Start the loop only when a move lands in an edge zone; it then
+    // sustains itself at a stationary edge pointer and stops when nothing
+    // scrolls.
     function startLoop(): void {
       if (!running) {
         running = true;
@@ -97,18 +79,13 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       }
     }
 
-    // Start the loop only when a move lands in an edge zone (of a
-    // scrollable ancestor chain, or of the viewport for the document
-    // fallback). Once running, the loop is self-sustaining at a
-    // stationary edge pointer and stops itself when nothing scrolls.
     const offStart = subscribe(dnd, 'start', ({ op }) => {
       ancestorCache.delete(op.pointerId);
     });
 
     const offMove = subscribe(dnd, 'move', ({ op }) => {
-      // The ancestor chain can change even when the element under the
-      // pointer stays the same (classes/styles/layout), so rebuild it on
-      // every move rather than trusting the cached `top` identity.
+      // Ancestors can change even when the top element is unchanged, so
+      // invalidate on every move.
       ancestorCache.delete(op.pointerId);
       if (running) {
         return;
@@ -215,6 +192,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
 
       let seen = false;
       let anyScrolled = false;
+      const scrolledIds: PointerId[] = [];
       for (const op of operations(dnd).values()) {
         seen = true;
         const pointer = currentPointOf(op);
@@ -245,7 +223,14 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         }
         if (scrolled) {
           anyScrolled = true;
+          scrolledIds.push(op.pointerId);
         }
+      }
+
+      // Hooks may stop/replace operations: refresh after iterating, and
+      // refreshDrag ignores operations that are gone.
+      for (const pointerId of scrolledIds) {
+        refreshDrag(dnd, pointerId);
       }
 
       if (!seen) {
@@ -254,9 +239,8 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         return;
       }
       if (!anyScrolled) {
-        // No pointer is in an edge zone anymore (or every edge scroller
-        // is already at its scroll limit): stop the loop. The next
-        // near-edge move restarts it via the `move` subscription above.
+        // No pointer is in an edge zone (or every scroller hit its limit);
+        // a later near-edge move restarts the loop.
         running = false;
         return;
       }
@@ -268,8 +252,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       offMove();
       offFinish();
       ancestorCache.clear();
-      // `running` is false on the server (no drag ever starts there);
-      // avoid touching browser-only globals during SSR disposal.
+      // Avoid touching browser globals during SSR disposal.
       if (running) {
         running = false;
         cancelAnimationFrame(raf);

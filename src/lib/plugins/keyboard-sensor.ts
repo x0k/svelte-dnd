@@ -1,5 +1,9 @@
+import { DEV } from 'esm-env';
+
+import { PACKAGE_NAME } from '../constants.ts';
 import {
   draggables,
+  droppables,
   elementOf,
   isDisabled,
   moveDrag,
@@ -17,6 +21,7 @@ import {
   type AnyPlatform,
   type AttributeReadCapabilities,
   type AttributeWriteCapabilities,
+  type ContainmentCapabilities,
   type Dnd,
   type Draggable,
   type Droppable,
@@ -25,25 +30,330 @@ import {
   type KeyGesture,
   type KeyUpCapabilities,
   type PlatformElement,
+  type PointerId,
+  type SelectorCapabilities,
+  type StopReason,
   type TextContentCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
+import type { Identified } from '../helpers/list.ts';
 
-export interface KeyboardSensorOptions {
-  /** Pixels per arrow-press (×4 with Shift). @default 24 */
-  step?: number;
-  /** Announce pickup instructions, target changes, drop/cancel results and disabled attempts through a polite live region. @default true */
-  announce?: boolean;
+/**
+ * Position of a dragged item inside a structured navigation target (e.g. a
+ * sortable list). `position` is 1-based and `count` is the total number of
+ * items in the destination after the move.
+ */
+export interface KeyboardPosition {
+  position: number;
+  count: number;
+  /** Droppable id representing the destination list/zone, if any. */
+  targetId?: string;
+  /** Fallback label for the destination when no element label is found. */
+  targetLabel?: string;
+}
+
+/** Minimal operation view needed by a keyboard navigation adapter. */
+export interface KeyboardNavigationOperation {
+  readonly pointerId: PointerId;
+  readonly sourceId: string;
+}
+
+/** Handle for one active drag owned by a keyboard navigation adapter. */
+export interface KeyboardNavigationHandle {
+  /**
+   * Handle a key press during an active drag. Return `true` when the key
+   * was recognized and consumed (the sensor prevents default and stops
+   * propagation). The sensor calls this for every non-Escape/drop key.
+   */
+  onKeyDown(gesture: KeyGesture<unknown>): boolean;
+  /** Current position, for position-aware announcements. */
+  describe?(): KeyboardPosition | undefined;
+  /** Called once when the drag finishes. */
+  onFinish?(reason: StopReason): void;
 }
 
 /**
- * The platform capabilities the keyboard sensor requires: the core
- * `Platform` plus the capability groups it uses — key subscriptions,
- * attributes/text/tabindex, focus and the live-region announcer. The
- * plugin composes this requirement itself from the primitive groups in
- * `core/platform.ts`, so the sensor is platform-independent given an adapter
- * (the DOM adapter in `platforms/dom` provides them). Carried by the
- * plugin type (`KeyboardSensorPlugin` below).
+ * Ordered siblings sharing a roving tabindex stop (e.g. one sortable list):
+ * one item has `tabindex="0"`, the rest `-1`, reached with arrows/Home/End
+ * while no drag is active.
+ */
+export interface KeyboardRovingGroup {
+  /** Stable identity of the group within the navigation adapter (e.g. list id). */
+  readonly key: string;
+  /** Ordered draggable ids currently in the group. */
+  readonly ids: readonly string[];
+}
+
+/**
+ * Structured keyboard navigation adapter for draggables (e.g. the sortable
+ * keyboard strategy). When present, `keyboardSensor` delegates movement keys
+ * and announcements to it instead of moving a virtual pointer.
+ */
+export interface KeyboardNavigation {
+  /** Whether keyboard dragging is currently disabled for this draggable. */
+  isDisabled?(draggable: Identified<string>): boolean;
+  /** Roving tabindex group for the draggable, when supported. */
+  rovingGroup?(draggable: Identified<string>): KeyboardRovingGroup | undefined;
+  start(op: KeyboardNavigationOperation): KeyboardNavigationHandle | undefined;
+}
+
+/**
+ * Resolves structured keyboard navigation for draggables (e.g. a
+ * `sortableKeyboard()` instance shared with the sortable and the sensor
+ * from user space).
+ */
+export interface KeyboardNavigationSource {
+  navigationOf(draggable: Identified<string>): KeyboardNavigation | undefined;
+}
+
+interface BoundEntry<Data, Plat extends AnyPlatform> {
+  draggable: Draggable<unknown, Data, Plat>;
+  el: PlatformElement<Plat>;
+  previousTabIndex: string | null;
+  hadTabIndex: boolean;
+  navigation: KeyboardNavigation | undefined;
+  roving: boolean;
+  /** The exact value we last wrote to `tabindex`, for safe restoration. */
+  writtenTabIndex: string | undefined;
+}
+
+/** Which key(s) pick up and drop a keyboard drag. */
+export type KeyboardTrigger = 'space' | 'enter' | 'space_or_enter';
+
+export interface KeyboardPickUpContext {
+  itemLabel: string;
+  trigger: KeyboardTrigger;
+}
+
+export interface KeyboardOverTargetContext {
+  itemLabel: string;
+  targetLabel: string;
+}
+
+export interface KeyboardNoTargetContext {
+  itemLabel: string;
+}
+
+export interface KeyboardMoveContext {
+  itemLabel: string;
+  /** 1-based position of the dragged item in its destination list. */
+  position: number;
+  /** Total items in the destination list after the move. */
+  count: number;
+  /** Destination list/zone label, when known. */
+  listLabel?: string;
+}
+
+export interface KeyboardFinishContext {
+  itemLabel: string;
+  /** Label of the resolved target droppable, when there is one. */
+  targetLabel?: string;
+  /** 1-based position at drop (structured navigation only). */
+  position?: number;
+  /** Total destination items at drop (structured navigation only). */
+  count?: number;
+  /** Destination list/zone label, when known. */
+  listLabel?: string;
+}
+
+export interface KeyboardDisabledContext {
+  itemLabel: string;
+}
+
+/**
+ * Structured announcement strategy for keyboard dragging: implement it to
+ * customize messages, or pass `keyboardAnnouncements()` for translatable
+ * English defaults. Omitting `announce` disables announcements.
+ */
+export interface KeyboardAnnouncements {
+  pickUp(context: KeyboardPickUpContext): string;
+  overTarget(context: KeyboardOverTargetContext): string;
+  noTarget(context: KeyboardNoTargetContext): string;
+  movedToPosition(context: KeyboardMoveContext): string;
+  dropped(context: KeyboardFinishContext): string;
+  cancelled(context: KeyboardFinishContext): string;
+  disabled(context: KeyboardDisabledContext): string;
+}
+
+/** A translatable keyboard announcement: a static string or a formatter. */
+export type KeyboardMessage<Context> = string | ((context: Context) => string);
+
+export interface KeyboardMessages {
+  pickUp: KeyboardMessage<KeyboardPickUpContext>;
+  overTarget: KeyboardMessage<KeyboardOverTargetContext>;
+  noTarget: KeyboardMessage<KeyboardNoTargetContext>;
+  movedToPosition: KeyboardMessage<KeyboardMoveContext>;
+  dropped: KeyboardMessage<KeyboardFinishContext>;
+  cancelled: KeyboardMessage<KeyboardFinishContext>;
+  disabled: KeyboardMessage<KeyboardDisabledContext>;
+}
+
+export interface KeyboardAnnouncementsOptions {
+  /**
+   * Override any announcement text or formatter. A formatter that throws
+   * falls back to the built-in English message for that key.
+   */
+  messages?: Partial<KeyboardMessages>;
+}
+
+const DEFAULT_MESSAGES: KeyboardMessages = {
+  pickUp: ({ itemLabel, trigger }) =>
+    `Picked up ${itemLabel}. Use arrow keys to move, ${triggerPhrase(trigger)} to drop, Escape to cancel.`,
+  overTarget: ({ targetLabel }) => `Over ${targetLabel}`,
+  noTarget: 'No target',
+  movedToPosition: ({ itemLabel, position, count, listLabel }) =>
+    `Moved ${itemLabel} to position ${position} of ${count}${listLabel ? ` in ${listLabel}` : ''}`,
+  dropped: ({ itemLabel, targetLabel, position, count, listLabel }) => {
+    if (position !== undefined) {
+      return `Dropped ${itemLabel} at position ${position} of ${count}${listLabel ? ` in ${listLabel}` : ''}`;
+    }
+    return targetLabel
+      ? `Dropped ${itemLabel} on ${targetLabel}`
+      : `Dropped ${itemLabel}`;
+  },
+  cancelled: ({ itemLabel, targetLabel }) =>
+    targetLabel
+      ? `Cancelled ${itemLabel} over ${targetLabel}`
+      : `Cancelled ${itemLabel}`,
+  disabled: ({ itemLabel }) => `${itemLabel} is disabled`,
+};
+
+function triggerPhrase(trigger: KeyboardTrigger): string {
+  switch (trigger) {
+    case 'space':
+      return 'Space';
+    case 'enter':
+      return 'Enter';
+    default:
+      return 'Space or Enter';
+  }
+}
+
+type ContextOf<Key extends keyof KeyboardMessages> =
+  KeyboardMessages[Key] extends KeyboardMessage<infer Context>
+    ? Context
+    : never;
+
+function renderMessage<Key extends keyof KeyboardMessages>(
+  messages: KeyboardMessages,
+  key: Key,
+  context: ContextOf<Key>
+): string {
+  const formatter: unknown = messages[key];
+  try {
+    if (typeof formatter === 'string') {
+      return formatter;
+    }
+    if (typeof formatter === 'function') {
+      const result = (formatter as (ctx: ContextOf<Key>) => unknown)(context);
+      if (typeof result === 'string') {
+        return result;
+      }
+    }
+  } catch {
+    // Fall through to the built-in English message.
+  }
+  const fallback: unknown = DEFAULT_MESSAGES[key];
+  if (typeof fallback === 'string') {
+    return fallback;
+  }
+  try {
+    return (fallback as (ctx: ContextOf<Key>) => string)(context);
+  } catch {
+    return '';
+  }
+}
+
+function validateMessages(overrides: Partial<KeyboardMessages>): void {
+  for (const key of Object.keys(overrides)) {
+    if (!Object.hasOwn(DEFAULT_MESSAGES, key)) {
+      throw new Error(`${PACKAGE_NAME}: unknown keyboard message "${key}"`);
+    }
+    const value: unknown = overrides[key as keyof KeyboardMessages];
+    if (typeof value !== 'string' && typeof value !== 'function') {
+      throw new Error(
+        `${PACKAGE_NAME}: keyboard message "${key}" must be a string or a function`
+      );
+    }
+  }
+}
+
+/**
+ * Creates the built-in English keyboard announcement strategy with
+ * translatable messages and safe fallback. Pass it to
+ * `keyboardSensor({ announce })`.
+ */
+export function keyboardAnnouncements(
+  options: KeyboardAnnouncementsOptions = {}
+): KeyboardAnnouncements {
+  if (DEV && options.messages) {
+    validateMessages(options.messages);
+  }
+  const messages: KeyboardMessages = {
+    ...DEFAULT_MESSAGES,
+    ...options.messages,
+  };
+  return {
+    pickUp: (context) => renderMessage(messages, 'pickUp', context),
+    overTarget: (context) => renderMessage(messages, 'overTarget', context),
+    noTarget: (context) => renderMessage(messages, 'noTarget', context),
+    movedToPosition: (context) =>
+      renderMessage(messages, 'movedToPosition', context),
+    dropped: (context) => renderMessage(messages, 'dropped', context),
+    cancelled: (context) => renderMessage(messages, 'cancelled', context),
+    disabled: (context) => renderMessage(messages, 'disabled', context),
+  };
+}
+
+export interface KeyboardSensorOptions {
+  /**
+   * Structured navigation source shared from user space (e.g. a
+   * `sortableKeyboard()` instance also passed as the sortable's `keyboard`
+   * option). Absent, draggables move a virtual pointer.
+   */
+  navigation?: KeyboardNavigationSource;
+  /** Pixels per arrow-press (×4 with Shift) for the generic virtual-pointer sensor. @default 24 */
+  step?: number;
+  /** Announcement strategy (e.g. `keyboardAnnouncements()`); omit for none. */
+  announce?: KeyboardAnnouncements;
+  /**
+   * Key(s) that pick up and drop a keyboard drag. @default 'space_or_enter'
+   */
+  trigger?: KeyboardTrigger;
+  /**
+   * Selectors for interactive elements whose key presses must stay theirs
+   * (consulted at pickup and roving focus navigation). Pass `[]` to
+   * disable the check.
+   * @default ['button', 'input', 'textarea', 'select', 'option', 'a[href]', 'label', '[contenteditable]:not([contenteditable="false"])']
+   */
+  interactive?: string[];
+}
+
+const DEFAULT_INTERACTIVE = [
+  'button',
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'a[href]',
+  'label',
+  '[contenteditable]:not([contenteditable="false"])',
+];
+
+function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
+  if (key === ' ') {
+    return trigger !== 'enter';
+  }
+  if (key === 'Enter') {
+    return trigger !== 'space';
+  }
+  return false;
+}
+
+/**
+ * The platform capabilities the keyboard sensor requires: key
+ * subscriptions, attributes/text, focus, selector/containment matching and
+ * the live-region announcer.
  */
 export type KeyboardSensorPlatform<Plat extends AnyPlatform> = Plat &
   KeyDownCapabilities<PlatformElement<Plat>> &
@@ -52,17 +362,11 @@ export type KeyboardSensorPlatform<Plat extends AnyPlatform> = Plat &
   AttributeWriteCapabilities<PlatformElement<Plat>> &
   TextContentCapabilities<PlatformElement<Plat>> &
   FocusCapabilities<PlatformElement<Plat>> &
+  SelectorCapabilities<PlatformElement<Plat>> &
+  ContainmentCapabilities<PlatformElement<Plat>> &
   AnnouncerCapabilities;
 
-/**
- * The keyboard sensor plugin type: generic over the context's payload
- * and platform, constrained to platforms satisfying
- * `KeyboardSensorPlatform`. A generic plugin instantiates at the
- * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
- * instance can be created and stored before any context exists:
- * `const sensor = keyboardSensor()` usable with any suitable platform
- * (and shareable across contexts).
- */
+/** Generic keyboard sensor plugin type (see `DndPlugin`). */
 export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
 ) => Unsubscribe;
@@ -70,28 +374,30 @@ export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /**
- * Keyboard sensor: focus a draggable, press Space/Enter to pick it up,
- * move it with the arrow keys (±step, Shift = ×4), press Space/Enter to
- * drop and Escape to cancel. Screen-reader announcements are emitted
- * through a polite live region unless `announce: false`.
+ * Keyboard sensor: press the trigger key (Space/Enter by default) on a
+ * focused draggable to pick it up, move with arrow keys, press the trigger
+ * to drop and Escape to cancel. Plain drag targets move a virtual pointer
+ * (±step, Shift = ×4); a `navigation` adapter (e.g. sortable keyboard
+ * navigation) delegates arrow/Home/End handling and position announcements.
+ * Screen-reader announcements are opt-in via `announce` (e.g.
+ * `keyboardAnnouncements()`); without it no live region is created.
  *
- * While a drag is active, keys are captured globally (capture phase),
- * so arrows/Escape/drop keep working even if focus moves off the element
- * mid-drag; on finish, focus returns to the dragged element. Announcements
- * use the target's `aria-label`/text content when available (falling back
- * to the id), and include pickup instructions, target changes, and the
- * source/target of the drop or cancel.
- *
- * Everything here goes through the public plugin API — this sensor is
- * exactly what an external plugin could (and now does) build. All of this
- * lives in the opt-in plugin subpath: importing it is the only way the
- * keyboard/a11y code enters a bundle.
+ * Key presses inside interactive descendants stay theirs unless
+ * `interactive: []`. During a drag, keys are captured globally so
+ * navigation/drop keep working if focus moves; finish restores focus to the
+ * dragged element. The plugin lives in an opt-in subpath, so keyboard code
+ * is tree-shaken unless imported.
  */
 export function keyboardSensor(
   options: KeyboardSensorOptions = {}
 ): KeyboardSensorPlugin {
+  const navigationSource = options.navigation;
+  const announcements = options.announce;
   const step = options.step ?? 24;
-  const announceEnabled = options.announce ?? true;
+  const trigger = options.trigger ?? 'space_or_enter';
+  const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
+    ','
+  );
 
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
@@ -102,14 +408,119 @@ export function keyboardSensor(
     const pointerId = Symbol('keyboard-sensor');
     let activeId: string | undefined;
     let activePoint = { x: 0, y: 0 };
+    let activeHandle: KeyboardNavigationHandle | undefined;
     let announcer: Announcer | undefined;
     let activeOffs: Unsubscribe[] = [];
     let lastAnnouncement: string | undefined;
+    const boundEntries = new Map<string, BoundEntry<Data, Plat>>();
+    const rovingActive = new WeakMap<KeyboardNavigation, Map<string, string>>();
+    let disposing = false;
+
+    function rememberRovingActive(
+      navigation: KeyboardNavigation,
+      key: string,
+      id: string
+    ) {
+      let groups = rovingActive.get(navigation);
+      if (!groups) {
+        groups = new Map();
+        rovingActive.set(navigation, groups);
+      }
+      groups.set(key, id);
+    }
+
+    function rememberRovingItem(id: string) {
+      const entry = boundEntries.get(id);
+      const navigation = entry?.navigation;
+      if (!entry || !navigation) {
+        return;
+      }
+      const group = navigation.rovingGroup?.(entry.draggable);
+      if (group) {
+        rememberRovingActive(navigation, group.key, id);
+        refreshRoving();
+      }
+    }
+
+    /**
+     * Recomputes roving tab stops for every navigation providing
+     * `rovingGroup`: one bound item per group gets `tabindex="0"` (the
+     * remembered active id, else the first bound item), the rest `-1`.
+     */
+    function refreshRoving(): void {
+      const groups = new Map<
+        KeyboardNavigation,
+        Map<
+          string,
+          { ids: readonly string[]; entries: BoundEntry<Data, Plat>[] }
+        >
+      >();
+      for (const entry of boundEntries.values()) {
+        const navigation = entry.navigation;
+        if (!navigation) {
+          continue;
+        }
+        const group = navigation.rovingGroup?.(entry.draggable);
+        if (!group) {
+          continue;
+        }
+        entry.roving = true;
+        let navigationGroups = groups.get(navigation);
+        if (!navigationGroups) {
+          navigationGroups = new Map();
+          groups.set(navigation, navigationGroups);
+        }
+        let bucket = navigationGroups.get(group.key);
+        if (!bucket) {
+          bucket = { ids: group.ids, entries: [] };
+          navigationGroups.set(group.key, bucket);
+        } else {
+          bucket.ids = group.ids;
+        }
+        bucket.entries.push(entry);
+      }
+      for (const [navigation, navigationGroups] of groups) {
+        let activeGroups = rovingActive.get(navigation);
+        if (!activeGroups) {
+          activeGroups = new Map();
+          rovingActive.set(navigation, activeGroups);
+        }
+        for (const [key, bucket] of navigationGroups) {
+          const boundIds = new Set(
+            bucket.entries.map((entry) => entry.draggable.id)
+          );
+          let active = activeGroups.get(key);
+          if (active === undefined || !bucket.ids.includes(active)) {
+            active =
+              bucket.ids.find((id) => boundIds.has(id)) ??
+              bucket.entries[0]?.draggable.id;
+            if (active !== undefined) {
+              activeGroups.set(key, active);
+            }
+          }
+          // Keep a temporarily unbound active id remembered (it regains the
+          // tab stop when rebound), but let another bound item hold the stop
+          // meanwhile so the group stays tab-reachable.
+          const tabStop =
+            active !== undefined && boundIds.has(active)
+              ? active
+              : (bucket.ids.find((id) => boundIds.has(id)) ??
+                bucket.entries[0]?.draggable.id);
+          for (const entry of bucket.entries) {
+            const want = entry.draggable.id === tabStop ? '0' : '-1';
+            if (platform.attributeOf(entry.el, 'tabindex') !== want) {
+              platform.setAttribute(entry.el, 'tabindex', want);
+              entry.writtenTabIndex = want;
+            }
+          }
+        }
+      }
+    }
 
     function announce(message: string) {
       // Avoid re-announcing an unchanged live-region text (screen readers
       // ignore same-text updates, and repeated over events can be noisy).
-      if (!announceEnabled || message === lastAnnouncement) {
+      if (!announcements || message === lastAnnouncement) {
         return;
       }
       lastAnnouncement = message;
@@ -124,60 +535,191 @@ export function keyboardSensor(
         | Droppable<unknown, Data, Plat>
         | undefined
     ): string {
+      return elementLabelOf(id, entity) ?? id;
+    }
+
+    function elementLabelOf(
+      id: string,
+      entity:
+        | Draggable<unknown, Data, Plat>
+        | Droppable<unknown, Data, Plat>
+        | undefined
+    ): string | undefined {
       const el = entity ? elementOf(entity) : undefined;
       const label = el
         ? platform.attributeOf(el, 'aria-label')?.trim() ||
           platform.textContentOf(el)?.trim().slice(0, 60)
         : undefined;
-      return label || id;
+      return label || undefined;
+    }
+
+    function positionListLabel(pos: KeyboardPosition): string | undefined {
+      if (pos.targetId !== undefined) {
+        const target = droppables(dnd).get(pos.targetId);
+        const el = target ? elementOf(target) : undefined;
+        // A list container's text content is its items' text, not a list
+        // label, so only its explicit aria-label is used here.
+        const label = el
+          ? platform.attributeOf(el, 'aria-label')?.trim()
+          : undefined;
+        if (label) {
+          return label;
+        }
+      }
+      return pos.targetLabel;
+    }
+
+    function positionContext(
+      pos: KeyboardPosition
+    ): Omit<KeyboardMoveContext, 'itemLabel'> {
+      const listLabel = positionListLabel(pos);
+      return {
+        position: pos.position,
+        count: pos.count,
+        ...(listLabel !== undefined ? { listLabel } : {}),
+      };
+    }
+
+    function announcePosition(pos?: KeyboardPosition): void {
+      if (!announcements || activeId === undefined) {
+        return;
+      }
+      const current = pos ?? activeHandle?.describe?.();
+      if (!current) {
+        return;
+      }
+      const source = draggables(dnd).get(activeId);
+      announce(
+        announcements.movedToPosition({
+          itemLabel: labelOf(activeId, source),
+          ...positionContext(current),
+        })
+      );
+    }
+
+    function samePosition(
+      a: KeyboardPosition | undefined,
+      b: KeyboardPosition | undefined
+    ): boolean {
+      if (!a || !b) {
+        return a === b;
+      }
+      return (
+        a.position === b.position &&
+        a.count === b.count &&
+        a.targetId === b.targetId &&
+        a.targetLabel === b.targetLabel
+      );
+    }
+
+    function scheduleRovingRefresh(id?: string): void {
+      queueMicrotask(() => {
+        if (disposing) {
+          return;
+        }
+        if (id !== undefined) {
+          rememberRovingItem(id);
+        }
+        refreshRoving();
+      });
+    }
+
+    function focusActiveSource(): void {
+      if (activeId === undefined) {
+        return;
+      }
+      const source = draggables(dnd).get(activeId);
+      const el = source && elementOf(source);
+      if (el && platform.isAttached(el)) {
+        platform.focusElement(el);
+      }
     }
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
-      if (op.pointerId !== pointerId) {
+      if (op.pointerId !== pointerId || !announcements) {
         return;
       }
-      // A new drag always speaks its pickup message even if it matches a
-      // previous drag's last text.
+      // A new drag speaks its pickup message even if it matches the last text.
       lastAnnouncement = undefined;
       announce(
-        `Picked up ${labelOf(op.sourceId, sourceOf(op))}. Use arrow keys to move, Space or Enter to drop, Escape to cancel.`
+        announcements.pickUp({
+          itemLabel: labelOf(op.sourceId, sourceOf(op)),
+          trigger,
+        })
       );
     });
     const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
-      if (op.pointerId === pointerId) {
+      if (op.pointerId !== pointerId || !announcements) {
+        return;
+      }
+      if (activeHandle) {
+        const pos = activeHandle.describe?.();
+        if (pos) {
+          announcePosition(pos);
+          return;
+        }
+      }
+      const itemLabel = labelOf(op.sourceId, sourceOf(op));
+      if (targetId) {
         announce(
-          targetId ? `Over ${labelOf(targetId, targetOf(op))}` : 'No target'
+          announcements.overTarget({
+            itemLabel,
+            targetLabel: labelOf(targetId, targetOf(op)),
+          })
         );
+      } else {
+        announce(announcements.noTarget({ itemLabel }));
       }
     });
     const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
+      // Other subscribers (e.g. sortable's cancel restore) may change list
+      // membership after this handler runs; refresh now and after they settle.
+      if (!disposing) {
+        refreshRoving();
+        scheduleRovingRefresh();
+      }
       if (op.pointerId !== pointerId) {
         return;
       }
       const wasActive = activeId === op.sourceId;
+      const handle = activeHandle;
+      const pos = announcements ? handle?.describe?.() : undefined;
+      activeHandle = undefined;
       if (wasActive) {
         activeId = undefined;
       }
       removeActiveListeners();
-      const sourceLabel = labelOf(op.sourceId, sourceOf(op));
-      const targetId = targetIdOf(op);
-      const targetLabel = targetId
-        ? labelOf(targetId, targetOf(op))
-        : undefined;
-      if (reason === 'drop') {
-        announce(
-          targetLabel
-            ? `Dropped ${sourceLabel} on ${targetLabel}`
-            : `Dropped ${sourceLabel}`
-        );
-      } else {
-        announce(
-          targetLabel
-            ? `Cancelled ${sourceLabel} over ${targetLabel}`
-            : `Cancelled ${sourceLabel}`
-        );
+      if (announcements) {
+        const sourceLabel = labelOf(op.sourceId, sourceOf(op));
+        const targetId = targetIdOf(op);
+        const targetLabel = targetId
+          ? labelOf(targetId, targetOf(op))
+          : undefined;
+        let context: KeyboardFinishContext;
+        if (handle && pos) {
+          const listLabel = positionListLabel(pos);
+          context = {
+            itemLabel: sourceLabel,
+            ...(reason === 'drop' ? positionContext(pos) : {}),
+            ...(listLabel !== undefined ? { listLabel } : {}),
+            ...(reason === 'cancel' && listLabel !== undefined
+              ? { targetLabel: listLabel }
+              : {}),
+          };
+        } else {
+          context = {
+            itemLabel: sourceLabel,
+            ...(targetLabel !== undefined ? { targetLabel } : {}),
+          };
+        }
+        if (reason === 'drop') {
+          announce(announcements.dropped(context));
+        } else {
+          announce(announcements.cancelled(context));
+        }
       }
-      // Return focus to the dragged element (it may have been lost to a
+      handle?.onFinish?.(reason);
+      // Restore focus to the dragged element (it may have been lost to a
       // live reorder/unmount during the drag).
       if (wasActive) {
         const source = draggables(dnd).get(op.sourceId);
@@ -185,17 +727,18 @@ export function keyboardSensor(
         if (el && platform.isAttached(el)) {
           platform.focusElement(el);
         }
+        rememberRovingItem(op.sourceId);
+        scheduleRovingRefresh(op.sourceId);
       }
     });
 
     // While a drag is active, keys are owned by the drag (capture phase,
     // globally) instead of whichever element happens to hold focus.
-    function onActiveKeyDown(e: KeyGesture) {
+    function onActiveKeyDown(e: KeyGesture<PlatformElement<Plat>>) {
       if (activeId === undefined) {
         return;
       }
       const key = e.key;
-      const isPickKey = key === ' ' || key === 'Enter';
 
       if (key === 'Escape') {
         e.preventDefault();
@@ -204,6 +747,30 @@ export function keyboardSensor(
           canceled: true,
           event: e.nativeEvent,
         });
+        return;
+      }
+      if (isTriggerKey(key, trigger) && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        stopDrag(dnd, pointerId, { event: e.nativeEvent });
+        return;
+      }
+      if (activeHandle) {
+        const before = announcements ? activeHandle.describe?.() : undefined;
+        if (activeHandle.onKeyDown(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (activeId !== undefined) {
+            rememberRovingItem(activeId);
+          }
+          if (announcements) {
+            const after = activeHandle.describe?.();
+            if (!samePosition(before, after)) {
+              announcePosition(after);
+            }
+          }
+          focusActiveSource();
+        }
         return;
       }
       if (ARROWS.includes(key)) {
@@ -215,16 +782,12 @@ export function keyboardSensor(
         if (key === 'ArrowUp') activePoint.y -= delta;
         if (key === 'ArrowDown') activePoint.y += delta;
         moveDrag(dnd, pointerId, activePoint);
-      } else if (isPickKey && !e.repeat) {
-        e.preventDefault();
-        e.stopPropagation();
-        stopDrag(dnd, pointerId, { event: e.nativeEvent });
       }
     }
 
-    function onActiveKeyUp(e: KeyGesture) {
+    function onActiveKeyUp(e: KeyGesture<PlatformElement<Plat>>) {
       // Prevent Space/Enter activation of button-like elements mid-drag.
-      if (activeId !== undefined && (e.key === ' ' || e.key === 'Enter')) {
+      if (activeId !== undefined && isTriggerKey(e.key, trigger)) {
         e.preventDefault();
       }
     }
@@ -235,28 +798,127 @@ export function keyboardSensor(
       }
     }
 
+    function findNavigation(
+      draggable: Draggable<unknown, Data, Plat>
+    ): KeyboardNavigation | undefined {
+      return navigationSource?.navigationOf(draggable);
+    }
+
+    function isInteractiveDescendant(
+      target: PlatformElement<Plat>,
+      el: PlatformElement<Plat>
+    ): boolean {
+      if (!interactiveSelector) {
+        return false;
+      }
+      const match = platform.closest(target, interactiveSelector);
+      if (match === null || match === el) {
+        return false;
+      }
+      // Only descendants belong to a nested control: a draggable that is
+      // itself interactive (or nested inside one) still handles its keys.
+      return platform.contains(el, match);
+    }
+
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
-      // Remember the exact attribute so cleanup can restore it precisely
-      // (removing it entirely when it was absent, not leaving "-1").
+      const navigation = findNavigation(draggable);
+      const isRoving = navigation?.rovingGroup?.(draggable) !== undefined;
+      // Remember the exact attribute so cleanup restores it precisely.
       const previousTabIndex = platform.attributeOf(el, 'tabindex');
       const hadTabIndex = previousTabIndex !== null;
-      const raisedTabIndex = !hadTabIndex || Number(previousTabIndex) < 0;
-      if (raisedTabIndex) {
-        platform.setAttribute(el, 'tabindex', '0');
+      const entry: BoundEntry<Data, Plat> = {
+        draggable,
+        el,
+        previousTabIndex,
+        hadTabIndex,
+        navigation,
+        roving: isRoving,
+        writtenTabIndex: undefined,
+      };
+      if (!isRoving) {
+        const raisedTabIndex = !hadTabIndex || Number(previousTabIndex) < 0;
+        if (raisedTabIndex) {
+          platform.setAttribute(el, 'tabindex', '0');
+          entry.writtenTabIndex = '0';
+        }
+      }
+      boundEntries.set(draggable.id, entry);
+      if (isRoving) {
+        refreshRoving();
       }
 
-      // Pickup only: once a drag is active anywhere, the global capture
-      // listeners above own all keys until `finish`.
-      const onKeyDown = (e: KeyGesture) => {
-        const isPickKey = e.key === ' ' || e.key === 'Enter';
-        if (!isPickKey || e.repeat || activeId !== undefined) {
+      const onKeyDown = (e: KeyGesture<PlatformElement<Plat>>) => {
+        // Key presses inside interactive descendants stay theirs, for both
+        // roving focus and pickup.
+        const target = e.target;
+        if (target && isInteractiveDescendant(target, el)) {
           return;
         }
-        if (isDisabled(draggable)) {
-          // Every disabled pickup attempt is feedback for a new key press,
-          // so it speaks even when the text matches the previous attempt.
-          lastAnnouncement = undefined;
-          announce(`${labelOf(draggable.id, draggable)} is disabled`);
+        if (!isTriggerKey(e.key, trigger)) {
+          if (activeId !== undefined) {
+            return;
+          }
+          const currentNavigation =
+            entry.navigation ?? findNavigation(draggable);
+          const group = currentNavigation?.rovingGroup?.(draggable);
+          if (!currentNavigation || !group) {
+            return;
+          }
+          const rovingKeys = [
+            'ArrowDown',
+            'ArrowRight',
+            'ArrowUp',
+            'ArrowLeft',
+            'Home',
+            'End',
+          ];
+          if (!rovingKeys.includes(e.key)) {
+            return;
+          }
+          const index = group.ids.indexOf(draggable.id);
+          let nextId: string | undefined;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+            nextId = group.ids[Math.min(index + 1, group.ids.length - 1)];
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+            nextId = group.ids[Math.max(index - 1, 0)];
+          } else if (e.key === 'Home') {
+            nextId = group.ids[0];
+          } else {
+            nextId = group.ids[group.ids.length - 1];
+          }
+          e.preventDefault();
+          if (nextId !== undefined) {
+            const nextEntry = boundEntries.get(nextId);
+            if (nextEntry && nextEntry.navigation === currentNavigation) {
+              rememberRovingActive(
+                currentNavigation,
+                group.key,
+                nextEntry.draggable.id
+              );
+              refreshRoving();
+              platform.focusElement(nextEntry.el);
+            }
+          }
+          return;
+        }
+        // Pickup only: an active drag's global capture listeners own keys.
+        if (e.repeat || activeId !== undefined) {
+          return;
+        }
+        const currentNavigation = entry.navigation ?? findNavigation(draggable);
+        if (
+          isDisabled(draggable) ||
+          currentNavigation?.isDisabled?.(draggable)
+        ) {
+          if (announcements) {
+            // Every disabled pickup attempt speaks, even with unchanged text.
+            lastAnnouncement = undefined;
+            announce(
+              announcements.disabled({
+                itemLabel: labelOf(draggable.id, draggable),
+              })
+            );
+          }
           return;
         }
         e.preventDefault();
@@ -266,6 +928,10 @@ export function keyboardSensor(
           y: rect.top + rect.height / 2,
         };
         activeId = draggable.id;
+        activeHandle = undefined;
+        if (currentNavigation) {
+          rememberRovingItem(draggable.id);
+        }
         const op = startDrag(dnd, {
           pointerId,
           sourceId: draggable.id,
@@ -282,31 +948,49 @@ export function keyboardSensor(
           activeId = undefined;
           return;
         }
+        // Keep DOM focus on the dragged item; capture listeners drive the
+        // drag even if focus is lost.
+        platform.focusElement(el);
+        activeHandle = currentNavigation?.start(op);
         activeOffs = [
           platform.onKeyDown(onActiveKeyDown, { capture: true }),
           platform.onKeyUp(onActiveKeyUp, { capture: true }),
         ];
       };
 
-      const offKeyDown = platform.onKeyDown(el, onKeyDown);
+      const offKeyDown = platform.onKeyDown(onKeyDown, { element: el });
       return () => {
         offKeyDown();
-        if (raisedTabIndex && platform.tabIndexOf(el) === 0) {
+        if (boundEntries.get(draggable.id) === entry) {
+          boundEntries.delete(draggable.id);
+        }
+        if (
+          entry.writtenTabIndex !== undefined &&
+          platform.attributeOf(el, 'tabindex') === entry.writtenTabIndex
+        ) {
           if (hadTabIndex) {
             platform.setAttribute(el, 'tabindex', previousTabIndex as string);
           } else {
             platform.removeAttribute(el, 'tabindex');
           }
         }
+        if (!disposing && entry.roving) {
+          refreshRoving();
+        }
       };
     });
 
     return () => {
+      disposing = true;
       offStart();
       offOver();
       offFinish();
+      activeHandle?.onFinish?.('cancel');
+      activeHandle = undefined;
+      activeId = undefined;
       removeActiveListeners();
       offBindings();
+      boundEntries.clear();
       announcer?.dispose();
       announcer = undefined;
       lastAnnouncement = undefined;

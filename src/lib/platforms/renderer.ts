@@ -1,23 +1,17 @@
 // Renderer platform adapter for Svelte custom renderers
 // (`https://svelte.dev/docs/svelte/custom-renderers`).
 //
-// Svelte's `Renderer` contract describes a retained node tree, attributes
-// and per-element event listeners, but not geometry, global input, focus,
-// scrolling or selectors. `createRendererPlatform` therefore derives only
-// the capabilities a renderer can answer from its tree (attributes, text
-// content, containment/traversal, classes and tree edits) and takes the
-// target-specific ones (geometry, global input, selectors, a11y, inline
-// styles, …) as options.
+// Svelte's `Renderer` contract covers the node tree, attributes and
+// per-element listeners, but not geometry, global input, focus, scrolling
+// or selectors. `createRendererPlatform` derives the tree-answerable
+// capabilities and takes the target-specific ones as options.
 //
-// The input bridge is conditional: deriving `onPointerDown` from the
-// renderer's `addEventListener` requires a `pointerGestureOf` normalizer
-// because a renderer's event payload is arbitrary. If you supply
-// `onPointerDown` directly, no normalizer is needed; if you supply
-// neither, the returned platform has no `onPointerDown` and fails the
-// pointer-sensor capability check at compile time.
+// `onPointerDown` is derived from the renderer's `addEventListener` when
+// `pointerGestureOf` normalizes raw payloads, or supplied directly; supply
+// neither and the platform has no `onPointerDown` (failing the pointer
+// sensor capability check at compile time).
 //
-// `svelte/renderer` is imported with `import type` only: the import is
-// erased at runtime (the module throws on the server), so it adds no
+// `svelte/renderer` is imported with `import type` only, so it adds no
 // runtime dependency.
 
 import type { Renderer, RendererNodes } from 'svelte/renderer';
@@ -49,36 +43,39 @@ import type {
   RectOf,
   RootElementCapabilities,
   ScrollCapabilities,
+  ScrollEventCapabilities,
   SelectorCapabilities,
   StyleCapabilities,
   TextContentCapabilities,
   TextContentOf,
   TouchActionCapabilities,
+  TouchMoveCapabilities,
   TreeMutationCapabilities,
   UserSelectCapabilities,
+  WheelEventCapabilities,
+  WheelScrollCapabilities,
 } from '../core/index.ts';
 import { resolveTarget as genericResolveTarget } from '../core/index.ts';
 
-/**
- * Converts a raw renderer event payload into the normalized gesture the
- * pointer sensor consumes. Return `null` to ignore an event.
- */
+/** Converts a raw renderer event into a pointer gesture; `null` ignores it. */
 export type PointerGestureOf<El> = (
   raw: unknown,
   element: El
 ) => PointerGesture<El> | null;
 
 /**
- * Capability groups the caller must supply because the renderer contract
- * cannot answer them: measurement, global input, selectors, focus,
- * scrolling, cloning, root lookup, inline styles and announcements.
- * Derived capabilities (attributes, text, containment, classes and tree
- * edits) and `onPointerDown` are handled separately.
+ * Capability groups the renderer cannot answer and the caller supplies:
+ * measurement, global input, selectors, focus, scrolling, cloning, root
+ * lookup, inline styles and announcements.
  */
 type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   ScrollCapabilities<El> &
   GlobalPointerCapabilities<El> &
   ActivationCapabilities &
+  ScrollEventCapabilities &
+  TouchMoveCapabilities &
+  WheelEventCapabilities<El> &
+  WheelScrollCapabilities<El> &
   SelectorCapabilities<El> &
   PointerCaptureCapabilities<El> &
   TouchActionCapabilities<El> &
@@ -91,19 +88,14 @@ type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   StyleCapabilities<El> &
   AnnouncerCapabilities;
 
-/**
- * Capabilities the caller supplies because the renderer contract cannot
- * answer them. Every field is optional; the returned platform includes
- * exactly the supplied keys.
- */
+/** Optional caller-supplied capabilities; the platform includes supplied keys. */
 export type RendererPlatformCapabilityOptions<El> = Partial<
   RendererHostCapabilityGroups<El>
 >;
 
 /**
- * How `onPointerDown` is obtained, if at all: either derive it from a
- * raw-event normalizer, supply it directly, or omit both for a platform
- * without pointer input. Supplying both is a type error.
+ * How `onPointerDown` is obtained: derive it from `pointerGestureOf`,
+ * supply it directly, or omit both. Supplying both is a type error.
  */
 type RendererPointerOptions<El> =
   | {
@@ -118,13 +110,9 @@ type RendererPointerOptions<El> =
     };
 
 /**
- * Options for {@linkcode createRendererPlatform}.
- *
- * `rectOf` is required: the renderer contract has no layout, so the
- * target must provide measurement (in the same coordinate space as
- * pointer gestures). `pointerGestureOf` is required only when you want
- * the adapter to derive `onPointerDown`; otherwise supply `onPointerDown`
- * yourself, or leave both out for a platform without pointer input.
+ * Options for {@linkcode createRendererPlatform}. `rectOf` is required (the
+ * renderer has no layout; use the same coordinate space as pointer
+ * gestures).
  */
 export type RendererPlatformOptions<N extends RendererNodes> = {
   rectOf: RectOf<N['element']>;
@@ -170,10 +158,8 @@ type ConditionalOnPointerDown<El, O> =
       : Record<never, never>;
 
 /**
- * The platform returned by {@linkcode createRendererPlatform}: the core
- * `Platform` plus every derived capability, the supplied capability
- * options, and conditionally `onPointerDown` when either
- * `pointerGestureOf` or `onPointerDown` was provided.
+ * The returned platform: core `Platform`, derived capabilities, supplied
+ * capability options, and conditionally `onPointerDown`.
  */
 export type RendererPlatform<El, O> = Platform<El> &
   RendererDerivedCapabilities<El> &
@@ -181,37 +167,25 @@ export type RendererPlatform<El, O> = Platform<El> &
   ConditionalOnPointerDown<El, O>;
 
 /**
- * The shape the platform object is built up as: core and derived
- * capabilities with the optional supplied capabilities and
- * `onPointerDown` layered on. Every supplied key and `onPointerDown`
- * stays optional while building; the caller only knows which of them
- * were actually supplied from the generic options type, so the final
- * narrowing to {@linkcode RendererPlatform} happens at the return.
+ * Builder shape: core and derived capabilities with optional supplied
+ * capabilities and `onPointerDown`. Narrowed to {@linkcode RendererPlatform}
+ * at the return, where the generic options type proves what was supplied.
  */
 type RendererPlatformBuilder<El> = Platform<El> &
   RendererDerivedCapabilities<El> &
   RendererPlatformCapabilityOptions<El> &
   Partial<PointerDownCapabilities<El>>;
 
-/**
- * Node record types created by a concrete renderer signature. Extracts
- * the node map from an existing `Renderer<N>` type.
- */
+/** Extracts the `RendererNodes` map from a `Renderer<N>` type. */
 export type RendererNodesOf<R> =
   R extends Renderer<infer N extends RendererNodes> ? N : never;
 
 /**
- * Composes a `Platform` for a Svelte custom renderer.
- *
- * Derived from the renderer automatically:
- * `attributeOf`/`setAttribute`/`removeAttribute`, `textContentOf`,
- * `contains`, `descendantsWithAttribute`, `addClasses`, `appendChild`,
- * `removeElement`, plus `onPointerDown` when `pointerGestureOf` or
- * `onPointerDown` is supplied. Inline styles must be supplied by the
- * caller (`setStyles`) when the target renderer supports them.
- *
- * `resolveTarget` defaults to the generic strategy from
- * `@x0k/svelte-dnd`, measured with `rectOf`.
+ * Composes a `Platform` for a Svelte custom renderer. Automatically
+ * derives attributes, `textContentOf`, `contains`, traversal, classes and
+ * tree edits, plus `onPointerDown` when `pointerGestureOf` or
+ * `onPointerDown` is supplied. `resolveTarget` defaults to the generic
+ * strategy measured with `rectOf`.
  */
 export function createRendererPlatform<
   N extends RendererNodes,
@@ -370,7 +344,7 @@ export function createRendererPlatform<
     platform.onPointerDown = pointerDown;
   }
 
-  // `onPointerDown` and the supplied capabilities are known to be
-  // present from the options type `O`, but only conditionally at runtime.
+  // Supplied capabilities and `onPointerDown` are conditionally present at
+  // runtime; the options type `O` proves the returned shape.
   return platform as RendererPlatform<El, O>;
 }

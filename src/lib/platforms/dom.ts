@@ -1,73 +1,68 @@
-// The DOM platform adapter: individual capability functions for
-// browser elements, named after the platform-capability properties
-// they implement. There is no pre-bundled platform object — compose
-// one from the functions your plugins/extensions require, e.g.
+// The DOM platform adapter: one capability function per export, named after
+// the platform-capability property it implements (see the capability groups
+// in `core/platform.ts`). There is no pre-bundled platform object — compose
+// one from the functions your plugins require:
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom';
 //   createDnd({ platform, … });
 //
-// or cherry-pick: `platform: { rectOf, isAttached, resolveTarget, layoutRectOf }`
-// for sortable, plus the functions for the groups your plugins require
-// (autoscroll: the scroll functions; pointer-sensor: the pointer/key/click
-// subscriptions, `closest`/`contains`, pointer capture and touch-action/
-// user-select functions; keyboard-sensor: key subscriptions, attribute/text/
-// tabindex/focus functions and `createAnnouncer`; ghost: the clone/feedback
-// ones).
-// Every export is named after the platform capability key it implements
-// (see the capability groups in `core/platform.ts`).
-// To customize targeting, override `resolveTarget` on the platform
-// object (wrap `platform.resolveTarget`, or use the generic
-// `resolveTarget` from `@x0k/svelte-dnd`).
-// The engine core has no built-in platform (see `Platform`); the DOM
-// sensors/feedback plugins live in the `plugins/*` subpaths, as before.
+// or cherry-pick the functions for the groups you use. Override
+// `resolveTarget` to customize targeting (wrap `platform.resolveTarget` or
+// use the generic `resolveTarget` from `@x0k/svelte-dnd`).
 
-import type {
-  ActivationGesture,
-  AddClasses,
-  Announcer,
-  AppendChild,
-  AttributeOf,
-  CapturePointer,
-  CloneElement,
-  Closest,
-  Contains,
-  CreateAnnouncer,
-  DescendantsWithAttribute,
-  ElementFromPoint,
-  FocusElement,
-  GenericResolveTarget,
-  IsAttached,
-  KeyGesture,
-  OnClick,
-  OnContextMenu,
-  OnKeyDown,
-  OnKeyUp,
-  OnPointerCancel,
-  OnPointerDown,
-  OnPointerMove,
-  OnPointerUp,
-  Platform,
-  PointerGesture,
-  RectOf,
-  ReleasePointerCapture,
-  RemoveAttribute,
-  RemoveElement,
-  RootElement,
-  ScrollableAncestorsOf,
-  ScrollBy,
-  ScrollingElement,
-  SetAttribute,
-  SetStyles,
-  SetTouchAction,
-  SetUserSelect,
-  TabIndexOf,
-  TextContentOf,
-  TouchActionOf,
-  Unsubscribe,
-  UserSelectOf,
-  ViewportRect,
+import {
+  type ActivationGesture,
+  type AddClasses,
+  type Announcer,
+  type AppendChild,
+  type AttributeOf,
+  type CapturePointer,
+  type CloneElement,
+  type Closest,
+  type Contains,
+  type CreateAnnouncer,
+  type DescendantsWithAttribute,
+  type ElementFromPoint,
+  type ElementsFromPoint,
+  type FocusElement,
+  type GenericResolveTarget,
+  type IsAttached,
+  type KeyGesture,
+  type KeySubscriptionOptions,
+  type OnClick,
+  type OnContextMenu,
+  type OnKeyDown,
+  type OnKeyUp,
+  type OnPointerCancel,
+  type OnPointerDown,
+  type OnPointerMove,
+  type OnPointerUp,
+  type OnScroll,
+  type OnTouchMove,
+  type OnWheel,
+  type Platform,
+  type PointerGesture,
+  type RectOf,
+  type ReleasePointerCapture,
+  type RemoveAttribute,
+  type RemoveElement,
+  type RootElement,
+  type ScrollableAncestorsOf,
+  type ScrollBy,
+  type ScrollingElement,
+  type SetAttribute,
+  type SetStyles,
+  type SetTouchAction,
+  type SetUserSelect,
+  type TabIndexOf,
+  type TextContentOf,
+  type TouchActionOf,
+  type Unsubscribe,
+  type UserSelectOf,
+  type ViewportRect,
+  type WheelGesture,
+  resolveTarget as genericResolveTarget,
 } from '../core/index.ts';
-import { resolveTarget as genericResolveTarget } from '../core/index.ts';
 
 /**
  * Measures an element's bounding rect. Implements the core
@@ -86,20 +81,15 @@ export const isAttached: IsAttached<HTMLElement> = (element) =>
 
 /**
  * Viewport rect of an element's layout box, ignoring CSS transforms.
- * `getBoundingClientRect` includes in-flight FLIP/transition transforms:
- * mid-animation the visual rects overlap neighbours and leave phantom
- * gaps, so hit tests and midpoint checks against them resolve to the
- * wrong element (or none). The layout slot is what a pointer is
- * logically over — and what the final layout will be.
+ * `getBoundingClientRect` includes in-flight FLIP/transition transforms,
+ * where overlapping visual rects and phantom gaps resolve hit tests to the
+ * wrong element; the layout slot is what the pointer is logically over.
  *
- * Uses the transform-free `offset*` chain over offset parents (adding
- * parent borders), translates positioned bodies with their own rect,
- * and subtracts scrolling ancestors. Fixed elements ignore ancestor
- * scrolling unless a containing block gives them an offset parent.
- * Containing-block styles on an unpositioned root/body are not modeled.
- *
- * This is the DOM implementation of the sortable preset's
- * `layoutRectOf` dependency (see `LayoutPlatform` in sortable).
+ * Walks the transform-free `offset*` chain over offset parents (adding
+ * parent borders), translates positioned bodies by their own rect, and
+ * subtracts scrolling ancestors. Fixed elements ignore ancestor scrolling
+ * unless a containing block gives them an offset parent. Containing-block
+ * styles on an unpositioned root/body are not modeled.
  */
 export function layoutRectOf(el: HTMLElement): DOMRect {
   const html = document.documentElement;
@@ -168,25 +158,33 @@ function isScrollable(el: HTMLElement): boolean {
   );
 }
 
+function toPlatformElement(node: Node | null): HTMLElement | null {
+  // SVG and other non-HTML nodes map to their nearest HTML ancestor
+  // (HTMLElement is this adapter's element type).
+  while (node && !(node instanceof HTMLElement)) {
+    node = node.parentNode;
+  }
+  return node;
+}
+
 /** The topmost element at a point (autoscroll capability). */
-export const elementFromPoint: ElementFromPoint<HTMLElement> = (point) => {
-  const element = document.elementFromPoint(point.x, point.y);
-  if (!element) {
-    return null;
-  }
-  if (element instanceof HTMLElement) {
-    return element;
-  }
-  // SVG and other non-HTML nodes still belong to an HTML subtree for
-  // platform purposes (HTMLElement is this adapter's element type).
-  let parent: Node | null = element.parentNode;
-  while (parent) {
-    if (parent instanceof HTMLElement) {
-      return parent;
+export const elementFromPoint: ElementFromPoint<HTMLElement> = (point) =>
+  toPlatformElement(document.elementFromPoint(point.x, point.y));
+
+/**
+ * Elements under a point, topmost first, mapped to their HTML elements
+ * (wheel hit-testing). SVG descendants map to their nearest HTML
+ * ancestor and duplicates are removed.
+ */
+export const elementsFromPoint: ElementsFromPoint<HTMLElement> = (point) => {
+  const result = new Set<HTMLElement>();
+  for (const element of document.elementsFromPoint(point.x, point.y)) {
+    const html = toPlatformElement(element);
+    if (html) {
+      result.add(html);
     }
-    parent = parent.parentNode;
   }
-  return null;
+  return Array.from(result);
 };
 
 /** Scrollable ancestors of an element, nearest first (autoscroll capability). */
@@ -236,40 +234,40 @@ export const scrollingElement: ScrollingElement<HTMLElement> = () =>
 // `ActivationGesture` in `core/platform.ts`); `nativeEvent` carries the
 // original event through to `moveDrag`/`stopDrag` subscribers.
 
-function wrapPointer<El>(event: PointerEvent): PointerGesture<El> {
-  return {
-    pointerId: event.pointerId,
-    button: event.button,
-    isPrimary: event.isPrimary,
-    point: { x: event.clientX, y: event.clientY },
-    target: (event.target instanceof Element
-      ? event.target
-      : null) as El | null,
-    preventDefault: () => event.preventDefault(),
-    stopPropagation: () => event.stopPropagation(),
-    stopImmediatePropagation: () => event.stopImmediatePropagation(),
-    nativeEvent: event,
-  };
-}
-
-function wrapKey(event: KeyboardEvent): KeyGesture {
-  return {
-    key: event.key,
-    shiftKey: event.shiftKey,
-    repeat: event.repeat,
-    preventDefault: () => event.preventDefault(),
-    stopPropagation: () => event.stopPropagation(),
-    stopImmediatePropagation: () => event.stopImmediatePropagation(),
-    nativeEvent: event,
-  };
-}
-
 function wrapActivation(event: Event): ActivationGesture {
   return {
     preventDefault: () => event.preventDefault(),
     stopPropagation: () => event.stopPropagation(),
     stopImmediatePropagation: () => event.stopImmediatePropagation(),
     nativeEvent: event,
+  };
+}
+
+function wrapPointer<El>(event: PointerEvent): PointerGesture<El> {
+  return {
+    ...wrapActivation(event),
+    pointerId: event.pointerId,
+    button: event.button,
+    isPrimary: event.isPrimary,
+    pointerType: event.pointerType,
+    point: { x: event.clientX, y: event.clientY },
+    target: (event.target instanceof Element
+      ? event.target
+      : null) as El | null,
+  };
+}
+
+function wrapWheel<El>(event: WheelEvent): WheelGesture<El> {
+  return {
+    ...wrapActivation(event),
+    point: { x: event.clientX, y: event.clientY },
+    deltaX: event.deltaX,
+    deltaY: event.deltaY,
+    deltaMode: event.deltaMode,
+    ctrlKey: event.ctrlKey,
+    target: (event.target instanceof Element
+      ? event.target
+      : null) as El | null,
   };
 }
 
@@ -315,36 +313,66 @@ export const onClick: OnClick = (handler, options) => {
   return () => window.removeEventListener('click', listener, options);
 };
 
+/** Global scroll subscription in the capture phase (drag-scroll capability). */
+export const onScroll: OnScroll = (handler) => {
+  const listener = (event: Event) => handler(wrapActivation(event));
+  window.addEventListener('scroll', listener, { capture: true, passive: true });
+  return () =>
+    window.removeEventListener('scroll', listener, { capture: true });
+};
+
+/** Global non-passive touchmove subscription (pointer-sensor capability). */
+export const onTouchMove: OnTouchMove = (handler) => {
+  const listener = (event: TouchEvent) => handler(wrapActivation(event));
+  window.addEventListener('touchmove', listener as EventListener, {
+    capture: true,
+    passive: false,
+  });
+  return () =>
+    window.removeEventListener('touchmove', listener as EventListener, {
+      capture: true,
+    });
+};
+
+/** Global non-passive wheel subscription (drag-scroll capability). */
+export const onWheel: OnWheel<HTMLElement> = (handler) => {
+  const listener = (event: WheelEvent) => handler(wrapWheel(event));
+  window.addEventListener('wheel', listener, { capture: true, passive: false });
+  return () => window.removeEventListener('wheel', listener, { capture: true });
+};
+
+function wrapKey(event: KeyboardEvent): KeyGesture<HTMLElement> {
+  return {
+    key: event.key,
+    shiftKey: event.shiftKey,
+    repeat: event.repeat,
+    target: toPlatformElement(event.target as Node | null),
+    preventDefault: () => event.preventDefault(),
+    stopPropagation: () => event.stopPropagation(),
+    stopImmediatePropagation: () => event.stopImmediatePropagation(),
+    nativeEvent: event,
+  };
+}
+
 function onKey(
   type: 'keydown' | 'keyup',
-  targetOrHandler: HTMLElement | ((gesture: KeyGesture) => void),
-  handlerOrOptions?: ((gesture: KeyGesture) => void) | { capture?: boolean }
+  handler: (gesture: KeyGesture<HTMLElement>) => void,
+  options?: KeySubscriptionOptions<HTMLElement>
 ): Unsubscribe {
-  const onElement = typeof targetOrHandler !== 'function';
-  const handler = (onElement ? handlerOrOptions : targetOrHandler) as (
-    gesture: KeyGesture
-  ) => void;
-  const options = onElement
-    ? undefined
-    : (handlerOrOptions as { capture?: boolean } | undefined);
   const listener = (event: KeyboardEvent) => handler(wrapKey(event));
-  const target = onElement ? targetOrHandler : window;
+  const target: EventTarget = options?.element ?? window;
   target.addEventListener(type, listener as EventListener, options);
   return () =>
     target.removeEventListener(type, listener as EventListener, options);
 }
 
 /** Key-down subscription on an element or globally (shared capability). */
-export const onKeyDown: OnKeyDown<HTMLElement> = (
-  targetOrHandler,
-  handlerOrOptions
-) => onKey('keydown', targetOrHandler, handlerOrOptions);
+export const onKeyDown: OnKeyDown<HTMLElement> = (handler, options) =>
+  onKey('keydown', handler, options);
 
 /** Key-up subscription on an element or globally (shared capability). */
-export const onKeyUp: OnKeyUp<HTMLElement> = (
-  targetOrHandler,
-  handlerOrOptions
-) => onKey('keyup', targetOrHandler, handlerOrOptions);
+export const onKeyUp: OnKeyUp<HTMLElement> = (handler, options) =>
+  onKey('keyup', handler, options);
 
 /** Nearest ancestor-or-self matching `selector` (pointer-sensor capability). */
 export const closest: Closest<HTMLElement> = (element, selector) =>

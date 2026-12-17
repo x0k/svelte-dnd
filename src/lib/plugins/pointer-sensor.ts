@@ -20,7 +20,7 @@ import {
   type PointerDownCapabilities,
   type PointerGesture,
   type SelectorCapabilities,
-  type TouchActionCapabilities,
+  type TouchMoveCapabilities,
   type Unsubscribe,
   type UserSelectCapabilities,
 } from '../core/index.ts';
@@ -29,11 +29,18 @@ export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
   threshold?: number;
   /**
-   * Minimum ms the pointer must be held down before activation. Activation
+   * Minimum ms any pointer must be held down before activation. Activation
    * happens on a timer once the delay elapses (if the threshold was already
-   * crossed), not only on the next move. @default 0
+   * crossed), not only on the next move. For touch pointers `touchDelay`
+   * overrides this. @default 0
    */
   delay?: number;
+  /**
+   * Minimum ms a touch pointer must be held down before activation. The drag
+   * activates on a timer once it elapses; moving past `threshold` before then
+   * cancels the pending drag so the browser can scroll. Defaults to `delay`.
+   */
+  touchDelay?: number;
   /**
    * Selectors matching interactive elements that should not start a drag
    * (only consulted when the draggable has no handle).
@@ -55,20 +62,15 @@ const DEFAULT_INTERACTIVE = [
 const INPUT_SELECTOR =
   'input,textarea,select,option,[contenteditable]:not([contenteditable="false"])';
 
-// A pointerup-generated compatibility click can be dispatched after a
-// zero-delay timer has already run, so keep suppression in place for a
-// short bounded window rather than expiring on the next task.
+// A pointerup compatibility click can arrive after a zero-delay timer, so
+// keep click suppression for a short bounded window.
 const CLICK_SUPPRESSION_MS = 100;
 
 /**
- * The platform capabilities the pointer sensor requires: the core
- * `Platform` plus the pointer/key capability groups it uses — subscribing
- * to pointer/key/click/contextmenu gestures, selector matching (`closest`/
- * `contains`), pointer capture, `touch-action` and `user-select`. The
- * plugin composes this requirement itself from the primitive groups in
- * `core/platform.ts`, so the sensor is platform-independent given an adapter (the
- * DOM adapter in `platforms/dom` provides them). Carried by the plugin
- * type (`PointerSensorPlugin` below).
+ * The platform capabilities the pointer sensor requires: pointer, key,
+ * activation and touch subscriptions, selector/containment matching,
+ * pointer capture and `user-select`. Scroll/wheel retargeting is in
+ * `dragScroll`.
  */
 export type PointerSensorPlatform<Plat extends AnyPlatform> = Plat &
   PointerDownCapabilities<PlatformElement<Plat>> &
@@ -77,34 +79,29 @@ export type PointerSensorPlatform<Plat extends AnyPlatform> = Plat &
   SelectorCapabilities<PlatformElement<Plat>> &
   ContainmentCapabilities<PlatformElement<Plat>> &
   PointerCaptureCapabilities<PlatformElement<Plat>> &
-  TouchActionCapabilities<PlatformElement<Plat>> &
   UserSelectCapabilities<PlatformElement<Plat>> &
-  KeyDownCapabilities<PlatformElement<Plat>>;
+  KeyDownCapabilities<PlatformElement<Plat>> &
+  TouchMoveCapabilities;
 
-/**
- * The pointer sensor plugin type: generic over the context's payload
- * and platform, constrained to platforms satisfying
- * `PointerSensorPlatform`. A generic plugin instantiates at the
- * `createDnd` plugins position (`DndPlugin<Data, Plat>`), so an
- * instance can be created and stored before any context exists:
- * `const sensor = pointerSensor()` usable with any suitable platform.
- */
+/** Generic pointer sensor plugin type (see `DndPlugin`). */
 export type PointerSensorPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, PointerSensorPlatform<Plat>>
 ) => Unsubscribe;
 
 /**
- * Pointer sensor: binds `pointerdown` on every registered draggable element
- * (and its handle, if any), applies an activation threshold/delay, tracks
- * pointer movement globally (coalesced to one move per animation frame),
- * and cancels on Escape/contextmenu. Handles, interactive-element ignoring,
- * multi-pointer drags and click suppression after a drag are included.
+ * Pointer sensor: binds `pointerdown` on draggables and their handles,
+ * applies an activation threshold/delay, coalesces global pointer moves to
+ * one per animation frame, and cancels on Escape/contextmenu. Touch drags
+ * suppress native scrolling once activated; before that, movement cancels
+ * a pending long-press so the browser can scroll. Supports handles,
+ * interactive-element ignoring, multi-pointer drags and click suppression.
  */
 export function pointerSensor(
   options: PointerSensorOptions = {}
 ): PointerSensorPlugin {
   const thresholdSq = (options.threshold ?? 4) ** 2;
   const delay = options.delay ?? 0;
+  const touchDelayOption = options.touchDelay;
   const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
     ','
   );
@@ -115,10 +112,9 @@ export function pointerSensor(
     type El = PlatformElement<Plat>;
     const platform = platformOf(dnd);
     const activePointers = new Map<string, number>();
-    // Pointer ids with a pending/active gesture on *any* draggable: a
-    // pointerdown that bubbles through nested draggables must start only
-    // the innermost one (pragmatic-drag-and-drop nested draggables),
-    // while distinct pointers may still drag concurrently.
+    // Pointer ids with a pending/active gesture on any draggable: a
+    // pointerdown bubbling through nested draggables starts only the
+    // innermost one, while distinct pointers may drag concurrently.
     const activePointerIds = new Set<number>();
     const activeDrags = new Set<() => void>();
     let suppressClickOff: Unsubscribe | undefined;
@@ -145,11 +141,6 @@ export function pointerSensor(
         },
         { capture: true }
       );
-      // The click generated by a pointerup may be dispatched in a later
-      // task than a zero-delay timer, so keep the one-shot suppression
-      // bounded by a short window instead: the generated click is caught,
-      // while a later unrelated click passes. Also cleared by the plugin
-      // cleanup below.
       suppressClickTimer = setTimeout(
         clearSuppressedClick,
         CLICK_SUPPRESSION_MS
@@ -199,7 +190,13 @@ export function pointerSensor(
       }
       activePointerIds.add(e.pointerId);
 
-      platform.capturePointer(el, e.pointerId);
+      const isTouch = e.pointerType === 'touch';
+      const pointerDelay = isTouch ? (touchDelayOption ?? delay) : delay;
+      // Mouse/pen drags capture immediately; touch capture waits until
+      // activation so pending scroll gestures are left untouched by default.
+      if (!isTouch) {
+        platform.capturePointer(el, e.pointerId);
+      }
 
       activePointers.set(draggable.id, e.pointerId);
 
@@ -208,14 +205,20 @@ export function pointerSensor(
       const startY = e.point.y;
       const downAt = performance.now();
       let started = false;
+      let preventTouchScroll = false;
       let lastX = startX;
       let lastY = startY;
       let pendingMove: PointerGesture<El> | null = null;
       let rafId = 0;
       let delayTimer: ReturnType<typeof setTimeout> | undefined;
       const offs: Unsubscribe[] = [];
+      let cleanedUp = false;
 
       const cleanup = () => {
+        if (cleanedUp) {
+          return;
+        }
+        cleanedUp = true;
         activeDrags.delete(cleanup);
         pendingMove = null;
         if (rafId) {
@@ -239,6 +242,10 @@ export function pointerSensor(
 
       const activate = (x: number, y: number): boolean => {
         started = true;
+        if (isTouch) {
+          preventTouchScroll = true;
+          platform.capturePointer(el, pointerId);
+        }
         const rect = platform.rectOf(el);
         const op = startDrag(dnd, {
           pointerId,
@@ -252,9 +259,8 @@ export function pointerSensor(
           },
         });
         if (operations(dnd).get(pointerId) !== op) {
-          // Vetoed by a `beforeStart` subscriber: the op was never
-          // registered, so tear this gesture down instead of tracking a
-          // phantom drag.
+          // Vetoed by `beforeStart`: tear the gesture down instead of
+          // tracking a phantom drag.
           started = false;
           cleanup();
           return false;
@@ -266,7 +272,7 @@ export function pointerSensor(
         lastX = moveEvent.point.x;
         lastY = moveEvent.point.y;
         if (!started) {
-          if (delay > 0 && performance.now() - downAt < delay) {
+          if (pointerDelay > 0 && performance.now() - downAt < pointerDelay) {
             return;
           }
           const dx = moveEvent.point.x - startX;
@@ -293,10 +299,18 @@ export function pointerSensor(
         }
       };
 
-      if (delay > 0) {
+      if (pointerDelay > 0) {
         delayTimer = setTimeout(() => {
           delayTimer = undefined;
-          if (started) {
+          if (started || cleanedUp) {
+            return;
+          }
+          if (isTouch) {
+            // Long press: activate at the held point even without movement.
+            if (!activate(lastX, lastY)) {
+              return;
+            }
+            moveDrag(dnd, pointerId, { x: lastX, y: lastY });
             return;
           }
           const dx = lastX - startX;
@@ -312,7 +326,7 @@ export function pointerSensor(
           } else {
             moveDrag(dnd, pointerId, { x: lastX, y: lastY });
           }
-        }, delay);
+        }, pointerDelay);
       }
 
       const onFrame = () => {
@@ -328,6 +342,28 @@ export function pointerSensor(
         if (e.pointerId !== pointerId) {
           return;
         }
+        if (isTouch && !started && pointerDelay > 0) {
+          // Before a touch hold delay elapses, significant movement means
+          // the user is scrolling: abandon the pending drag and leave the
+          // gesture to the browser.
+          lastX = e.point.x;
+          lastY = e.point.y;
+          const dx = lastX - startX;
+          const dy = lastY - startY;
+          if (dx * dx + dy * dy >= thresholdSq) {
+            cleanup();
+          }
+          return;
+        }
+        if (!started && isTouch) {
+          // Commit as soon as the threshold is crossed so touchmove can be
+          // prevented on the same input dispatch instead of waiting a frame.
+          const dx = e.point.x - startX;
+          const dy = e.point.y - startY;
+          if (dx * dx + dy * dy >= thresholdSq) {
+            preventTouchScroll = true;
+          }
+        }
         pendingMove = e;
         if (!rafId) {
           rafId = requestAnimationFrame(onFrame);
@@ -335,12 +371,8 @@ export function pointerSensor(
       };
 
       const finish = (canceled: boolean, event?: NativeEvent) => {
-        // A move that arrived before pointerup still counts: flush it
-        // (it may activate) before stopping, mirroring event order. On
-        // cancel the frame-queued move is discarded instead (dnd-kit
-        // sensor-lifecycle): a pointercancel abandons the gesture, and
-        // an Escape/contextmenu keypress must not activate a drag the
-        // user is trying to abort.
+        // Flush a queued move before pointerup (it may activate); on cancel
+        // discard it so abandoning a gesture cannot activate a drag.
         if (!canceled) {
           flushPendingMove();
         }
@@ -384,6 +416,18 @@ export function pointerSensor(
           finish(true, e.nativeEvent);
         })
       );
+      if (isTouch) {
+        // Non-passive touchmove stops native scroll once armed (touch-action
+        // changes after pointerdown are too late); before arming we never
+        // preventDefault, so swipes scroll normally.
+        offs.push(
+          platform.onTouchMove((event) => {
+            if (preventTouchScroll) {
+              event.preventDefault();
+            }
+          })
+        );
+      }
     }
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
@@ -393,14 +437,10 @@ export function pointerSensor(
           gestureTargets.push(handleEl);
         }
       }
-      const previousTouchActions = gestureTargets.map((target) =>
-        platform.touchActionOf(target)
-      );
       const previousUserSelects = gestureTargets.map((target) =>
         platform.userSelectOf(target)
       );
       for (const target of gestureTargets) {
-        platform.setTouchAction(target, 'none');
         platform.setUserSelect(target, 'none');
       }
       const listener = (e: PointerGesture<El>) =>
@@ -419,9 +459,6 @@ export function pointerSensor(
         // while bound untouched.
         for (let i = 0; i < gestureTargets.length; i++) {
           const target = gestureTargets[i];
-          if (platform.touchActionOf(target) === 'none') {
-            platform.setTouchAction(target, previousTouchActions[i] ?? '');
-          }
           if (platform.userSelectOf(target) === 'none') {
             platform.setUserSelect(target, previousUserSelects[i] ?? '');
           }

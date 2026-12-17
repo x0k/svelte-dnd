@@ -1,7 +1,6 @@
 // ── Geometry types ──
 //
-// These live in the leaf helper layer (not core types) so helpers never
-// depend on core; core domain types import them from here.
+// Leaf-layer types so helpers never depend on core.
 
 export interface Point {
   readonly x: number;
@@ -35,9 +34,8 @@ export interface RectLike {
 }
 
 /**
- * A rect with edges resolved — the shape detectors and platform rect
- * providers work with. `DOMRect` satisfies it, but platform adapters
- * for non-DOM renderers can return plain objects instead.
+ * A rect with resolved edges. `DOMRect` satisfies it; non-DOM adapters may
+ * return plain objects.
  */
 export interface Rect extends RectLike {
   readonly right: number;
@@ -45,8 +43,8 @@ export interface Rect extends RectLike {
 }
 
 /**
- * Hit when the pointer is inside the rect. Score is always `0`, so with this
- * detector the first registered hit wins ties. This is the default.
+ * Hit when the pointer is inside the rect with score `0` (ties go to
+ * registration order). This is the default detector.
  */
 export const rectContains: CollisionDetector = ({ point }, rect) => {
   if (
@@ -79,9 +77,8 @@ export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
 };
 
 /**
- * Distance from the pointer to the rect centre. Never misses (`null` is
- * never returned), so the droppable whose centre is closest always wins,
- * however far away the pointer is. Opt in explicitly per droppable.
+ * Distance from the pointer to the rect centre. Never misses; opt in
+ * explicitly per droppable.
  */
 export const closestCenter: CollisionDetector = ({ point }, rect) => {
   const dx = point.x - (rect.left + rect.width / 2);
@@ -91,9 +88,8 @@ export const closestCenter: CollisionDetector = ({ point }, rect) => {
 
 // ── Geometry helpers ──
 //
-// These are platform-abstract: they work on any rect-like values a
-// platform measures. The DOM-specific layout measurement (`layoutRectOf`)
-// lives in the DOM platform adapter (`platforms/dom`), not here.
+// Platform-abstract helpers over rect-like values (DOM layout measurement
+// lives in `platforms/dom`).
 
 /** Centre point of a rect. */
 export function midpoint(rect: RectLike): Point {
@@ -101,10 +97,8 @@ export function midpoint(rect: RectLike): Point {
 }
 
 /**
- * Insertion index for a pointer among layout-ordered rects along an
- * axis: the first rect whose midpoint is past the point, or
- * `rects.length` when the point is past every midpoint (append).
- * The workhorse behind midpoint-based sortable placement.
+ * Insertion index among layout-ordered rects along an axis: the first rect
+ * whose midpoint is past the point, or `rects.length` to append.
  */
 export function insertionIndex(
   point: Point,

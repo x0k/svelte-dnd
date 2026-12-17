@@ -1,17 +1,15 @@
 // Immutable list-move utilities for sortable consumers. All functions
-// return a new array, or the original array reference when the move is
-// a no-op — which makes snapshot/restore on cancel trivial (keep the
-// old reference; immutable moves never mutate it).
+// return a new array, or the original reference when the move is a no-op.
 //
-// Ids here are any `PropertyKey` — these are pure array operations that
-// only compare with `===`. (Entity/operation ids in the core stay
-// `string`: they are stringified in places like announcements and
-// generated droppable ids, where symbols would throw and number/string
-// coercion would collide.)
+// Ids may be any `PropertyKey` (compared with `===`). Core entity ids stay
+// strings because they are used in announcements and generated ids.
 
-type Identified = { readonly id: PropertyKey };
+/** Anything with a stable identity by `id`; ids are compared with `===`. */
+export type Identified<Id extends PropertyKey> = {
+  readonly id: Id;
+};
 
-function indexOfId<Item extends Identified>(
+function indexOfId<Item extends Identified<PropertyKey>>(
   items: readonly Item[],
   id: PropertyKey
 ): number {
@@ -23,16 +21,14 @@ function indexOfId<Item extends Identified>(
   return -1;
 }
 
-/** Whether `items[index]` already sits immediately before `beforeId`
- * (or last, when appending with `beforeId` undefined). */
-function alreadyPlaced<Item extends Identified>(
+/** Whether `items[index]` already sits before `beforeId` (or last). */
+function alreadyPlaced<Item extends Identified<PropertyKey>>(
   items: readonly Item[],
   index: number,
   beforeId: PropertyKey | undefined
 ): boolean {
-  // Moving an item relative to itself is a no-op (pragmatic-drag-and-drop
-  // reorder semantics): without this check the item would be removed and
-  // then appended, since its id is no longer found in the copy.
+  // Moving an item relative to itself is a no-op; otherwise it would be
+  // removed and appended because its id is no longer found in the copy.
   if (beforeId !== undefined && items[index]?.id === beforeId) {
     return true;
   }
@@ -46,7 +42,7 @@ function alreadyPlaced<Item extends Identified>(
  * `beforeId` (appended when `beforeId` is undefined or not found in the
  * copy). Mutates and returns the copy.
  */
-function insertIntoCopy<Item extends Identified>(
+function insertIntoCopy<Item extends Identified<PropertyKey>>(
   rest: Item[],
   item: Item,
   beforeId: PropertyKey | undefined
@@ -63,7 +59,7 @@ function insertIntoCopy<Item extends Identified>(
 /**
  * Returns `items` without the entry with `id` (same reference when absent).
  */
-export function removeItem<Item extends Identified>(
+export function removeItem<Item extends Identified<PropertyKey>>(
   items: readonly Item[],
   id: PropertyKey
 ): Item[] {
@@ -82,7 +78,7 @@ export function removeItem<Item extends Identified>(
  * id is already present, it is moved instead — an insert where the item
  * already sits returns the original array reference.
  */
-export function insertItem<Item extends Identified>(
+export function insertItem<Item extends Identified<PropertyKey>>(
   items: readonly Item[],
   item: Item,
   beforeId?: PropertyKey
@@ -104,7 +100,7 @@ export function insertItem<Item extends Identified>(
  * `beforeId` (to the end when `beforeId` is undefined). Returns the
  * original array reference when the entry is missing or already there.
  */
-export function moveItem<Item extends Identified>(
+export function moveItem<Item extends Identified<PropertyKey>>(
   items: readonly Item[],
   id: PropertyKey,
   beforeId?: PropertyKey

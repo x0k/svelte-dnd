@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 
+import { PACKAGE_NAME } from '../constants.ts';
 import type { CollisionDetector } from '../helpers/collision.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
 import { draggables, subscribeRegistry } from './dnd.ts';
@@ -35,9 +36,8 @@ export interface DraggableMoveContext<
 }
 
 /**
- * Drop-time context. `data` is the live value returned by the source's
- * `data()` provider (passed by reference, not cloned); it includes
- * `undefined` only when the item type itself does.
+ * Drop-time context. `data` is the live value from the source's `data()`
+ * provider (by reference, not cloned).
  */
 export interface DraggableBeforeDropContext<
   Item,
@@ -64,9 +64,8 @@ export interface DroppableMoveContext<
 }
 
 /**
- * Drop-time droppable context; `data` is the live value from the accepted
- * source (passed by reference, not cloned). It includes `undefined` only
- * when `Accepted` itself does.
+ * Drop-time droppable context. `data` is the live value from the accepted
+ * source (by reference, not cloned).
  */
 export interface DroppableDropContext<
   Item,
@@ -81,40 +80,26 @@ export interface DroppableDropContext<
 }
 
 /**
- * The `data` option shape for a draggable: required when `Item` cannot
- * be `undefined`, optional when it can.
+ * The `data` option shape: required unless `Item` may be `undefined`. The
+ * provider is read lazily at drop time and passed by reference.
  */
 export type DraggableDataOption<Item> = undefined extends Item
   ? {
-      /**
-       * Lazy payload provider, read at drop time and passed by reference to
-       * drop hooks and the `drop` monitor event. Optional for drag-only
-       * sources whose `Item` includes `undefined`; drop hooks then receive
-       * `undefined`.
-       */
+      /** Optional for drag-only sources; drop hooks then receive `undefined`. */
       data?: () => Item;
     }
   : {
-      /**
-       * Lazy payload provider, read at drop time and passed by reference to
-       * drop hooks and the `drop` monitor event.
-       */
+      /** Lazy payload provider, read at drop time. */
       data: () => Item;
     };
 
-/**
- * Options for a draggable. `data` is required when `Item` cannot be
- * `undefined`, and optional when it can; drop hooks receive
- * `undefined` for payloads that allow it.
- */
+/** Options for a draggable. */
 export type DraggableOptions<Item, Data, Plat extends AnyPlatform> = {
   /** Stable identity within the context (registry/operations key on it). */
   id: string;
   /**
-   * Disabled state as a lazy reader, evaluated on every check (symmetric
-   * with `data`): `disabled: () => item.locked` stays live without
-   * recreating the entity. A bare boolean is deliberately not accepted —
-   * it would silently freeze at creation time.
+   * Disabled state as a lazy reader, evaluated on every check. A bare
+   * boolean is not accepted because it would freeze at creation time.
    */
   disabled?: () => boolean;
   /** Per-draggable modifiers, applied after context-level ones. */
@@ -124,17 +109,11 @@ export type DraggableOptions<Item, Data, Plat extends AnyPlatform> = {
   /** Called on every move of this drag, after target hooks. */
   onMove?(ctx: DraggableMoveContext<Item, Data, Plat>): void;
   /**
-   * Called on a successful drop, after `beforeDrop` prevention has passed
-   * and before the target's `onDrop` runs — e.g. to unmount the source
-   * node from its old parent. `ctx.data` is the live value returned by the
-   * source's `data()` provider.
-   *
-   * Pending Svelte updates produced here (such as removing the source from
-   * its parent) are not flushed before the target's `onDrop` runs: state
-   * mutations are visible to `onDrop`, but the DOM is not updated until
-   * Svelte's normal flush. Call `flushSync()` from `svelte` yourself if
-   * `onDrop` needs post-removal/reflowed DOM geometry, or capture geometry
-   * earlier (`onEnter`/`onMove`, keyed by `op`).
+   * Called on a successful drop after `beforeDrop` passes and before the
+   * target's `onDrop` — e.g. to unmount the source from its old parent.
+   * `ctx.data` is the live value from the source's `data()` provider.
+   * Pending Svelte updates from here are not flushed before `onDrop`;
+   * call `flushSync()` or capture geometry earlier if needed.
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
 } & DraggableDataOption<Item>;
@@ -153,13 +132,11 @@ export interface DropHooks<
   onMove?(ctx: DroppableMoveContext<Item, Data, Plat>): void;
   onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   /**
-   * Called when the drag is dropped on this target. Runs after the source's
-   * `onBeforeDrop` (so state mutations from it are visible), but the library
-   * does not flush pending Svelte updates first, so the DOM may still show
-   * the pre-mutation layout here. If drop geometry is computed from DOM
-   * rects, capture it earlier (for example in `onEnter`/`onMove`, keyed by
-   * `op`) instead of remeasuring in `onDrop`, or call `flushSync()` from
-   * `svelte` yourself before measuring (it flushes all pending updates).
+   * Called when the drag is dropped on this target, after the source's
+   * `onBeforeDrop` (whose state mutations are visible). Pending Svelte
+   * updates are not flushed first, so DOM geometry may still be
+   * pre-mutation: capture geometry earlier or call `flushSync()` from
+   * `svelte` before measuring.
    */
   onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
@@ -179,9 +156,7 @@ export interface DroppableOptions<
   detect?: CollisionDetector;
   /**
    * Resolution priority (default `0`): higher wins before scores are
-   * compared. This is the nesting knob — give a container droppable a
-   * higher priority than the items inside it so it deterministically
-   * wins wherever both hit, instead of encoding that in detector scores.
+   * compared (e.g. give containers higher priority than their items).
    */
   priority?: number;
   /** Disabled state: see `DraggableOptions.disabled`. */
@@ -221,16 +196,12 @@ export interface DroppableEntityState<Data, Plat extends AnyPlatform> {
 }
 
 /**
- * A draggable entity. `Item` is its payload type; `Data` is the owning
- * context's payload type. They are usually the same — `Item` differs only
- * when a draggable carries a narrower subtype than the context union.
- * `Plat` is the owning context's platform type.
+ * A draggable entity. `Item` is its payload type (a narrower subtype of
+ * the context's `Data` when they differ); `Plat` is the context's platform.
  *
- * Entities are pure descriptors: registration happens only when the
- * `drag` attachment binds an element (which also replaces any previously
- * registered descriptor with the same id). There is no entity disposal —
- * detaching the attachment unregisters it, and the descriptor itself
- * holds no context lifecycle state.
+ * Entities are pure descriptors: registration happens when the `drag`
+ * attachment binds an element (replacing any descriptor with the same id).
+ * Detaching unregisters it; there is no entity disposal.
  */
 declare const DRAGGABLE_ITEM: unique symbol;
 
@@ -244,12 +215,7 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
 
 /**
  * A droppable entity. `Item` is the payload type it works with (usually
- * the context's `Data` — see `Draggable`).
- *
- * Entities are pure descriptors: registration happens only when the
- * `drop` attachment binds an element (which also replaces any previously
- * registered descriptor with the same id). There is no entity disposal —
- * detaching the attachment unregisters it.
+ * the context's `Data`; see `Draggable`).
  */
 declare const DROPPABLE_ITEM: unique symbol;
 
@@ -266,7 +232,7 @@ export type Entity<Item, Data, Plat extends AnyPlatform> =
   | Draggable<Item, Data, Plat>
   | Droppable<Item, Data, Plat>;
 
-// ── Attachments ──
+// ── Attachment types ──
 
 /**
  * Attachment callback shape accepted by `{@attach}`. Unlike Svelte's
@@ -333,12 +299,8 @@ class DroppableStateImpl<
 }
 
 /**
- * Creates a draggable descriptor. Registration happens only when the
- * returned entity is bound with the `drag` attachment: attaching binds the
- * node, registers the descriptor under `options.id`, and replaces any
- * previously registered descriptor with the same id. The factory does not
- * touch the registry or cache, and descriptors have no disposal lifecycle.
- * Throws on a disposed context.
+ * Creates a draggable descriptor; registration happens when it is bound
+ * with the `drag` attachment. Throws on a disposed context.
  */
 export function createDraggable<
   Item extends Data,
@@ -351,7 +313,7 @@ export function createDraggable<
   const internals = dnd[STATE];
   if (internals.disposed) {
     throw new Error(
-      '@x0k/svelte-dnd: cannot create a draggable on a disposed context'
+      `${PACKAGE_NAME}: cannot create a draggable on a disposed context`
     );
   }
   const state = new DraggableStateImpl<Item, Data, Plat>(options, options.data);
@@ -363,9 +325,8 @@ export function createDraggable<
 }
 
 /**
- * Creates a droppable descriptor. Registration happens only when bound
- * with the `drop` attachment (same replacement-by-id semantics as
- * `createDraggable`). Throws on a disposed context.
+ * Creates a droppable descriptor; registration happens when it is bound
+ * with the `drop` attachment. Throws on a disposed context.
  */
 export function createDroppable<
   Item extends Data,
@@ -379,7 +340,7 @@ export function createDroppable<
   const internals = dnd[STATE];
   if (internals.disposed) {
     throw new Error(
-      '@x0k/svelte-dnd: cannot create a droppable on a disposed context'
+      `${PACKAGE_NAME}: cannot create a droppable on a disposed context`
     );
   }
   const state = new DroppableStateImpl<Data, Plat>(options);
@@ -393,11 +354,9 @@ export function createDroppable<
 // ── Attachments ──
 
 /**
- * Attachment factory: binds the node and registers the descriptor. An
- * element can carry at most one live attachment of each kind, so a
- * second attachment to the same node throws instead of replacing the
- * first. Cleanup unregisters only if this attachment's entity is still
- * the one registered on that node.
+ * Binds a node and registers the descriptor. A node allows one live
+ * attachment per kind (a second throws). Cleanup unregisters only if this
+ * attachment's entity is still current.
  */
 function createAttachment<
   Data,
@@ -429,15 +388,11 @@ export const drag = createAttachment(registerDraggable, unregisterDraggable);
 
 /**
  * Binds a handle element (apply to several elements for several handles).
- * An element can carry at most one live handle attachment; attaching a
- * second one to the same node throws. When any handle is present,
- * `pointerSensor` only starts a drag for pointerdowns inside one of them
- * (instead of ignoring interactive elements anywhere inside the
- * draggable). Handles may live inside or outside the draggable's subtree
- * — sensors bind them directly — and attaching/detaching one rebinds
- * sensors via a `handles` registry event, so late-attached handles work
- * without remounting. Handle state is stored by draggable id and survives
- * descriptor replacement.
+ * A node allows one handle attachment. While any handle is present,
+ * `pointerSensor` only starts drags from pointerdowns inside one. Handles
+ * may live inside or outside the draggable's subtree; attaching/detaching
+ * emits a `handles` registry event so sensors rebind. Handle state is
+ * keyed by draggable id and survives descriptor replacement.
  */
 export function dragHandle<Item extends Data, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
@@ -534,12 +489,9 @@ export function payloadOf<Item, Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Whether targeting would consider this droppable for that draggable
- * right now: the droppable has an element attached in its platform's
- * tree (`Platform.isAttached`), it is enabled, and its `accepts`
- * predicate (default: always) passes. This is the eligibility check
- * targeting applies before measuring — the hit test itself depends
- * on the pointer position and is not included.
+ * Whether targeting would consider this droppable for that draggable: it
+ * has an attached element, is enabled, and its `accepts` predicate passes.
+ * The position-dependent hit test is not included.
  */
 export function accepts<Item extends Data, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>,
@@ -577,14 +529,10 @@ export function isDisabled<Item, Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Shared per-draggable binding lifecycle for sensors: binds every currently
- * registered draggable, follows registry add/remove, rebinds when a
- * replacement node attaches or the entity's handles change, and cleans
- * everything up on disposal.
- * `bindOne` runs per element and may return a per-element cleanup.
- *
- * Shared helper so sensor plugins don't each re-implement bind/unbind
- * bookkeeping.
+ * Shared per-draggable binding lifecycle for sensors: binds every
+ * registered draggable, follows registry add/remove and handle changes,
+ * rebinds on replacement nodes, and cleans up on disposal. `bindOne` runs
+ * per element and may return a per-element cleanup.
  */
 export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -599,9 +547,8 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   const boundEntities = new Map<string, Draggable<unknown, Data, Plat>>();
 
   function unbind(id: string): void {
-    // Untracked: cleanups may read entity state (element/handles) and must
-    // not subscribe whatever reactive context triggered the unbind (e.g. an
-    // attachment effect) to that state.
+    // Untracked: cleanups may read reactive state and must not subscribe
+    // the effect that triggered the unbind.
     untrack(() => {
       const cleanup = cleanups.get(id);
       if (!cleanup) {
@@ -615,21 +562,17 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   }
 
   function bind(draggable: Draggable<unknown, Data, Plat>): void {
-    // Untracked: registry notifications fire synchronously from the
-    // `drag`/`dragHandle` attachments (i.e. inside their effects), so
-    // reading `elementOf`/`handlesOf` (via `bindOne`) here would subscribe
-    // those effects to the very state the attachments write — an
-    // effect_update_depth_exceeded loop.
+    // Untracked: registry notifications fire inside attachment effects, so
+    // reading reactive state via bindOne would subscribe those effects to
+    // state they write (effect_update_depth_exceeded).
     untrack(() => {
       const el = elementOf(draggable);
       if (!el) {
         return;
       }
       if (cleanups.has(draggable.id)) {
-        // Already bound: keep it only if both the current element and the
-        // current entity descriptor are unchanged. Reattaching a replacement
-        // descriptor on the same node still needs to refresh the listener
-        // closures that captured the old descriptor/options.
+        // Keep the binding only when element and descriptor are unchanged;
+        // a replacement descriptor needs fresh listener closures.
         if (
           boundEls.get(draggable.id) === el &&
           boundEntities.get(draggable.id) === draggable

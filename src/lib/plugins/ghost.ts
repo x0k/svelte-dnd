@@ -27,16 +27,9 @@ export interface GhostPluginOptions {
 }
 
 /**
- * The platform capabilities ghost requires: the core `Platform` plus
- * the cloning, root-lookup, attribute, class/style and tree-mutation
- * capability groups it uses. The plugin composes this requirement itself
- * from the primitive groups in `core/platform.ts`; all element manipulation goes
- * through these — cloning, id-stripping, styling, classes, portal append
- * and removal — so the plugin is platform-independent given an adapter
- * (the DOM adapter in `platforms/dom` provides them). Clones are appended
- * to the platform's `rootElement()`, which must return an element or throw;
- * override that capability to select a custom portal. Carried by the
- * plugin type (`GhostPlugin` below).
+ * The platform capabilities ghost requires: cloning, root lookup, attribute
+ * read/write, class/style mutation and tree mutation. Clones are appended to
+ * the platform's `rootElement()`; override it to use a custom portal.
  */
 export type GhostPlatform<Plat extends AnyPlatform> = Plat &
   CloneCapabilities<PlatformElement<Plat>> &
@@ -47,23 +40,15 @@ export type GhostPlatform<Plat extends AnyPlatform> = Plat &
   TreeMutationCapabilities<PlatformElement<Plat>> &
   AttributeWriteCapabilities<PlatformElement<Plat>>;
 
-/**
- * The ghost plugin type: generic over the context's payload and
- * platform, constrained to platforms satisfying `GhostPlatform`. A
- * generic plugin instantiates at the `createDnd` plugins position
- * (`DndPlugin<Data, Plat>`), so an instance can be created and stored
- * before any context exists: `const ghostPlugin = ghost(…)` usable
- * with any suitable platform.
- */
+/** Generic ghost plugin type (see `DndPlugin`). */
 export type GhostPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, GhostPlatform<Plat>>
 ) => Unsubscribe;
 
 /**
- * Ghost feedback: clones the source element on drag start and moves the
- * clone with the pointer (preserving the grab offset), removing it on
- * finish. The original element is left untouched — hide or fade it via
- * `isDragged` in your template if you want.
+ * Ghost feedback: clones the source on drag start, moves the clone with the
+ * pointer (preserving grab offset), and removes it on finish. The original
+ * is untouched — hide or fade it via `isDragged` if desired.
  */
 export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
   const extraClasses = options.class ?? [];
@@ -85,9 +70,8 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
       const pos = positionOf(op);
 
       const clone = platform.cloneElement(el);
-      // Strip ids from the whole subtree, not just the root: duplicated
-      // descendant ids would break `aria-labelledby`/label references and
-      // `#id` selectors for the real (still-mounted) source element.
+      // Strip ids from the whole subtree so the clone cannot shadow the
+      // still-mounted source in label references or `#id` selectors.
       platform.removeAttribute(clone, 'id');
       for (const descendant of platform.descendantsWithAttribute(clone, 'id')) {
         platform.removeAttribute(descendant, 'id');
@@ -98,8 +82,8 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
         left: '0',
         top: '0',
         margin: '0',
-        // The explicit px size must mean the measured border-box rect,
-        // regardless of the host app's box-sizing defaults.
+        // Explicit px size means the measured border-box rect regardless of
+        // the host app's box-sizing defaults.
         'box-sizing': 'border-box',
         width: `${opShape.width}px`,
         height: `${opShape.height}px`,
