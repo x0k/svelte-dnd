@@ -5,33 +5,45 @@
   import ResizerDemo from '../components/ResizerDemo.svelte';
 
   import {
-    boardDemoHtml,
-    canvasBoardHtml,
-    resizerDemoHtml,
+    boardDemo,
+    canvasDemo,
+    resizerDemo,
   } from './sources.js';
+
+  const SOURCE_URL_BASE = 'https://github.com/x0k/svelte-dnd/blob/main/';
+  const sourceHref = (filePath: string) => `${SOURCE_URL_BASE}${filePath}`;
 </script>
 
 # Demos
 
 Live demos, with their source: a two-column sortable board (multi-list preset, ghost, autoscroll), a continuous-drag split-pane resizer (no droppable target), and the same board rendered by a custom Svelte renderer on a 2D canvas.
 
-<DemoCard title="Two-column board">
+<DemoCard
+  title="Two-column board"
+  sourceHref={sourceHref(boardDemo.path)}
+>
   {#snippet code()}
-    {@html boardDemoHtml}
+    {@html boardDemo.content}
   {/snippet}
   <BoardDemo />
 </DemoCard>
 
-<DemoCard title="Continuous drag: split-pane resizer">
+<DemoCard
+  title="Continuous drag: split-pane resizer"
+  sourceHref={sourceHref(resizerDemo.path)}
+>
   {#snippet code()}
-    {@html resizerDemoHtml}
+    {@html resizerDemo.content}
   {/snippet}
   <ResizerDemo />
 </DemoCard>
 
-<DemoCard title="Custom renderer: canvas board">
+<DemoCard
+  title="Custom renderer: canvas board"
+  sourceHref={sourceHref(canvasDemo.path)}
+>
   {#snippet code()}
-    {@html canvasBoardHtml}
+    {@html canvasDemo.content}
   {/snippet}
   <canvas
     class="block h-[360px] w-full touch-none rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950"

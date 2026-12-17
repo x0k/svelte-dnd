@@ -48,9 +48,13 @@ function publicSpecifier(specifier: string): string {
 // name for display.
 export function shikiImport(): Plugin {
   const virtualModulePrefix = '\0shiki:';
+  let root = process.cwd();
   return {
     name: 'vite-plugin-shiki-import',
     enforce: 'pre',
+    configResolved(config) {
+      root = config.root;
+    },
     resolveId(source, importer) {
       if (source.startsWith(virtualModulePrefix)) {
         return source;
@@ -91,7 +95,14 @@ export function shikiImport(): Plugin {
           throw new Error(`invalid lang detected: "${ext}"`);
         }
         const highlighted = highlight(code, lang);
-        return `export default ${JSON.stringify(highlighted)};`;
+        const relativePath = path
+          .relative(root, filePath)
+          .split(path.sep)
+          .join('/');
+        return `export default ${JSON.stringify({
+          path: relativePath,
+          content: highlighted,
+        })};`;
       } catch (error) {
         this.error(`Failed to highlight file: ${filePath}\n${error}`);
       }

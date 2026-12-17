@@ -3,9 +3,15 @@
 
   let {
     title,
+    sourceHref,
     code,
     children,
-  }: { title: string; code?: Snippet; children: Snippet } = $props();
+  }: {
+    title: string;
+    sourceHref?: string;
+    code?: Snippet;
+    children: Snippet;
+  } = $props();
 
   // Source can be long (whole demo components): collapsed by default,
   // expanded on demand.
@@ -16,9 +22,24 @@
   class="mb-10 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800"
 >
   <div
-    class="border-b border-neutral-200 px-4 py-3 text-base font-semibold dark:border-neutral-800"
+    class="flex items-center justify-between gap-4 border-b border-neutral-200 px-4 py-2.5 text-base font-semibold dark:border-neutral-800"
   >
-    {title}
+    <span class="py-0.5">{title}</span>
+    {#if sourceHref}
+      <!-- External GitHub source link, not an app route. -->
+      <!-- eslint-disable svelte/no-navigation-without-resolve -->
+      <a
+        href={sourceHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Open ${title} source on GitHub`}
+        title="Open source on GitHub"
+        class="-mr-1 flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+      >
+        <span class="hidden sm:inline">Source</span>
+      </a>
+      <!-- eslint-enable svelte/no-navigation-without-resolve -->
+    {/if}
   </div>
   <div class="px-4 py-6">
     {@render children()}

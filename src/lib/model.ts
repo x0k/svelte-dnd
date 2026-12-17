@@ -719,6 +719,13 @@ export interface DragOperation<Data, Plat extends AnyPlatform> {
 
 // ── Registry ──
 
+/**
+ * Registry changes. Only one node is expected to be live per entity id.
+ * Binding a descriptor for an existing id on another node replaces the
+ * previous registration and emits `added: true` for the new entity
+ * without an `added: false` for the replaced one; track entries by id,
+ * not entity identity.
+ */
 export type RegistryEvent<Data, Plat extends AnyPlatform> =
   | { type: 'draggable'; entity: Draggable<Data, Data, Plat>; added: boolean }
   | { type: 'droppable'; entity: Droppable<Data, Data, Plat>; added: boolean }
