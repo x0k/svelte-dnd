@@ -50,4 +50,4 @@ const listDroppable = sortable.list('backlog');
 
 Dispose the sortable (`sortable[Symbol.dispose]()`) before the context.
 
-For hand-rolled lists, the immutable utilities `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)` and `removeItem(items, id)` from `@x0k/svelte-dnd/list` return a new array — or the original reference for a no-op.
+For hand-rolled lists, the immutable utilities `moveItem(items, id, beforeId?)`, `insertItem(items, item, beforeId?)` and `removeItem(items, id)` from `@x0k/svelte-dnd/lib/list` return a new array — or the original reference for a no-op.

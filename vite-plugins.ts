@@ -33,8 +33,11 @@ export function highlight(code: string, lang: string): string {
 }
 
 function publicSpecifier(specifier: string): string {
-  if (specifier === '#lib/index.js') {
+  if (specifier === '#lib/core/index.js') {
     return '@x0k/svelte-dnd';
+  }
+  if (specifier.startsWith('#lib/helpers/')) {
+    return `@x0k/svelte-dnd/lib/${specifier.slice('#lib/helpers/'.length).replace(/\.js$/, '')}`;
   }
   if (specifier.startsWith('#lib/')) {
     return `@x0k/svelte-dnd/${specifier.slice('#lib/'.length).replace(/\.js$/, '')}`;

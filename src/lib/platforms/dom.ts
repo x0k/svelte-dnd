@@ -14,10 +14,10 @@
 // tabindex/focus functions and `createAnnouncer`; ghost: the clone/feedback
 // ones).
 // Every export is named after the platform capability key it implements
-// (see the capability groups in `model.ts`).
+// (see the capability groups in `core/platform.ts`).
 // To customize targeting, override `resolveTarget` on the platform
 // object (wrap `platform.resolveTarget`, or use the generic
-// `resolveTarget` from `@x0k/svelte-dnd/targeting`).
+// `resolveTarget` from `@x0k/svelte-dnd`).
 // The engine core has no built-in platform (see `Platform`); the DOM
 // sensors/feedback plugins live in the `plugins/*` subpaths, as before.
 
@@ -35,6 +35,7 @@ import type {
   DescendantsWithAttribute,
   ElementFromPoint,
   FocusElement,
+  GenericResolveTarget,
   IsAttached,
   KeyGesture,
   OnClick,
@@ -65,11 +66,8 @@ import type {
   Unsubscribe,
   UserSelectOf,
   ViewportRect,
-} from '../model.ts';
-import {
-  resolveTarget as genericResolveTarget,
-  type GenericResolveTarget,
-} from '../targeting.ts';
+} from '../core/index.ts';
+import { resolveTarget as genericResolveTarget } from '../core/index.ts';
 
 /**
  * Measures an element's bounding rect. Implements the core
@@ -235,7 +233,7 @@ export const scrollingElement: ScrollingElement<HTMLElement> = () =>
 //
 // Native events are wrapped into the normalized gesture shapes the
 // sensors consume (see `PointerGesture`/`KeyGesture`/
-// `ActivationGesture` in `model.ts`); `nativeEvent` carries the
+// `ActivationGesture` in `core/platform.ts`); `nativeEvent` carries the
 // original event through to `moveDrag`/`stopDrag` subscribers.
 
 function wrapPointer<El>(event: PointerEvent): PointerGesture<El> {
@@ -531,7 +529,7 @@ export const createAnnouncer: CreateAnnouncer = (): Announcer => {
 /**
  * The default targeting strategy for the DOM platform (priority, then
  * detector score), measured with the context platform's `rectOf`.
- * The generic implementation lives in `targeting.ts` (shared with
+ * The generic implementation lives in `core/targeting.ts` (shared with
  * `collisions()`); the cast specializes its element type here, once.
  */
 export const resolveTarget = genericResolveTarget as GenericResolveTarget<

@@ -3,17 +3,14 @@ import {
   operations,
   platformOf,
   subscribe,
-} from '../dnd.svelte.ts';
-import type {
-  AnyPlatform,
-  Dnd,
-  PlatformElement,
-  Point,
-  PointerId,
-  Rect,
-  ScrollCapabilities,
-  Unsubscribe,
-} from '../model.ts';
+  type AnyPlatform,
+  type Dnd,
+  type PlatformElement,
+  type PointerId,
+  type ScrollCapabilities,
+  type Unsubscribe,
+} from '../core/index.ts';
+import type { Point, Rect } from '../helpers/collision.ts';
 
 export interface AutoscrollOptions {
   /** Distance in px from an edge where scrolling starts. @default 40 */
@@ -25,7 +22,7 @@ export interface AutoscrollOptions {
 /**
  * The platform capabilities autoscroll requires: the core `Platform`
  * plus the shared `ScrollCapabilities` group (defined once in
- * `model.ts` alongside the other capability groups), carried by its
+ * `core/platform.ts` alongside the other capability groups), carried by its
  * plugin type (`AutoscrollPlugin` below): the plugins array forms
  * the end platform type the user provides to `createDnd`, and this
  * plugin reads its capabilities from there via `platformOf`.

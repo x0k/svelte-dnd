@@ -1,8 +1,11 @@
 import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { closestCenter, rectIntersection } from './helpers/collision.ts';
-import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
+import { closestCenter, rectIntersection } from '../helpers/collision.ts';
+import { restrictToAxis, snapToGrid } from '../helpers/modifiers.ts';
+import * as platform from '../platforms/dom.ts';
+import { resolveTarget, layoutRectOf } from '../platforms/dom.ts';
+import { collisions } from './index.ts';
 import {
   accepts,
   createDnd,
@@ -39,12 +42,13 @@ import {
   targetIdOf,
   updateShape,
 } from './index.ts';
-import * as platform from './platforms/dom.ts';
-import { resolveTarget, layoutRectOf } from './platforms/dom.ts';
-import { collisions } from './targeting.ts';
 
 type DomPlatform = typeof platform;
 
+import { autoscroll } from '../plugins/autoscroll.ts';
+import { ghost } from '../plugins/ghost.ts';
+import { keyboardSensor } from '../plugins/keyboard-sensor.ts';
+import { pointerSensor } from '../plugins/pointer-sensor.ts';
 import type {
   Dnd,
   DraggableOptions,
@@ -54,10 +58,6 @@ import type {
   NativeEvent,
   Platform,
 } from './index.ts';
-import { autoscroll } from './plugins/autoscroll.ts';
-import { ghost } from './plugins/ghost.ts';
-import { keyboardSensor } from './plugins/keyboard-sensor.ts';
-import { pointerSensor } from './plugins/pointer-sensor.ts';
 
 interface Item {
   value: number;
@@ -2559,7 +2559,7 @@ describe('dnd', () => {
     // `beforeStart` is emitted before registration, so a throw there
     // propagates with nothing to clean up. (Throws from `start`/`onStart`
     // handlers are a contract violation — see the `DndPlugin` contract in
-    // model.ts: handlers must not throw, and the library does not catch
+    // dnd.ts: handlers must not throw, and the library does not catch
     // consumer errors or compensate for them.)
     const { dnd, dispose } = setup();
     const shape = { left: 0, top: 0, width: 50, height: 50 };

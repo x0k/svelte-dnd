@@ -1,26 +1,24 @@
 import {
   currentPointOf,
+  elementOf,
   platformOf,
   positionOf,
   shapeOf,
   sourceOf,
   subscribe,
-} from '../dnd.svelte.ts';
-import { elementOf } from '../entities.svelte.ts';
-import type {
-  AnyPlatform,
-  AttributeTraversalCapabilities,
-  AttributeWriteCapabilities,
-  ClassCapabilities,
-  CloneCapabilities,
-  Dnd,
-  PlatformElement,
-  PointerId,
-  RootElementCapabilities,
-  StyleCapabilities,
-  TreeMutationCapabilities,
-  Unsubscribe,
-} from '../model.ts';
+  type AnyPlatform,
+  type AttributeTraversalCapabilities,
+  type AttributeWriteCapabilities,
+  type ClassCapabilities,
+  type CloneCapabilities,
+  type Dnd,
+  type PlatformElement,
+  type PointerId,
+  type RootElementCapabilities,
+  type StyleCapabilities,
+  type TreeMutationCapabilities,
+  type Unsubscribe,
+} from '../core/index.ts';
 
 export interface GhostPluginOptions {
   /** Extra classes added to every clone. */
@@ -32,7 +30,7 @@ export interface GhostPluginOptions {
  * The platform capabilities ghost requires: the core `Platform` plus
  * the cloning, root-lookup, attribute, class/style and tree-mutation
  * capability groups it uses. The plugin composes this requirement itself
- * from the primitive groups in `model.ts`; all element manipulation goes
+ * from the primitive groups in `core/platform.ts`; all element manipulation goes
  * through these — cloning, id-stripping, styling, classes, portal append
  * and removal — so the plugin is platform-independent given an adapter
  * (the DOM adapter in `platforms/dom` provides them). Clones are appended

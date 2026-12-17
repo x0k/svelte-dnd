@@ -1,6 +1,5 @@
-// The default targeting strategy, published as its own subpath entry
-// point (`@x0k/svelte-dnd/targeting`) so contexts with a custom
-// resolver never bundle it. `resolveTarget` measures over the context
+// The default targeting strategy, exported from the core barrel
+// (`@x0k/svelte-dnd`). `resolveTarget` measures over the context
 // platform's `rectOf` (see `Platform` in the core types), so it always
 // measures exactly like `collisions()`, `accepts()`, and the plugins;
 // the DOM adapter exports it specialized to
@@ -8,21 +7,12 @@
 // `collisions()` exposes the full ranked scoring for inspection and
 // custom strategies.
 
-import { rectContains } from './helpers/collision.ts';
-import { INTERNALS, OP_STATE, OWNER, PLATFORM, STATE } from './internals.ts';
-import type {
-  AnyPlatform,
-  Collision,
-  CollisionInput,
-  Dnd,
-  Draggable,
-  DragOperation,
-  Droppable,
-  PlatformElement,
-  RectOf,
-} from './model.ts';
-
-export type { GenericResolveTarget } from './model.ts';
+import { rectContains, type CollisionInput } from '../helpers/collision.ts';
+import type { Dnd } from './dnd.ts';
+import type { Collision, Draggable, Droppable } from './entities.ts';
+import { OWNER, PLATFORM, STATE } from './internals.ts';
+import type { DragOperation } from './operations.svelte.ts';
+import type { AnyPlatform, PlatformElement, RectOf } from './platform.ts';
 
 /**
  * Eligibility + detector score for one droppable (`null` = ineligible
@@ -37,9 +27,7 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   measure: RectOf<PlatformElement<Plat>>
 ): number | null {
   const entityState = droppable[STATE];
-  const element = droppable[OWNER][INTERNALS].droppableElements.get(
-    droppable.id
-  );
+  const element = droppable[OWNER][STATE].droppableElements.get(droppable.id);
   if (
     element === undefined ||
     entityState.options.disabled?.() ||
@@ -77,12 +65,12 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
   op: DragOperation<Data, Plat>
 ): Droppable<Data, Data, Plat> | undefined {
   const platform = dnd[PLATFORM];
-  const state = dnd[INTERNALS];
+  const state = dnd[STATE];
   const draggable = state.draggables.get(op.sourceId);
   if (!draggable) {
     return undefined;
   }
-  const input = op[OP_STATE].detectorInput;
+  const input = op[STATE].detectorInput;
   // Measure through the platform object (method call, so
   // method-style platforms keep their `this`).
   const measure: RectOf<PlatformElement<Plat>> = (element) =>
@@ -129,11 +117,11 @@ export function collisions<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ): Collision<Data, Plat>[] {
-  const state = dnd[INTERNALS];
+  const state = dnd[STATE];
   const draggable = state.draggables.get(op.sourceId);
   const result: Collision<Data, Plat>[] = [];
   if (draggable) {
-    const input = op[OP_STATE].detectorInput;
+    const input = op[STATE].detectorInput;
     const platform = dnd[PLATFORM];
     const measure: RectOf<PlatformElement<Plat>> = (element) =>
       platform.rectOf(element);

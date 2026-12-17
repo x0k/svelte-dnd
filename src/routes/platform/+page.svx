@@ -16,7 +16,7 @@ Every platform provides these three capabilities:
 | --- | --- |
 | `rectOf(element)` | The element's rect, for collision detection, sensor activation shapes and plugin geometry. |
 | `isAttached(element)` | Whether the element is currently in the measured tree, so its rect is meaningful. Targeting eligibility requires it (a detached DOM element measures as a zero rect at the origin). A platform with no detached state returns `true`. |
-| `resolveTarget(dnd, op)` | The targeting strategy; returning `undefined` means "no target". The default (priority, then detector score) is `resolveTarget` from `@x0k/svelte-dnd/targeting`, measured with this platform's `rectOf`, so it always agrees with `collisions()` and `accepts()`. |
+| `resolveTarget(dnd, op)` | The targeting strategy; returning `undefined` means "no target". The default (priority, then detector score) is `resolveTarget` from `@x0k/svelte-dnd`, measured with this platform's `rectOf`, so it always agrees with `collisions()` and `accepts()`. |
 
 To customize targeting, override `resolveTarget` on the platform object you pass; to change the measurement itself, patch `rectOf` before passing it (see [Collision & targeting]({resolve('/collision-targeting')}) for the details). Capabilities are called as methods on the platform object, so method-style platforms keep their `this`.
 
@@ -45,7 +45,7 @@ const dnd = createDnd({
 
 ## Capability groups
 
-Beyond the core port, platform capabilities are small capability groups (`model.ts`). Core defines primitive operations; each plugin composes exactly the requirement it needs as its platform type intersected with those groups for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
+Beyond the core port, platform capabilities are small capability groups in the core platform types. Core defines primitive operations; each plugin composes exactly the requirement it needs as its platform type intersected with those groups for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
 
 | Requirement | Used by |
 | --- | --- |
@@ -64,8 +64,7 @@ Sensors never touch the environment directly: they subscribe through the platfor
 Implement the core port for your renderer, plus the groups your extensions need (`platforms/dom` is the reference implementation — every export is named after the capability key it implements):
 
 ```ts
-import { createDnd, type Platform } from '@x0k/svelte-dnd';
-import { resolveTarget } from '@x0k/svelte-dnd/targeting';
+import { createDnd, resolveTarget, type Platform } from '@x0k/svelte-dnd';
 
 const myPlatform: Platform<MyElement> = {
   rectOf: (el) => measure(el),

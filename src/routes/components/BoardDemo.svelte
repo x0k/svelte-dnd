@@ -10,7 +10,7 @@
     isDragged,
     isOver,
     itemType,
-  } from '#lib/index.js';
+  } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { ghost } from '#lib/plugins/ghost.js';

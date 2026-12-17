@@ -19,47 +19,33 @@
     "!dist/**/*.test.*",
     "!dist/**/*.test-d.*",
     "!dist/**/*.spec.*",
-    "!dist/assets/**"
+    "!dist/assets/**",
+    "!dist/**/fixtures/**"
   ],
   "type": "module",
   "sideEffects": false,
-  "types": "./dist/index.d.ts",
-  "svelte": "./dist/index.js",
+  "types": "./dist/core/index.d.ts",
+  "svelte": "./dist/core/index.js",
   "imports": {
     "#lib": "./src/lib/index.js",
     "#lib/*": "./src/lib/*"
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "svelte": "./dist/index.js",
-      "default": "./dist/index.js"
+      "types": "./dist/core/index.d.ts",
+      "svelte": "./dist/core/index.js",
+      "default": "./dist/core/index.js"
     },
     "./package.json": "./package.json",
-    "./collision": {
-      "types": "./dist/helpers/collision.d.ts",
-      "svelte": "./dist/helpers/collision.js",
-      "default": "./dist/helpers/collision.js"
-    },
-    "./list": {
-      "types": "./dist/helpers/list.d.ts",
-      "svelte": "./dist/helpers/list.js",
-      "default": "./dist/helpers/list.js"
-    },
-    "./modifiers": {
-      "types": "./dist/helpers/modifiers.d.ts",
-      "svelte": "./dist/helpers/modifiers.js",
-      "default": "./dist/helpers/modifiers.js"
-    },
-    "./targeting": {
-      "types": "./dist/targeting.d.ts",
-      "svelte": "./dist/targeting.js",
-      "default": "./dist/targeting.js"
+    "./lib/*": {
+      "types": "./dist/helpers/*.d.ts",
+      "svelte": "./dist/helpers/*.js",
+      "default": "./dist/helpers/*.js"
     },
     "./internals": {
-      "types": "./dist/internals.d.ts",
-      "svelte": "./dist/internals.js",
-      "default": "./dist/internals.js"
+      "types": "./dist/core/internals.d.ts",
+      "svelte": "./dist/core/internals.js",
+      "default": "./dist/core/internals.js"
     },
     "./sortable": {
       "types": "./dist/sortable.d.ts",

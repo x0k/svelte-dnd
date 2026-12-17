@@ -1,33 +1,29 @@
 import {
+  createDraggable,
+  createDroppable,
   currentPointOf,
   draggables,
   droppables,
+  elementOf,
   platformOf,
   subscribe,
-} from './dnd.svelte.ts';
-import {
-  createDraggable,
-  createDroppable,
-  elementOf,
-} from './entities.svelte.ts';
+  type AnyPlatform,
+  type Dnd,
+  type DragOperation,
+  type Draggable,
+  type Droppable,
+  type LayoutCapabilities,
+  type PlatformElement,
+  type PointerId,
+} from './core/index.ts';
 import {
   closestCenter,
   insertionIndex,
   rectContains,
+  type CollisionDetector,
   type Rect,
 } from './helpers/collision.ts';
 import { insertItem, moveItem, removeItem } from './helpers/list.ts';
-import type {
-  AnyPlatform,
-  CollisionDetector,
-  Dnd,
-  DragOperation,
-  Draggable,
-  Droppable,
-  LayoutCapabilities,
-  PlatformElement,
-  PointerId,
-} from './model.ts';
 
 export interface SortableSingleOptions<Item> {
   /** Single-list mode: the current items, read on every move. */
@@ -60,7 +56,7 @@ export interface SortableMultiOptions<Lists extends SortableListsRecord> {
 /**
  * The platform capabilities sortable requires: the core `Platform`
  * plus the shared `LayoutCapabilities` group (defined once in
- * `model.ts` alongside the other capability groups), carried by the
+ * `core/platform.ts` alongside the other capability groups), carried by the
  * context's platform type (the end platform is formed by the
  * extensions in use; see `DndPlugin`). The DOM platform functions
  * satisfy it structurally.
