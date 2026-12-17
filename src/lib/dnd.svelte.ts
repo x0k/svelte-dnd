@@ -761,9 +761,9 @@ export function stopDrag<Data, Plat extends AnyPlatform>(
         outcome = 'drop';
         emit(dnd, { type: 'drop', op, data, event: opts.event });
         dropTarget[STATE].options.onDrop?.({
-          data: data as never,
+          data,
           droppable: dropTarget,
-          draggable: sourceEntity as never,
+          draggable: sourceEntity,
           op,
         });
       } else {

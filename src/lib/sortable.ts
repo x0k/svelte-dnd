@@ -349,7 +349,7 @@ function createSortableCore<
     const beforeId = candidates[index]?.id;
     if (sourceListId === targetListId) {
       const next = moveItem(targetItems, draggedId, beforeId);
-      if ((next as unknown) === targetItems) {
+      if (next === targetItems) {
         return;
       }
       emitLists({ ...lists, [targetListId]: next });
