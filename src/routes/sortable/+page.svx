@@ -46,7 +46,7 @@ const sortable = createSortableLists(dnd, {
 const listDroppable = sortable.list('backlog');
 ```
 
-`sortable.item(item)` returns the `{ draggable, droppable }` pair to attach in your `{#each}`. Placement is midpoint-precise and live by default (`live: false` for drop-only), measured from layout boxes, and a cancel restores the order snapshot taken at drag start (concurrent sortable drags are not supported).
+`sortable.item(item)` returns the `{ draggable, droppable }` pair to attach in your `{#each}`; each call returns fresh descriptors, and binding them replaces the current registrations for that item id (so repeated renders pick up fresh options with no disposal step). Placement is midpoint-precise and live by default (`live: false` for drop-only), measured from layout boxes, and a cancel restores the order snapshot taken at drag start (concurrent sortable drags are not supported).
 
 Dispose the sortable (`sortable[Symbol.dispose]()`) before the context.
 

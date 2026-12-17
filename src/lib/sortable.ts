@@ -83,8 +83,10 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
   /**
    * The draggable/droppable pair for an item — attach both in your
    * template (`{@attach drag(entities.draggable)}`,
-   * `{@attach drop(entities.droppable)}`). Stable per item id: repeated
-   * calls return the same pair, so it is safe inside `{#each}` blocks.
+   * `{@attach drop(entities.droppable)}`). Returns fresh descriptors on
+   * every call; binding them replaces the current registrations for the
+   * item's ids, so repeated calls inside `{#each}` blocks are safe and
+   * pick up fresh options.
    */
   item(item: Item): {
     draggable: Draggable<Item, Item, Plat>;
@@ -347,7 +349,7 @@ function createSortableCore<
     const beforeId = candidates[index]?.id;
     if (sourceListId === targetListId) {
       const next = moveItem(targetItems, draggedId, beforeId);
-      if ((next as unknown) === targetItems) {
+      if (next === targetItems) {
         return;
       }
       emitLists({ ...lists, [targetListId]: next });

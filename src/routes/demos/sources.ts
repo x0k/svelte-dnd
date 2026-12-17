@@ -1,5 +1,5 @@
-import boardDemoHtml from '../components/BoardDemo.svelte?shiki';
-import canvasBoardHtml from '../components/CanvasBoard.svelte?shiki';
-import resizerDemoHtml from '../components/ResizerDemo.svelte?shiki';
+import boardDemo from '../components/BoardDemo.svelte?shiki';
+import canvasDemo from '../components/CanvasBoard.svelte?shiki';
+import resizerDemo from '../components/ResizerDemo.svelte?shiki';
 
-export { boardDemoHtml, canvasBoardHtml, resizerDemoHtml };
+export { boardDemo, canvasDemo, resizerDemo };

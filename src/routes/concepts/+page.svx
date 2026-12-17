@@ -28,9 +28,11 @@ Sensors, feedback and autoscroll are plugins; per-entity behavior is supplied as
 
 Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `stopDrag` by `pointerId`.
 
-## Stable identity, lazy reads
+## Descriptors, attachments and lazy reads
 
-Factories are get-or-create by id per context: calling `createDraggable` again for the same item (e.g. `$derived(...)` in an `{#each}`) returns the stable instance and _replaces_ its stored options, so fresh hooks and `data` closures take effect immediately. `data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time. `data` is required whenever the payload type does not include `undefined`; a source whose payload allows `undefined` may omit it (drop hooks then receive `undefined`):
+`createDraggable` / `createDroppable` return pure descriptors: they have no id cache and do not touch the context registry. Registration is owned by the `drag` / `drop` attachments — binding an element registers the descriptor under its id, and detaching that attachment unregisters it. A node can carry at most one live attachment of each kind (`drag`, `drop`, `dragHandle`); drag and drop may coexist, but attaching a second attachment of the same kind to a node throws. Detaching frees the node. Binding a descriptor for an existing id on a different node replaces the current registration (and its options), and cleanup of the old node never unregisters the new one. Handles (`dragHandle`) are keyed by draggable id, so they survive descriptor replacement. Active operations resolve their source and target by id on every move/stop, so detaching and re-binding a replacement descriptor mid-drag updates hooks/modifiers without canceling the operation. Detaching alone does not cancel an active operation (pointer or keyboard) — a drag whose source is gone cancels at its next move/stop, and context disposal cancels immediately. Accessors on a stale descriptor resolve the currently registered entity by id when one exists. Only one live node per id is expected: a replacement emits `added: true` for the new descriptor without a preceding `added: false` for the old one, so registry listeners should track entries by id rather than entity identity. There is no entity-level disposal: detach the attachment when an entity goes away, or dispose the context.
+
+`data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time. `data` is required whenever the payload type does not include `undefined`; a source whose payload allows `undefined` may omit it (drop hooks then receive `undefined`):
 
 ```ts
 import { createDraggable } from '@x0k/svelte-dnd';
@@ -41,5 +43,3 @@ const draggable = createDraggable(dnd, {
   disabled: () => item.locked,
 });
 ```
-
-Entity identity caches live until the entity is disposed with `entity[Symbol.dispose]()` or the context is disposed (detaching is temporary during remounts/FLIP). Dispose ids when their component/item goes away, or scope contexts per surface instead of keeping one forever-global context over an unbounded id space. Disposing cancels active operations using the entity and lets a later `createDraggable`/`createDroppable` with the same id create a fresh record.

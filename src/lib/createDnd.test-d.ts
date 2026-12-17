@@ -137,8 +137,6 @@ test('createDnd type inference', () => {
   expectTypeOf<Droppable<Item, Item, typeof platform>>().not.toExtend<
     Droppable<SubItem, Item, typeof platform>
   >();
-  expectTypeOf(sampleDraggable[Symbol.dispose]).toEqualTypeOf<() => void>();
-  expectTypeOf(sampleDroppable[Symbol.dispose]).toEqualTypeOf<() => void>();
 
   // Stored plugin instances: created away from the `plugins` array,
   // so no contextual inference reaches the factory call — the

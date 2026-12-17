@@ -267,9 +267,6 @@ export function keyboardSensor(
             platform.removeAttribute(el, 'tabindex');
           }
         }
-        if (activeId === draggable.id) {
-          stopDrag(dnd, KEYBOARD_POINTER_ID, { canceled: true });
-        }
       };
     });
 
