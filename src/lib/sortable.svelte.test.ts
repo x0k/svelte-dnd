@@ -11,6 +11,7 @@ import {
   itemType,
   moveDrag,
   operation,
+  refreshDrag,
   startDrag,
   status,
   stopDrag,
@@ -786,6 +787,127 @@ function attachItems(
   });
   return cleanups;
 }
+
+describe('sortable geometry caching and clipping', () => {
+  it('ignores fully clipped items when targeting', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+    });
+    const { el: scroller, detach: detachScroller } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:120px;height:100px;overflow:hidden;'
+    );
+    const cleanups = attachItems(
+      scroller,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    // c sits entirely below the scroller's clip box: it must not become
+    // the target even though the raw layout rect contains the point.
+    moveDrag(dnd, 1, { x: 10, y: 140 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+
+    // A partially clipped visible item still targets normally.
+    moveDrag(dnd, 1, { x: 10, y: 80 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
+
+    stopDrag(dnd, 1);
+    for (const cleanup of cleanups) cleanup();
+    detachScroller();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+  });
+
+  it('caches layout rects per operation and invalidates on scroll and mutation', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    let measureCount = 0;
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform: {
+        ...platform,
+        layoutRectOf(el: HTMLElement) {
+          measureCount++;
+          return platform.layoutRectOf(el);
+        },
+      },
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+    });
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 20 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
+    const firstPass = measureCount;
+    expect(firstPass).toBeGreaterThan(0);
+
+    // Another move over the same slot does not re-measure the layout.
+    moveDrag(dnd, 1, { x: 10, y: 25 });
+    expect(measureCount).toBe(firstPass);
+
+    // Scrolling invalidates the cached rects.
+    window.dispatchEvent(new Event('scroll'));
+    moveDrag(dnd, 1, { x: 10, y: 30 });
+    const afterScroll = measureCount;
+    expect(afterScroll).toBeGreaterThan(firstPass);
+
+    // A cached pass is reused again until the next invalidation.
+    moveDrag(dnd, 1, { x: 10, y: 35 });
+    expect(measureCount).toBe(afterScroll);
+
+    // refreshDrag signals a layout change under the stationary pointer.
+    refreshDrag(dnd, 1);
+    const afterRefresh = measureCount;
+    expect(afterRefresh).toBeGreaterThan(afterScroll);
+    moveDrag(dnd, 1, { x: 10, y: 35 });
+    expect(measureCount).toBe(afterRefresh);
+
+    // A live reorder mutates the lists and invalidates the cache.
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+    const afterMutation = measureCount;
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(measureCount).toBeGreaterThan(afterMutation);
+
+    stopDrag(dnd, 1);
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+  });
+});
 
 describe('sortable (horizontal axis)', () => {
   it('reorders right and left by midpoint and restores the dragged item on cancel', () => {

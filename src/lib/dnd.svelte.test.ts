@@ -35,7 +35,6 @@ import {
   status,
   stopDrag,
   subscribe,
-  subscribeRegistry,
   targetOf,
   targetIdOf,
   updateShape,
@@ -653,10 +652,8 @@ describe('dnd', () => {
       platform,
     });
     const events: unknown[] = [];
-    const off = subscribeRegistry(dnd, (event) => {
-      if (event.type === 'draggable') {
-        expectTypeOf(event.entity.id).toEqualTypeOf<string>();
-      }
+    const off = subscribe(dnd, 'draggable', (event) => {
+      expectTypeOf(event.entity.id).toEqualTypeOf<string>();
       events.push(event);
     });
 
@@ -1243,8 +1240,12 @@ describe('dnd', () => {
     });
     drag(draggable)(sourceEl);
     drop(droppable)(targetEl);
+    const layoutEvents: unknown[] = [];
     subscribe(dnd, 'move', () => moveEvents++);
     subscribe(dnd, 'over', ({ targetId }) => overEvents.push(targetId));
+    subscribe(dnd, 'layoutChange', ({ op, event }) =>
+      layoutEvents.push([op.pointerId, event])
+    );
 
     startDrag(dnd, {
       pointerId: 1,
@@ -1267,6 +1268,7 @@ describe('dnd', () => {
     refreshDrag(dnd, 1, scrollEvent);
     expect(targetIdOf(operation(dnd)!)).toBe('dst');
     expect(isOver(droppable)).toBe(true);
+    expect(layoutEvents).toEqual([[1, scrollEvent]]);
     expect(hookLog).toEqual(['enter', 'target:scroll', 'source:scroll']);
     expect(overEvents).toEqual(['dst']);
     expect(currentPointOf(operation(dnd)!)).toEqual({ x: 250, y: 250 });
@@ -1280,6 +1282,10 @@ describe('dnd', () => {
     refreshDrag(dnd, 1);
     expect(targetIdOf(operation(dnd)!)).toBeUndefined();
     expect(isOver(droppable)).toBe(false);
+    expect(layoutEvents).toEqual([
+      [1, scrollEvent],
+      [1, undefined],
+    ]);
     expect(hookLog).toEqual(['leave', 'source:none']);
     expect(overEvents).toEqual(['dst', undefined]);
     expect(modifier).toHaveBeenCalledTimes(1);
@@ -1869,7 +1875,6 @@ describe('dnd', () => {
     ).toThrow(/disposed/);
     expect(() => createDroppable(dnd, { id: 'y' })).toThrow(/disposed/);
     expect(() => subscribe(dnd, 'start', () => {})).toThrow(/disposed/);
-    expect(() => subscribeRegistry(dnd, () => {})).toThrow(/disposed/);
   });
 
   it('should finish and deregister even when a hook throws', () => {
@@ -2397,7 +2402,10 @@ describe('dnd', () => {
       platform,
     });
     const events: unknown[] = [];
-    const off = subscribeRegistry(dnd, (event) => events.push(event));
+    const offDroppable = subscribe(dnd, 'droppable', (event) =>
+      events.push(event)
+    );
+    const offHandles = subscribe(dnd, 'handles', (event) => events.push(event));
     const el = document.createElement('div');
     const handle = document.createElement('span');
     document.body.append(el);
@@ -2421,7 +2429,8 @@ describe('dnd', () => {
       { type: 'handles', entity: draggable },
     ]);
 
-    off();
+    offDroppable();
+    offHandles();
     dnd[Symbol.dispose]();
     el.remove();
   });
@@ -3460,12 +3469,99 @@ describe('dnd', () => {
 
     const layout = layoutRectOf(target);
     const viewport = target.getBoundingClientRect();
-    expect(layout.left).toBe(viewport.left);
+    // The target is scrolled below the clip box and partially past its left
+    // padding edge, so the clipped layout rect collapses to zero height and
+    // starts at the scroller's padding edge.
+    const outerBox = layoutRectOf(outer);
+    const clipLeft = outerBox.left + outer.clientLeft;
+    const clipRight = clipLeft + outer.clientWidth;
+    expect(layout.left).toBe(Math.max(viewport.left, clipLeft));
+    expect(layout.right).toBe(Math.min(viewport.right, clipRight));
+    expect(layout.width).toBe(
+      Math.max(
+        0,
+        Math.min(viewport.right, clipRight) - Math.max(viewport.left, clipLeft)
+      )
+    );
     expect(layout.top).toBe(viewport.top);
-    expect(layout.width).toBe(50);
-    expect(layout.height).toBe(40);
+    expect(layout.height).toBe(0);
+
+    // Scrolled into view and back to the left edge it matches the viewport.
+    outer.scrollTop = 461;
+    outer.scrollLeft = 0;
+    const visible = layoutRectOf(target);
+    const visibleViewport = target.getBoundingClientRect();
+    expect(visible.left).toBe(visibleViewport.left);
+    expect(visible.top).toBe(visibleViewport.top);
+    expect(visible.width).toBe(50);
+    expect(visible.height).toBe(40);
 
     outer.remove();
+  });
+
+  it('should clip layoutRectOf to overflow ancestors padding boxes', () => {
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:100px;top:80px;width:200px;height:100px;' +
+      'border:6px solid;padding:4px;overflow:hidden;';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'position:absolute;left:-20px;top:-10px;width:80px;height:60px;';
+    outer.appendChild(target);
+    document.body.appendChild(outer);
+
+    const layout = layoutRectOf(target);
+    expect(layout.left).toBe(106);
+    expect(layout.top).toBe(86);
+    expect(layout.right).toBe(166);
+    expect(layout.bottom).toBe(136);
+    expect(layout.width).toBe(60);
+    expect(layout.height).toBe(50);
+
+    outer.remove();
+  });
+
+  it('should not clip absolutely positioned elements outside their containing block chain', () => {
+    const positioned = document.createElement('div');
+    positioned.style.cssText =
+      'position:absolute;left:100px;top:100px;width:200px;height:200px;';
+    const clipper = document.createElement('div');
+    clipper.style.cssText = 'width:50px;height:50px;overflow:hidden;';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'position:absolute;left:150px;top:10px;width:40px;height:20px;';
+    clipper.appendChild(target);
+    positioned.appendChild(clipper);
+    document.body.appendChild(positioned);
+
+    const layout = layoutRectOf(target);
+    expect(layout.left).toBe(250);
+    expect(layout.top).toBe(110);
+    expect(layout.width).toBe(40);
+    expect(layout.height).toBe(20);
+
+    positioned.remove();
+  });
+
+  it('should clip fixed elements inside a transformed containing block', () => {
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText =
+      'position:absolute;left:100px;top:100px;width:200px;height:100px;' +
+      'overflow:hidden;transform:translateZ(0);';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'position:fixed;left:150px;top:0;width:80px;height:20px;';
+    wrapper.appendChild(target);
+    document.body.appendChild(wrapper);
+
+    const layout = layoutRectOf(target);
+    expect(layout.left).toBe(250);
+    expect(layout.right).toBe(300);
+    expect(layout.top).toBe(100);
+    expect(layout.width).toBe(50);
+    expect(layout.height).toBe(20);
+
+    wrapper.remove();
   });
 
   it('should keep fixed elements independent of ancestor scrolling', () => {
@@ -4656,6 +4752,52 @@ describe('dnd', () => {
     expect(clone!.isConnected).toBe(false);
 
     dispose();
+  });
+
+  it('should offset a ghost cloned into a transformed containing block', () => {
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText =
+      'position:absolute;left:100px;top:80px;width:200px;height:200px;' +
+      'transform:translate(20px,30px);';
+    const portal = document.createElement('div');
+    wrapper.appendChild(portal);
+    document.body.appendChild(wrapper);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [ghost()],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 40, y: 50 },
+      shape: { left: 40, top: 50, width: 30, height: 20 },
+    });
+    const clone = portal.children[0] as HTMLElement;
+    expect(clone).toBeDefined();
+    let rect = clone.getBoundingClientRect();
+    expect(rect.left).toBeCloseTo(40);
+    expect(rect.top).toBeCloseTo(50);
+
+    moveDrag(dnd, 1, { x: 90, y: 100 });
+    rect = clone.getBoundingClientRect();
+    expect(rect.left).toBeCloseTo(90);
+    expect(rect.top).toBeCloseTo(100);
+
+    stopDrag(dnd, 1, { canceled: true });
+    expect(portal.children).toHaveLength(0);
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    wrapper.remove();
   });
 
   it('should propagate a platform rootElement error from the ghost', () => {

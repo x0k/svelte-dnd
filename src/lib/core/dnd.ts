@@ -4,13 +4,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { PACKAGE_NAME } from '../constants.ts';
 import type { Point } from '../helpers/collision.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
-import type {
-  Draggable,
-  Droppable,
-  Entity,
-  RegistryEvent,
-  RegistryListener,
-} from './entities.ts';
+import type { Draggable, Droppable, Entity } from './entities.ts';
 import { OWNER, PLATFORM, STATE } from './internals.ts';
 import type {
   DragOperation,
@@ -40,6 +34,23 @@ export interface DndEventMap<Data, Plat extends AnyPlatform> {
     reason: StopReason;
     event?: NativeEvent;
   };
+  /**
+   * Geometry may have changed under an active operation, before
+   * `refreshDrag` or drop-time target re-resolution.
+   */
+  layoutChange: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  /**
+   * A draggable attached or detached. Only one node is expected to be
+   * live per entity id: binding a descriptor for an existing id on
+   * another node replaces the previous registration and emits
+   * `added: true` for the new entity without an `added: false` for the
+   * replaced one; track entries by id, not entity identity.
+   */
+  draggable: { entity: Draggable<Data, Data, Plat>; added: boolean };
+  /** A droppable attached or detached. */
+  droppable: { entity: Droppable<Data, Data, Plat>; added: boolean };
+  /** A draggable's handle set changed. */
+  handles: { entity: Draggable<Data, Data, Plat> };
 }
 
 export type DndEventType = keyof DndEventMap<unknown, AnyPlatform>;
@@ -139,7 +150,6 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   removeHandle(id: string, element: PlatformElement<Plat>): boolean;
   /** Notifies registry listeners that a draggable's handles changed. */
   notifyHandlesChanged(entity: Draggable<Data, Data, Plat>): void;
-  subscribeRegistry(listener: RegistryListener<Data, Plat>): Unsubscribe;
   /** Registers a started operation under its pointer id. */
   addOperation(op: DragOperation<Data, Plat>): void;
   /** Removes `pointerId` from the operations map only while it still maps to `op`. */
@@ -150,12 +160,12 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   adjustTargetCount(id: string, delta: number): void;
   /** Whether any handler is registered for `type`. */
   has(type: DndEventType): boolean;
-  emit<K extends DndEventType>(
-    event: { type: K } & DndEventMap<Data, Plat>[K]
+  emit<Key extends DndEventType>(
+    event: { type: Key } & DndEventMap<Data, Plat>[Key]
   ): void;
-  on<K extends DndEventType>(
-    type: K,
-    handler: DndEventHandler<K, Data, Plat>
+  on<Key extends DndEventType>(
+    type: Key,
+    handler: (event: { type: Key } & DndEventMap<Data, Plat>[Key]) => void
   ): Unsubscribe;
   resolveTargetOption(
     dnd: Dnd<Data, Plat>,
@@ -214,7 +224,9 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
 // ── Internal helpers ──
 
 type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {
-  [K in DndEventType]: Set<DndEventHandler<K, Data, Plat>>;
+  [K in DndEventType]: Set<
+    (event: { type: K } & DndEventMap<Data, Plat>[K]) => void
+  >;
 };
 
 /** Adjusts a per-key count by `delta`, deleting zeroed keys. */
@@ -267,7 +279,6 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   const handleOwners = new Map<El, string>();
   // Listener collections are plain Sets on purpose: they are only iterated
   // during dispatch/attach, never read reactively.
-  const registryListeners = new Set<RegistryListener<Data, Plat>>();
   const dispatchHandlers: DispatchHandlerSets<Data, Plat> = {
     beforeStart: new Set(),
     start: new Set(),
@@ -277,21 +288,27 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     drop: new Set(),
     cancel: new Set(),
     finish: new Set(),
+    draggable: new Set(),
+    droppable: new Set(),
+    handles: new Set(),
+    layoutChange: new Set(),
   };
   function handlersFor<Key extends DndEventType>(
     type: Key
-  ): Set<DndEventHandler<Key, Data, Plat>>;
-  function handlersFor(type: DndEventType) {
+  ): DispatchHandlerSets<Data, Plat>[Key] {
     return dispatchHandlers[type];
   }
-
-  function notify(event: RegistryEvent<Data, Plat>): void {
-    // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
-    // listeners added during this notification do not hear it, and
-    // listeners removed during it are skipped even if not yet called.
-    for (const listener of [...registryListeners]) {
-      if (registryListeners.has(listener)) {
-        listener(event);
+  /** Snapshot dispatch (pragmatic-drag-and-drop monitor semantics). */
+  function dispatch<Key extends DndEventType>(
+    event: { type: Key } & DndEventMap<Data, Plat>[Key]
+  ): void {
+    // Handlers added during this dispatch do not hear it, and handlers
+    // removed during it are skipped even if not yet called. The membership
+    // check keeps removal effective despite the copy.
+    const handlers = handlersFor(event.type);
+    for (const handler of [...handlers]) {
+      if (handlers.has(handler)) {
+        handler(event);
       }
     }
   }
@@ -332,7 +349,11 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       draggableOwners.set(element, entity.id);
       draggablesMap.set(entity.id, entity);
       draggableElementsMap.set(entity.id, element);
-      notify({ type: 'draggable', entity, added: true });
+      dispatch({
+        type: 'draggable',
+        entity,
+        added: true,
+      });
     },
     removeDraggable(entity, element) {
       if (draggableOwners.get(element) !== entity.id) {
@@ -347,7 +368,11 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       }
       draggableElementsMap.delete(entity.id);
       draggablesMap.delete(entity.id);
-      notify({ type: 'draggable', entity, added: false });
+      dispatch({
+        type: 'draggable',
+        entity,
+        added: false,
+      });
     },
     addDroppable(entity, element) {
       assertAlive('register a droppable');
@@ -359,7 +384,11 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       droppableOwners.set(element, entity.id);
       droppablesMap.set(entity.id, entity);
       droppableElementsMap.set(entity.id, element);
-      notify({ type: 'droppable', entity, added: true });
+      dispatch({
+        type: 'droppable',
+        entity,
+        added: true,
+      });
     },
     removeDroppable(entity, element) {
       if (droppableOwners.get(element) !== entity.id) {
@@ -374,7 +403,11 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       }
       droppableElementsMap.delete(entity.id);
       droppablesMap.delete(entity.id);
-      notify({ type: 'droppable', entity, added: false });
+      dispatch({
+        type: 'droppable',
+        entity,
+        added: false,
+      });
     },
     addHandle(id, element) {
       assertAlive('attach a handle');
@@ -409,14 +442,10 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       // No `assertAlive`: handle detachments also fire during teardown,
       // after the context is disposed. Sensors unsubscribe on dispose,
       // so late notifications simply reach nobody.
-      notify({ type: 'handles', entity });
-    },
-    subscribeRegistry(listener) {
-      assertAlive('subscribe to the registry');
-      registryListeners.add(listener);
-      return () => {
-        registryListeners.delete(listener);
-      };
+      dispatch({
+        type: 'handles',
+        entity,
+      });
     },
     addOperation(op) {
       operationsMap.set(op.pointerId, op);
@@ -435,20 +464,16 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     has(type) {
       return dispatchHandlers[type].size > 0;
     },
-    emit(event) {
-      const handlers = handlersFor(event.type);
-      // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
-      // handlers added during this dispatch do not hear it, and
-      // handlers removed during it are skipped even if not yet called.
-      // The membership check keeps removal effective despite the copy.
-      for (const handler of [...handlers]) {
-        if (handlers.has(handler)) {
-          handler(event);
-        }
-      }
+    emit<Key extends DndEventType>(
+      event: { type: Key } & DndEventMap<Data, Plat>[Key]
+    ) {
+      dispatch(event);
     },
-    on(type, handler) {
-      assertAlive('subscribe to drag events');
+    on<Key extends DndEventType>(
+      type: Key,
+      handler: (event: { type: Key } & DndEventMap<Data, Plat>[Key]) => void
+    ) {
+      assertAlive(`subscribe to "${type}" events`);
       const handlers = handlersFor(type);
       handlers.add(handler);
       return () => {
@@ -593,16 +618,4 @@ export function subscribe<
   handler: DndEventHandler<K, Data, Plat>
 ): Unsubscribe {
   return internals(dnd).on(type, handler);
-}
-
-/**
- * Subscribes to registry changes (entities attaching/detaching via the
- * `drag`/`drop` attachments). This is the hook sensors use to bind/save
- * per-element listeners.
- */
-export function subscribeRegistry<Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, Plat>,
-  listener: RegistryListener<Data, Plat>
-): Unsubscribe {
-  return internals(dnd).subscribeRegistry(listener);
 }

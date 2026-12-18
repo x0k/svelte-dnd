@@ -3,7 +3,7 @@ import { untrack } from 'svelte';
 import { PACKAGE_NAME } from '../constants.ts';
 import type { CollisionDetector } from '../helpers/collision.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
-import { draggables, subscribeRegistry } from './dnd.ts';
+import { draggables, subscribe } from './dnd.ts';
 import type { Dnd, Unsubscribe } from './dnd.ts';
 import { OWNER, PLATFORM, STATE } from './internals.ts';
 import type { DragOperation } from './operations.svelte.ts';
@@ -253,25 +253,6 @@ export interface Collision<Data, Plat extends AnyPlatform> {
   score: number;
   priority: number;
 }
-
-// ── Registry ──
-
-/**
- * Registry changes. Only one node is expected to be live per entity id.
- * Binding a descriptor for an existing id on another node replaces the
- * previous registration and emits `added: true` for the new entity
- * without an `added: false` for the replaced one; track entries by id,
- * not entity identity.
- */
-export type RegistryEvent<Data, Plat extends AnyPlatform> =
-  | { type: 'draggable'; entity: Draggable<Data, Data, Plat>; added: boolean }
-  | { type: 'droppable'; entity: Droppable<Data, Data, Plat>; added: boolean }
-  /** A draggable's handle set changed (a `dragHandle` attached/detached). */
-  | { type: 'handles'; entity: Draggable<Data, Data, Plat> };
-
-export type RegistryListener<Data, Plat extends AnyPlatform> = (
-  event: RegistryEvent<Data, Plat>
-) => void;
 
 class DraggableStateImpl<
   Item,
@@ -592,17 +573,13 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
     bind(draggable);
   }
 
-  const unsubscribeRegistry = subscribeRegistry(dnd, (event) => {
-    if (event.type === 'handles') {
-      // The entity's handle set changed: rebind so per-element listeners
-      // and styles follow the current handles. No-ops when unbound.
-      unbind(event.entity.id);
-      bind(event.entity);
-      return;
-    }
-    if (event.type !== 'draggable') {
-      return;
-    }
+  const offHandles = subscribe(dnd, 'handles', (event) => {
+    // The entity's handle set changed: rebind so per-element listeners
+    // and styles follow the current handles. No-ops when unbound.
+    unbind(event.entity.id);
+    bind(event.entity);
+  });
+  const offDraggable = subscribe(dnd, 'draggable', (event) => {
     if (event.added) {
       bind(event.entity);
     } else {
@@ -611,7 +588,8 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   });
 
   return () => {
-    unsubscribeRegistry();
+    offHandles();
+    offDraggable();
     for (const id of [...cleanups.keys()]) {
       unbind(id);
     }

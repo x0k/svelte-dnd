@@ -57,8 +57,7 @@ if (status(dnd) === 'dragging') {
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
 | `draggables(dnd)` / `droppables(dnd)` | Reactive registry views (`ReadonlyMap`). |
-| `subscribe(dnd, type, handler)` | Monitor events: `beforeStart`, `start`, `move`, `over`, `beforeDrop`, `drop`, `cancel`, `finish`. |
-| `subscribeRegistry(dnd, listener)` | Attach/detach and draggable-handle changes (what sensors use). |
+| `subscribe(dnd, type, handler)` | Monitor and registry events: `beforeStart`, `start`, `move`, `over`, `layoutChange`, `beforeDrop`, `drop`, `cancel`, `finish`, plus `draggable`, `droppable`, `handles`. `layoutChange` fires before `refreshDrag` and drop-time target re-resolution when geometry may be stale. |
 | `startDrag` / `moveDrag` / `refreshDrag` / `stopDrag` | Drive drags programmatically or from a custom sensor. `refreshDrag(dnd, pointerId, event?)` re-resolves the target at the current (already-transformed) point without moving or re-running modifiers, firing enter/leave/over/move hooks but not the `move` monitor event — use it after layout or scroll changes under a stationary pointer. |
 | `inspectDnd(dnd)` | Plain-data snapshot (status, operations, entity ids) for logging/tests. |
 | `ownerOf(entity \| op)` | The owning `Dnd`. |
@@ -112,9 +111,9 @@ Hooks receive one context object:
 
 **Hooks vs monitor.** Hooks are per-entity behavior — they fire only for their entity and need no subscription management. The monitor (`subscribe`) is for global observation (plugins, logging, cleanup on `finish`) and the two global vetoes above.
 
-Within a move the order is monitor `move` → target `onLeave` / `onEnter` / `onMove` → source `onMove` (inside `onEnter`, the operation's target is already the new droppable; inside `onLeave` it is still the one being left). A `refreshDrag` runs the same target/source hooks and `over` event as a move (with the optional event passed to hooks), but no `move` monitor event.
+Within a move the order is monitor `move` → target `onLeave` / `onEnter` / `onMove` → source `onMove` (inside `onEnter`, the operation's target is already the new droppable; inside `onLeave` it is still the one being left). A `refreshDrag` first emits monitor `layoutChange`, then runs the same target/source hooks and `over` event as a move (with the optional event passed to hooks), but no `move` monitor event.
 
-Within a stop: target `onLeave` → monitor `beforeDrop` → source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor `finish`.
+Within a stop: target `onLeave` → monitor `beforeDrop` → source `onBeforeDrop` → monitor `drop` → target `onDrop` → monitor `finish`; a non-canceled stop emits `layoutChange` before drop-time target re-resolution.
 
 On a successful drop, source `onBeforeDrop` runs and then target `onDrop` runs synchronously in the same call stack; the library does not flush pending Svelte updates between them. State mutations from `onBeforeDrop` are visible to `onDrop`, but the DOM still shows the pre-mutation layout until Svelte's normal flush. If a drop-zone calculation depends on post-mutation DOM rects, either capture the geometry earlier in `onEnter`/`onMove` keyed by `op` and reuse it in `onDrop`, or call `flushSync()` from `svelte` yourself (in `onBeforeDrop` after mutating, or at the start of `onDrop`; note that it flushes all pending updates in the app).
 

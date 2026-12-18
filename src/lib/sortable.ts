@@ -17,6 +17,8 @@ import {
   type LayoutCapabilities,
   type PlatformElement,
   type PointerId,
+  type ScrollEventCapabilities,
+  type Unsubscribe,
 } from './core/index.ts';
 import {
   closestCenter,
@@ -250,8 +252,24 @@ function createSortableCore<
   // Method call on the platform object (preserves `this` for method-style
   // platforms).
   const platform = platformOf(dnd);
+  // Rects are cached for the duration of an operation and invalidated when
+  // layout can change: scroll events, registration changes (a re-render
+  // re-attaching elements) and our own list mutations.
+  const rectCache = new Map<El, Rect>();
+  function invalidateLayout(): void {
+    rectCache.clear();
+  }
   function layoutRectOf(el: El): Rect {
-    return platform.layoutRectOf(el);
+    let rect = rectCache.get(el);
+    if (rect === undefined) {
+      rect = platform.layoutRectOf(el);
+      rectCache.set(el, rect);
+    }
+    return rect;
+  }
+  function commitLists(lists: Record<string, readonly Item[]>): void {
+    invalidateLayout();
+    emitLists(lists);
   }
 
   type Located = { listId: string; item: Item; index: number };
@@ -376,9 +394,9 @@ function createSortableCore<
       if (next === targetItems) {
         return;
       }
-      emitLists({ ...lists, [targetListId]: next });
+      commitLists({ ...lists, [targetListId]: next });
     } else {
-      emitLists({
+      commitLists({
         ...lists,
         [sourceListId]: removeItem(sourceItems, draggedId),
         [targetListId]: insertItem(targetItems, draggedItem, beforeId),
@@ -400,6 +418,9 @@ function createSortableCore<
         return null;
       }
       const rect = layoutRectOf(el);
+      if (rect.right <= rect.left || rect.bottom <= rect.top) {
+        return null;
+      }
       const inside = rectContains(input, rect);
       if (inside !== null) {
         return inside;
@@ -454,18 +475,38 @@ function createSortableCore<
     const remaining = removeItem(sourceItems, origin.itemId);
     if (current.listId === origin.listId) {
       const restored = insertAt(remaining, current.item, origin.index);
-      emitLists({ ...lists, [origin.listId]: restored });
+      commitLists({ ...lists, [origin.listId]: restored });
       return;
     }
     const targetItems = lists[origin.listId] ?? [];
-    emitLists({
+    commitLists({
       ...lists,
       [current.listId]: remaining,
       [origin.listId]: insertAt(targetItems, current.item, origin.index),
     });
   }
 
+  const offDraggable = subscribe(dnd, 'draggable', invalidateLayout);
+  const offDroppable = subscribe(dnd, 'droppable', invalidateLayout);
+  const offHandles = subscribe(dnd, 'handles', invalidateLayout);
+  const offLayoutChange = subscribe(dnd, 'layoutChange', invalidateLayout);
+  let activeOperationCount = 0;
+  let offScroll: Unsubscribe | undefined;
+  const scrollPlatform = platform as Partial<ScrollEventCapabilities>;
+  function startScrollWatch(): void {
+    if (!offScroll && scrollPlatform.onScroll) {
+      offScroll = scrollPlatform.onScroll.call(platform, invalidateLayout);
+    }
+  }
+  function stopScrollWatch(): void {
+    offScroll?.();
+    offScroll = undefined;
+  }
+
   const offStart = subscribe(dnd, 'start', ({ op }) => {
+    activeOperationCount++;
+    invalidateLayout();
+    startScrollWatch();
     const lists = readLists();
     const located = locate(op.sourceId, lists);
     if (located) {
@@ -477,6 +518,11 @@ function createSortableCore<
     }
   });
   const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
+    activeOperationCount = Math.max(0, activeOperationCount - 1);
+    if (activeOperationCount === 0) {
+      stopScrollWatch();
+      invalidateLayout();
+    }
     const origin = origins.get(op.pointerId);
     origins.delete(op.pointerId);
     if (origin && reason === 'cancel') {
@@ -502,7 +548,7 @@ function createSortableCore<
   const keyboardNavigation = keyboardStrategy?.createNavigation({
     axis,
     readLists,
-    emitLists,
+    emitLists: commitLists,
     locate: (itemId) => locate(itemId, readLists()),
     hasListDroppable: (listId) => listDroppables.has(listId),
     listRect: (listId) => {
@@ -584,9 +630,15 @@ function createSortableCore<
       return droppable;
     },
     [Symbol.dispose]() {
+      offDraggable();
+      offDroppable();
+      offHandles();
+      offLayoutChange();
       offStart();
       offFinish();
       offOver();
+      stopScrollWatch();
+      invalidateLayout();
     },
   };
 }

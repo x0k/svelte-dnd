@@ -42,7 +42,9 @@ const dnd = createDnd({
 });
 ```
 
-`layoutRectOf` is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability.
+`layoutRectOf` is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability. It ignores in-flight CSS transforms, subtracts ancestor scrolling and intersects the box with clipping ancestors' padding boxes (`overflow` other than `visible`), collapsing fully clipped boxes to zero size. Fixed elements escape ancestor clips unless a transformed/filtered/contained ancestor establishes their containing block; absolutely positioned elements are clipped only from their containing block outward.
+
+The sortable preset caches measured layout rects for the duration of a drag. It clears that cache on `refreshDrag`, list mutations, registry attachment changes, and — when the platform provides the optional `ScrollEventCapabilities` `onScroll` — scroll events.
 
 ## Capability groups
 

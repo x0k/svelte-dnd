@@ -11,7 +11,6 @@ export {
   platformOf,
   status,
   subscribe,
-  subscribeRegistry,
 } from './dnd.ts';
 export {
   currentPointOf,
@@ -71,8 +70,6 @@ export type {
   DroppableOptions,
   Entity,
   EntityAttachment,
-  RegistryEvent,
-  RegistryListener,
 } from './entities.ts';
 export type {
   DragOperation,

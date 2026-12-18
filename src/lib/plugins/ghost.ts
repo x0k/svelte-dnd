@@ -87,11 +87,18 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
         'box-sizing': 'border-box',
         width: `${opShape.width}px`,
         height: `${opShape.height}px`,
+        transform: 'none',
         'pointer-events': 'none',
         'z-index': String(options.zIndex ?? 9999),
       });
       platform.addClasses(clone, extraClasses);
       platform.appendChild(portal, clone);
+
+      // Fixed positioning is relative to the viewport, unless an ancestor
+      // of the portal (or the portal itself) establishes a containing
+      // block (transform, filter, contain, …). Measure the clone's origin
+      // before translating it so it still tracks viewport pointer coords.
+      const origin = platform.rectOf(clone);
 
       // Keep the point where the element was grabbed under the pointer.
       const grabX = pos.initial.x - opShape.left;
@@ -99,7 +106,7 @@ export function ghost(options: GhostPluginOptions = {}): GhostPlugin {
       const applyPosition = () => {
         const current = currentPointOf(op);
         platform.setStyles(clone, {
-          transform: `translate3d(${current.x - grabX}px, ${current.y - grabY}px, 0)`,
+          transform: `translate3d(${current.x - grabX - origin.left}px, ${current.y - grabY - origin.top}px, 0)`,
         });
       };
       applyPosition();

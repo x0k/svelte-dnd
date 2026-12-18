@@ -326,6 +326,7 @@ export function refreshDrag<Data, Plat extends AnyPlatform>(
     if (op[STATE].stopping) {
       return;
     }
+    state.emit({ type: 'layoutChange', op, event });
     syncTarget(dnd, state, op, event);
   });
 }
@@ -391,6 +392,7 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
 
   try {
     if (!opts.canceled && sourceEntity) {
+      state.emit({ type: 'layoutChange', op, event: opts.event });
       targetEntity = state.resolveTargetOption(dnd, op);
     }
 
