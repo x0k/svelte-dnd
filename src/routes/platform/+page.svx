@@ -56,6 +56,7 @@ Beyond the core port, platform capabilities are small capability groups in the c
 | `ScrollEventCapabilities` + `WheelEventCapabilities` + `WheelScrollCapabilities` + `ContainmentCapabilities` | `dragScroll` |
 | `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
 | `CloneCapabilities` + `RootElementCapabilities` + `AttributeTraversalCapabilities` + `ClassCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` + `AttributeWriteCapabilities` | `ghost` |
+| `AttributeReadCapabilities` (for restoring prior values) + `AttributeWriteCapabilities` | `dragState` |
 | `ScrollCapabilities` | `autoscroll` |
 | `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
 

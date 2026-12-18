@@ -22,6 +22,7 @@ import {
 import * as platform from './platforms/dom.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
+import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
 import {
   keyboardAnnouncements,
@@ -309,6 +310,15 @@ test('createDnd type inference', () => {
   createDnd({ platform: minimalPlatform, plugins: [keyboardSensor()] });
   // @ts-expect-error ghost requires its feedback/attribute capability groups
   createDnd({ platform: minimalPlatform, plugins: [ghost()] });
+  // Drag-state plugin requires attribute read/write capabilities and
+  // accepts custom attribute and value names.
+  createDnd({
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [dragState({ sourceAttribute: 'data-custom-drag' })],
+  });
+  // @ts-expect-error dragState requires attribute read/write capabilities
+  createDnd({ platform: minimalPlatform, plugins: [dragState()] });
   // @ts-expect-error autoscroll requires ScrollCapabilities
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
 

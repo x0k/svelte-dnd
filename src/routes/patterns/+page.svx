@@ -113,6 +113,22 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
   });
   ```
 
+- **CSS drag-state styling:** `dragState()` from `@x0k/svelte-dnd/plugins/drag-state` writes opt-in attributes on consumer elements: `data-drag-state` (`dragging`, then `dropping` or `canceling` while delivered) on the active source and `data-drop-state="over"` on the current drop target. Attribute and value names are configurable; prior values are restored on finish/disposal, consumer changes made while active are left alone, and shared elements are refcounted across concurrent drags.
+
+  ```ts
+  import { createDnd, itemType } from '@x0k/svelte-dnd';
+  import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
+  import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+
+  const dnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [pointerSensor(), dragState()],
+  });
+  ```
+
+  Style with `[data-drag-state="dragging"]`, `[data-drag-state="dropping"]`, `[data-drag-state="canceling"]` and `[data-drop-state="over"]`.
+
 ## Behavior notes
 
 - Escape and contextmenu cancel **all** concurrent drags.

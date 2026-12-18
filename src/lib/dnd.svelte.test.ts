@@ -61,6 +61,7 @@ import type {
 } from './core/index.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
+import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
 import {
   keyboardAnnouncements,
@@ -4948,6 +4949,145 @@ describe('dnd', () => {
 
     dnd[Symbol.dispose]();
     portal.remove();
+  });
+
+  it('should expose and restore drag state attributes across the lifecycle', () => {
+    const { dnd, sourceEl, targetEl, dispose } = setup([dragState()]);
+    sourceEl.setAttribute('data-drag-state', 'idle');
+    targetEl.setAttribute('data-drop-state', 'rest');
+    const seen: Record<string, [string | null, string | null]> = {};
+    subscribe(dnd, 'start', () => {
+      seen.start = [
+        sourceEl.getAttribute('data-drag-state'),
+        targetEl.getAttribute('data-drop-state'),
+      ];
+    });
+    subscribe(dnd, 'over', () => {
+      seen.over = [
+        sourceEl.getAttribute('data-drag-state'),
+        targetEl.getAttribute('data-drop-state'),
+      ];
+    });
+    subscribe(dnd, 'beforeDrop', () => {
+      seen.beforeDrop = [
+        sourceEl.getAttribute('data-drag-state'),
+        targetEl.getAttribute('data-drop-state'),
+      ];
+    });
+    subscribe(dnd, 'drop', () => {
+      seen.drop = [
+        sourceEl.getAttribute('data-drag-state'),
+        targetEl.getAttribute('data-drop-state'),
+      ];
+    });
+    subscribe(dnd, 'finish', () => {
+      seen.finish = [
+        sourceEl.getAttribute('data-drag-state'),
+        targetEl.getAttribute('data-drop-state'),
+      ];
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(sourceEl.getAttribute('data-drag-state')).toBe('dragging');
+    expect(targetEl.getAttribute('data-drop-state')).toBe('rest');
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(sourceEl.getAttribute('data-drag-state')).toBe('dragging');
+    expect(targetEl.getAttribute('data-drop-state')).toBe('over');
+    stopDrag(dnd, 1);
+
+    expect(seen).toEqual({
+      start: ['dragging', 'rest'],
+      over: ['dragging', 'over'],
+      beforeDrop: ['dropping', 'over'],
+      drop: ['dropping', 'over'],
+      finish: ['idle', 'rest'],
+    });
+    expect(sourceEl.getAttribute('data-drag-state')).toBe('idle');
+    expect(targetEl.getAttribute('data-drop-state')).toBe('rest');
+    dispose();
+  });
+
+  it('should support custom drag state options, cancel states and concurrent target refs', () => {
+    const { dnd, sourceEl, targetEl, dispose } = setup([
+      dragState({
+        sourceAttribute: 'data-my-drag',
+        targetAttribute: 'data-my-drop',
+        dragging: 'active',
+        dropping: 'settling',
+        canceling: 'aborting',
+        over: 'hovered',
+      }),
+    ]);
+    const secondEl = document.createElement('div');
+    secondEl.style.cssText =
+      'position:absolute;left:0;top:100px;width:50px;height:50px;';
+    document.body.append(secondEl);
+    drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 2 }) }))(
+      secondEl
+    );
+
+    let canceling: string | null = null;
+    subscribe(dnd, 'cancel', () => {
+      canceling = sourceEl.getAttribute('data-my-drag');
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    startDrag(dnd, {
+      pointerId: 2,
+      sourceId: 'other',
+      point: { x: 10, y: 110 },
+      shape: { left: 0, top: 100, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    moveDrag(dnd, 2, { x: 250, y: 250 });
+    expect(sourceEl.getAttribute('data-my-drag')).toBe('active');
+    expect(targetEl.getAttribute('data-my-drop')).toBe('hovered');
+
+    stopDrag(dnd, 1, { canceled: true });
+    expect(canceling).toBe('aborting');
+    expect(sourceEl.hasAttribute('data-my-drag')).toBe(false);
+    // The other operation still holds the shared target's state.
+    expect(targetEl.getAttribute('data-my-drop')).toBe('hovered');
+    stopDrag(dnd, 2, { canceled: true });
+    expect(targetEl.hasAttribute('data-my-drop')).toBe(false);
+
+    // A consumer change made while held is not clobbered on restoration.
+    startDrag(dnd, {
+      pointerId: 3,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    const offConsumerCancel = subscribe(dnd, 'cancel', () => {
+      sourceEl.setAttribute('data-my-drag', 'app-owned');
+    });
+    stopDrag(dnd, 3, { canceled: true });
+    offConsumerCancel();
+    expect(sourceEl.getAttribute('data-my-drag')).toBe('app-owned');
+    sourceEl.removeAttribute('data-my-drag');
+
+    secondEl.remove();
+    dispose();
+  });
+
+  it('should validate drag state options in development', () => {
+    expect(() => dragState({ sourceAttribute: '' })).toThrow(
+      /dragState sourceAttribute/
+    );
+    expect(() => dragState({ over: '' })).toThrow(/dragState over/);
+    expect(() =>
+      dragState({ sourceAttribute: 'data-same', targetAttribute: 'data-same' })
+    ).toThrow(/sourceAttribute and targetAttribute must differ/);
   });
 
   const setupAutoscroll = (
