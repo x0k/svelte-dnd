@@ -8,7 +8,7 @@ The function API composes into components without any library-provided component
 
 ```svelte
 <script lang="ts">
-  import { drag, drop, isDragged } from '@x0k/svelte-dnd';
+  import { drag, drop, isDisabled, isDragged } from '@x0k/svelte-dnd';
   import type { AnyPlatform } from '@x0k/svelte-dnd';
   import type { SortableList } from '@x0k/svelte-dnd/sortable';
 
@@ -16,15 +16,26 @@ The function API composes into components without any library-provided component
     id: string;
     label: string;
     locked?: boolean;
+    disabled?: boolean;
   }
 
   let { sortable, item }: { sortable: SortableList<Item, AnyPlatform>; item: Item } =
     $props();
-  const entities = $derived(sortable.item(item));
+  const entities = $derived(
+    sortable.item(item, {
+      locked: () => item.locked ?? false,
+      disabled: () => item.disabled ?? false,
+    })
+  );
+  const dragDisabled = $derived(isDisabled(entities.draggable));
+  const dropDisabled = $derived(isDisabled(entities.droppable));
 </script>
 
 <div
   class:dragged={isDragged(entities.draggable)}
+  class:locked={dragDisabled && !dropDisabled}
+  class:disabled={dropDisabled}
+  aria-disabled={dragDisabled ? 'true' : undefined}
   {@attach drag(entities.draggable)}
   {@attach drop(entities.droppable)}
 >
@@ -32,7 +43,9 @@ The function API composes into components without any library-provided component
 </div>
 ```
 
-Parents just render `<SortableRow {sortable} {item} />` per item in a keyed `{#each}`. Monitors are plain subscriptions — inline one as an attachment, or scope it with `$effect`:
+Parents render `<SortableRow {sortable} {item} />` per item in a keyed `{#each}`. Pass `locked` and `disabled` as lazy readers so state changes take effect without recreating descriptors; `isDisabled` reads them lazily for styling and `aria-disabled`. A locked item cannot be dragged but remains a valid drop target; a disabled item neither drags nor receives drops. Keep one element per item and avoid `out:` transitions, so removed items detach promptly and stop being measured or targeted.
+
+Monitors are plain subscriptions — inline one as an attachment, or scope it with `$effect`:
 
 ```svelte
 <script lang="ts">
@@ -76,6 +89,29 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
 - **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onEnter`/`onMove` from `positionOf(op).current` and `elementOf(target)`, and store it keyed by `op` in `$state`; branch on that captured value in `onDrop`. Prefer this over recomputing from DOM rects in `onDrop` — the layout may have changed (for example if you flush `onBeforeDrop` updates with `flushSync()` before `onDrop`). Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
 - **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
 - **Type-filtered drops**: write the narrowing as an `accepts` type-guard predicate (narrowing to `Draggable<Accepted, …>`) — the predicate carries the narrower payload type into `onDrop`'s `data` (no type arguments needed); `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
+- **Sortable bounds and drop-out recipes:** clamp the dragged shape inside a board with the `restrictToBounds` modifier, keep the last target/preview with `sticky: true`, and remove on release outside every list with `removeOnDropOut: true`. With both options, drop-out wins outside bounds; a real target hit still wins; explicit Escape/`canceled: true` restores; keyboard drags use list navigation and never trigger these pointer fallbacks.
+
+  ```ts
+  import { createDnd, itemType } from '@x0k/svelte-dnd';
+  import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
+  import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+  import { createSortableList } from '@x0k/svelte-dnd/sortable';
+
+  const dnd = createDnd({
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [pointerSensor()],
+    modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
+  });
+  const sortable = createSortableList(dnd, {
+    items: () => items,
+    onItemsChange: (next) => {
+      items = next;
+    },
+    sticky: true,
+    removeOnDropOut: true,
+  });
+  ```
 
 ## Behavior notes
 

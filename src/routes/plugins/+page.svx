@@ -39,18 +39,24 @@ const dnd = createDnd({
 - **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document); after scrolling, active drags are refreshed under the stationary pointer.
 
 All built-in plugins are platform-generic: core exposes small capability groups in its platform types, and each plugin composes its own platform requirement from exactly the groups it uses (pointer/key subscriptions, attribute/text/focus helpers, feedback operations, scrolling, announcements — on top of the core `Platform`), reading them via `platformOf(dnd)`. Star-importing `platforms/dom` satisfies every group; a cherry-picked platform must carry the groups its plugins require, which `createDnd` checks at compile time. Sensors hand normalized gestures (`PointerGesture` / `KeyGesture`) to plugin code and forward the platform's native event (a `PointerEvent` for DOM) opaquely as the `event` of move/drop payloads.
-- **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')` and `snapToGrid(size)` from `@x0k/svelte-dnd/lib/modifiers`.
+- **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')`, `snapToGrid(size)` and `restrictToBounds(bounds, gap?)` from `@x0k/svelte-dnd/lib/modifiers`. A modifier receives `(point, initial, shape)`, where `shape` is the dragged shape's activation rect (updated by `updateShape(op, shape)`), so bounds-aware modifiers can clamp the shape rather than only the pointer; two-argument modifiers remain compatible. `restrictToBounds` keeps the dragged shape's edges `gap / 2` inside `bounds` on both axes. `bounds` is a lazy `() => RectLike | undefined` getter evaluated per move (the point is left unchanged while it returns `undefined`), so it can follow scrolling, resizing or conditional bounds. Its options are validated in development.
 
 ```ts
 import { createDnd, createDraggable, itemType } from '@x0k/svelte-dnd';
-import { restrictToAxis, snapToGrid } from '@x0k/svelte-dnd/lib/modifiers';
+import {
+  restrictToAxis,
+  restrictToBounds,
+  snapToGrid,
+} from '@x0k/svelte-dnd/lib/modifiers';
+
+const bounds = { left: 0, top: 0, width: 800, height: 600 };
 
 // Context-level: applies to every drag in this context.
 const dnd = createDnd({
   platform,
   plugins: [],
   itemType: itemType<Item>(),
-  modifiers: [snapToGrid(16)],
+  modifiers: [snapToGrid(16), restrictToBounds(() => bounds, 12)],
 });
 
 // Per-draggable: applied after the context-level modifiers.

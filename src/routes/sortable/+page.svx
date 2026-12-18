@@ -48,6 +48,31 @@ const listDroppable = sortable.list('backlog');
 
 `sortable.item(item)` returns the `{ draggable, droppable }` pair to attach in your `{#each}`; each call returns fresh descriptors, and binding them replaces the current registrations for that item id (so repeated renders pick up fresh options with no disposal step). Placement is midpoint-precise and live by default (`live: false` for drop-only), measured from layout boxes clipped to overflow ancestors, so scrolled-away items are not targets. Measured layout rects are cached while a drag is active and invalidated on scroll events, list/registry mutations and `refreshDrag` (use it after changing layout under a stationary pointer). A cancel restores only the canceled drag's item to its original list and index, so concurrent sortable drags' reorders are preserved.
 
+## Behavior options
+
+Both factories accept these common options alongside `items`/`lists`:
+
+- `axis?: 'x' | 'y'` (default `'y'`) — layout axis for midpoint insertion and keyboard navigation.
+- `live?: boolean` (default `true`) — reorder live while dragging; with `false`, place only on drop.
+- `sticky?: boolean` (default `false`) — keep the last sortable target (and live placement) when the pointer leaves every target; releasing there drops at that retained target. With `live: false`, the retained drop places at the last hovered point instead of the exit point. Retention clears when the target becomes disabled, is detached or replaced, disappears from the lists, or rejects the drag; a real target hit always wins, and keyboard drags never use retention.
+- `removeOnDropOut?: boolean` (default `false`) — a non-canceled release outside every list's measured bounds removes the dragged item instead of cancelling. Explicit cancellation (Escape, `stopDrag(..., { canceled: true })`) still restores it. The source item's droppable must be attached. When combined with `sticky`, drop-out wins outside list bounds; real target hits still win, and keyboard drags do not use drop-out removal.
+
+`removeOnDropOut` measures each list from its `sortable.list(listId)` container when attached, otherwise from the union of its attached item layout rects; the dragged shape's edges must intersect at least one list's bounds to count as inside.
+
+`sortable.item(item, options?)` accepts optional lazy state readers:
+
+- `locked?: () => boolean` — prevents dragging the item (pointer and keyboard pickup treat its draggable as disabled) while keeping it a valid drop target.
+- `disabled?: () => boolean` — prevents dragging the item and receiving drops.
+
+Both readers are evaluated on every eligibility check, so toggling state takes effect without recreating descriptors. The preset does not style or annotate the element itself; use `isDisabled(entities.draggable)` / `isDisabled(entities.droppable)` to style rows and set `aria-disabled` as needed.
+
+## Rules and assumptions
+
+- **Keyed, stable string ids.** Render with `{#each items as item (item.id)}` (and key each list's items by id in multi-list mode). The preset looks up live items and resolves placement from `items()`/`lists()` on every move, so ids must be unique in the sortable context and must not change mid-drag.
+- **One element per item.** Attach both `drag(entities.draggable)` and `drop(entities.droppable)` to the same item element and render that element once per keyed item. The preset measures it as both source and target, and uses attached item rects for list bounds and keyboard geometry.
+- **No `out:` transitions on sortable items.** Avoid Svelte `out:` transitions or other effects that keep a removed item's element attached. While the element remains attached and registered it can still be measured as a target and affects list bounds; `layoutRectOf` ignores transforms, but cannot know an item is logically gone until its attachment is removed.
+- **Reserved droppable ids.** The preset owns `sortable-item:<itemId>` and `sortable-list:<listId>`; attaching a consumer droppable with one of those ids throws.
+
 ## Keyboard navigation
 
 Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance to `keyboardSensor({ navigation: keyboard })` (for key handling and announcements) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and roving tabindex.

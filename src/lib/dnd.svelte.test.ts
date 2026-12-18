@@ -40,7 +40,11 @@ import {
   updateShape,
 } from './core/index.ts';
 import { closestCenter, rectIntersection } from './helpers/collision.ts';
-import { restrictToAxis, snapToGrid } from './helpers/modifiers.ts';
+import {
+  restrictToAxis,
+  restrictToBounds,
+  snapToGrid,
+} from './helpers/modifiers.ts';
 import * as platform from './platforms/dom.ts';
 import { resolveTarget, layoutRectOf } from './platforms/dom.ts';
 
@@ -1444,6 +1448,40 @@ describe('dnd', () => {
     moveDrag(dnd, 1, { x: 260, y: 240 });
     expect(currentPointOf(op)).toEqual({ x: 300, y: 200 });
     stopDrag(dnd, 1);
+    dnd[Symbol.dispose]();
+  });
+
+  it('should clamp dragged shape edges inside bounds via restrictToBounds', () => {
+    const dnd = createDnd({
+      plugins: [],
+      platform,
+      modifiers: [
+        restrictToBounds(
+          () => ({ left: 0, top: 0, width: 200, height: 200 }),
+          20
+        ),
+      ],
+    });
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'x',
+      point: { x: 100, y: 100 },
+      shape: { left: 50, top: 50, width: 50, height: 50 },
+    });
+    // Gap/2 = 10: left edge stays >= 10 and right edge <= 190.
+    moveDrag(dnd, 1, { x: -100, y: -100 });
+    expect(currentPointOf(op)).toEqual({ x: 60, y: 60 });
+    moveDrag(dnd, 1, { x: 500, y: 500 });
+    expect(currentPointOf(op)).toEqual({ x: 190, y: 190 });
+
+    // updateShape feeds the new activation shape into the modifier.
+    updateShape(op, { left: 0, top: 0, width: 100, height: 100 });
+    moveDrag(dnd, 1, { x: -100, y: -100 });
+    expect(currentPointOf(op)).toEqual({ x: 110, y: 110 });
+    moveDrag(dnd, 1, { x: 500, y: 500 });
+    expect(currentPointOf(op)).toEqual({ x: 190, y: 190 });
+
+    stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
   });
 

@@ -12,8 +12,8 @@ The barrel (`@x0k/svelte-dnd`) exports the core, including the default targeting
 | `@x0k/svelte-dnd/platforms/renderer` | `createRendererPlatform(renderer, options)` for Svelte custom renderers; types `RendererPlatformOptions`, `RendererPlatform`, `PointerGestureOf` |
 | `@x0k/svelte-dnd/lib/collision` | `rectContains`, `rectIntersection`, `closestCenter`, geometry helpers |
 | `@x0k/svelte-dnd/lib/list` | Immutable `moveItem`, `insertItem`, `removeItem` |
-| `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis('x' \| 'y')`, `snapToGrid(size)` |
-| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableKeyboard`; types `SortableKeyboard`, `SortableKeyboardOptions`, `SortableKeyboardHost` |
+| `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis('x' \| 'y')`, `snapToGrid(size)`, `restrictToBounds(bounds, gap?)`; type `DragModifier` |
+| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableKeyboard`; types `SortableList`, `SortableLists`, `SortableCommonOptions`, `SortableItemOptions`, `SortableKeyboard`, `SortableKeyboardOptions`, `SortableKeyboardHost` |
 | `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor` |
 | `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` (scroll/wheel retargeting during drags) |
 | `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `keyboardAnnouncements`; types `KeyboardSensorOptions`, `KeyboardTrigger`, `KeyboardSensorPlugin`, `KeyboardAnnouncements`, `KeyboardAnnouncementsOptions`, `KeyboardMessages`, `KeyboardMessage`, `KeyboardNavigation`, `KeyboardNavigationSource`, `KeyboardNavigationHandle`, `KeyboardNavigationOperation`, `KeyboardPosition`, `KeyboardRovingGroup` |
@@ -52,7 +52,7 @@ if (status(dnd) === 'dragging') {
 
 | Function | Description |
 | --- | --- |
-| `createDnd(options)` | Create a context. Options: `platform` (required — see the Platform page; its `resolveTarget` capability is the targeting strategy), `plugins` (optional array, defaults to `[]`), `itemType`, `modifiers`. Prefer `itemType` to pin the payload type while the platform type is inferred. |
+| `createDnd(options)` | Create a context. Options: `platform` (required — see the Platform page; its `resolveTarget` capability is the targeting strategy), `plugins` (optional array, defaults to `[]`), `itemType`, `modifiers` (see Modifiers below). Prefer `itemType` to pin the payload type while the platform type is inferred. |
 | `dnd[Symbol.dispose]()` | Cancel active drags, clear all registrations/attachment state, and run plugin cleanups. Idempotent; works with `using`. |
 | `status(dnd)` | `'idle' \| 'dragging'` (reactive). |
 | `operations(dnd)` / `operation(dnd)` | All active operations / the first one. |
@@ -99,7 +99,7 @@ const droppable = createDroppable(dnd, {
 | `dragHandle(entity)` | Attachment binding a handle element (several handles on different elements are allowed; may live outside the draggable's subtree). A node can carry at most one live handle attachment (a second throws). Handle state is keyed by draggable id, so it survives descriptor replacement. |
 | `elementOf` / `handleOf` / `handlesOf` / `payloadOf` | Entity reads. They resolve the currently registered entity by id when present (falling back to the descriptor), so stale references observe current state/options. `data` and drop payloads are the live values returned by `data()`, passed by reference. |
 | `isDragged(e)` / `isOver(e)` | Reactive predicates for templates. |
-| `isDisabled(e)` | Disabled state, read lazily from options. |
+| `isDisabled(e)` | Disabled state, read lazily from options (for sortable items, `locked` disables the draggable while keeping the droppable enabled; `disabled` disables both). |
 | `accepts(droppable, draggable)` | Targeting eligibility right now (attached per the platform's `isAttached`, enabled, `accepts` passes) — not the hit test. |
 
 Hooks receive one context object:
@@ -120,3 +120,17 @@ On a successful drop, source `onBeforeDrop` runs and then target `onDrop` runs s
 `finish` is guaranteed even if a hook throws — the error then propagates to the caller/sensor, and the `finish` reason reflects the actual outcome (`'drop'` only once drop delivery has begun). Reentrant `stopDrag` / `moveDrag` for an operation that is already stopping are ignored.
 
 Descriptors have no disposal lifecycle and creating one does not register it; only attachments register entities. A node may carry at most one live attachment per kind (`drag`, `drop`, `dragHandle`), so a second live attachment to the same node throws. Detaching an attachment unregisters it and frees the node without immediately canceling active operations — the next move/stop resolves by id, so a missing source cancels the drag and a detached-then-rebound replacement descriptor continues it. Context disposal (`dnd[Symbol.dispose]()`) stops active operations first. Teardown has no error isolation: a throwing hook or plugin cleanup propagates and remaining teardown may not run.
+
+### Modifiers
+
+`DragModifier` is `(point, initial, shape) => Point`, where `initial` is the activation point and `shape` is the dragged shape's activation rect (updated by `updateShape(op, shape)`). Context `modifiers` run first, then the source draggable's, each receiving the previous modifier's result.
+
+- `restrictToAxis('x' | 'y')` — locks movement to the other axis through the activation point.
+- `snapToGrid(size)` — rounds the move point to a grid of `size` px.
+- `restrictToBounds(bounds, gap = 0)` — keeps the dragged shape's edges `gap / 2` inside `bounds` on both axes. `bounds` is a lazy `() => RectLike | undefined` getter evaluated per move; the point is returned unchanged while it returns `undefined`. Options are validated in development.
+
+### Sortable
+
+`createSortableList(dnd, { items, onItemsChange, ...options })` and `createSortableLists(dnd, { lists, onListsChange, ...options })` accept `axis`, `live`, `sticky`, `removeOnDropOut` and `keyboard` as common options. `sortable.item(item, { locked?, disabled? }?)` returns fresh draggable/droppable descriptors; `locked` and `disabled` are lazy readers (`locked` blocks dragging while remaining a drop target; `disabled` blocks dragging and receiving drops). `sortable.list(listId)` returns a list container droppable in multi-list mode. `sortable[Symbol.dispose]()` unsubscribes tracking and cancel-restore handlers; call it before disposing the context.
+
+`sticky` retains the last target and live preview outside droppables (real target hits win; `live: false` drops at the last hovered point). `removeOnDropOut` removes the item on non-canceled release outside every list's measured bounds (explicit cancellation restores it; real target hits win; takes precedence over `sticky` outside bounds). Both fallbacks are pointer-only and never apply to keyboard drags. Render sortable items in a keyed `{#each}` with stable unique string ids, one element per item carrying both `drag` and `drop` attachments, and no `out:` transitions (removed elements must detach so they stop being measured/targeted). The preset reserves `sortable-item:<itemId>` and `sortable-list:<listId>` droppable ids. See the Sortable and Patterns pages for examples.

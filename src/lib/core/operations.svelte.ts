@@ -154,12 +154,12 @@ function syncTarget<Data, Plat extends AnyPlatform>(
 ): void {
   const opState = op[STATE];
   const sourceEntity = state.draggables.get(op.sourceId);
-  const next = state.resolveTargetOption(dnd, op);
-  const nextId = next?.id;
   const prev =
     opState.targetId !== undefined
       ? state.droppables.get(opState.targetId)
       : undefined;
+  const next = state.resolveTargetOption(dnd, op);
+  const nextId = next?.id;
   if (opState.targetId !== nextId) {
     if (sourceEntity && prev) {
       prev[STATE].options.onLeave?.({
@@ -291,11 +291,11 @@ export function moveDrag<Data, Plat extends AnyPlatform>(
     // point before it is stored, so collision and feedback see it.
     let transformed = point;
     for (const modifier of state.modifiers) {
-      transformed = modifier(transformed, opState.initial);
+      transformed = modifier(transformed, opState.initial, opState.shape);
     }
     for (const modifier of sourceEntity?.[STATE].options.modifiers ??
       EMPTY_MODIFIERS) {
-      transformed = modifier(transformed, opState.initial);
+      transformed = modifier(transformed, opState.initial, opState.shape);
     }
     opState.current.x = transformed.x;
     opState.current.y = transformed.y;

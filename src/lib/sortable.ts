@@ -1,5 +1,8 @@
+import { DEV } from 'esm-env';
+
 import { PACKAGE_NAME } from './constants.ts';
 import {
+  collisions,
   createDraggable,
   createDroppable,
   currentPointOf,
@@ -7,7 +10,10 @@ import {
   droppables,
   elementOf,
   moveDrag,
+  operations,
   platformOf,
+  positionOf,
+  shapeOf,
   subscribe,
   type AnyPlatform,
   type Dnd,
@@ -24,7 +30,8 @@ import {
   closestCenter,
   insertionIndex,
   rectContains,
-  type CollisionDetector,
+  type CollisionInput,
+  type Point,
   type Rect,
 } from './helpers/collision.ts';
 import {
@@ -132,6 +139,34 @@ export interface SortableCommonOptions {
    * concurrent reorders.
    */
   live?: boolean;
+  /**
+   * Keep the last sortable target (and the live placement) when the pointer
+   * leaves all sortable targets; releasing then drops at that last position.
+   * With `live: false` the item is placed at the last hovered point on
+   * release. Disabled, detached, replaced, removed or rejecting targets
+   * are still cleared. Default `false` clears the preview (live) and
+   * cancels when released outside.
+   */
+  sticky?: boolean;
+  /**
+   * Remove the dragged item on a non-canceled release outside every list's
+   * measured bounds, instead of cancelling (also taking precedence over
+   * `sticky` outside those bounds). Explicit cancellation (Escape,
+   * `stopDrag(..., { canceled: true })`) still restores the item. Default
+   * `false`. Requires the source item's droppable to be attached.
+   */
+  removeOnDropOut?: boolean;
+}
+
+/**
+ * Optional behavior for a sortable item, read lazily on every check so state
+ * changes apply without recreating descriptors: `locked` prevents dragging
+ * it while keeping it a valid drop target; `disabled` prevents dragging and
+ * receiving drops (style or mark it `aria-disabled` yourself).
+ */
+export interface SortableItemOptions {
+  locked?: () => boolean;
+  disabled?: () => boolean;
 }
 
 /**
@@ -152,9 +187,13 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
    * The draggable/droppable pair for an item — attach both in your
    * template (`{@attach drag(entities.draggable)}`,
    * `{@attach drop(entities.droppable)}`). Returns fresh descriptors on
-   * every call; reattaching replaces the item's registrations.
+   * every call; reattaching replaces the item's registrations. Pass
+   * `options` for lazy locked/disabled behavior.
    */
-  item(item: Item): {
+  item(
+    item: Item,
+    options?: SortableItemOptions
+  ): {
     draggable: Draggable<Item, Item, Plat>;
     droppable: Droppable<Item, Item, Plat>;
   };
@@ -248,6 +287,27 @@ function createSortableCore<
   type El = PlatformElement<Plat>;
   const axis = common.axis ?? 'y';
   const live = common.live ?? true;
+  const sticky = common.sticky ?? false;
+  const removeOnDropOut = common.removeOnDropOut ?? false;
+  const FALLBACK_SCORE = Number.MAX_SAFE_INTEGER;
+  // Reentrancy guard for fallback detectors probing whether any real target
+  // exists: during the probe, this sortable's fallbacks return `null`.
+  let probingRealTargets = false;
+  if (DEV) {
+    if (common.sticky !== undefined && typeof common.sticky !== 'boolean') {
+      throw new Error(
+        `${PACKAGE_NAME}: sortable option "sticky" must be a boolean`
+      );
+    }
+    if (
+      common.removeOnDropOut !== undefined &&
+      typeof common.removeOnDropOut !== 'boolean'
+    ) {
+      throw new Error(
+        `${PACKAGE_NAME}: sortable option "removeOnDropOut" must be a boolean`
+      );
+    }
+  }
 
   // Method call on the platform object (preserves `this` for method-style
   // platforms).
@@ -338,7 +398,8 @@ function createSortableCore<
   function placeFromHover(
     draggedId: string,
     hoveredItemId: string,
-    op: DragOperation<Item, Plat>
+    op: DragOperation<Item, Plat>,
+    point: Point = currentPointOf(op)
   ): void {
     const lists = readLists();
     const [hovered, draggedLocated] = locatePair(
@@ -348,7 +409,7 @@ function createSortableCore<
     );
     const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
-      place(draggedId, targetListId, op, lists, draggedLocated);
+      place(draggedId, targetListId, op, point, lists, draggedLocated);
     }
   }
 
@@ -356,6 +417,7 @@ function createSortableCore<
     draggedId: string,
     targetListId: string,
     op: DragOperation<Item, Plat>,
+    point: Point = currentPointOf(op),
     lists: Record<string, readonly Item[]> = readLists(),
     prelocated?: { listId: string; item: Item }
   ): void {
@@ -387,7 +449,7 @@ function createSortableCore<
         rects.push(layoutRectOf(el));
       }
     }
-    const index = insertionIndex(currentPointOf(op), rects, axis);
+    const index = insertionIndex(point, rects, axis);
     const beforeId = candidates[index]?.id;
     if (sourceListId === targetListId) {
       const next = moveItem(targetItems, draggedId, beforeId);
@@ -411,7 +473,9 @@ function createSortableCore<
   // droppables use `priority: 1` so they beat item droppables inside the
   // section regardless of registration order; placement still uses the same
   // `place()` math, and `isOver(list)` covers the whole column.
-  function makeDetect(getEl: () => El | undefined): CollisionDetector {
+  function makeDetect(
+    getEl: () => El | undefined
+  ): (input: CollisionInput) => number | null {
     return (input) => {
       const el = getEl();
       if (!el) {
@@ -460,7 +524,14 @@ function createSortableCore<
   // Original slot per pointer at drag start; restoring only the dragged
   // item preserves other concurrent drags' reorders.
   type Origin = { itemId: string; listId: string; index: number };
-  const origins = new Map<PointerId, Origin>();
+  type TargetToken = { readonly exists: () => boolean };
+  interface OperationTrack {
+    origin?: Origin;
+    /** Last resolved sortable target and its descriptor token. */
+    lastTarget?: { id: string; token: TargetToken };
+    lastHitPoint?: Point;
+  }
+  const tracks = new Map<PointerId, OperationTrack>();
 
   function restoreItem(origin: Origin): void {
     const lists = readLists();
@@ -486,6 +557,200 @@ function createSortableCore<
     });
   }
 
+  function removeDraggedItem(itemId: string): void {
+    const lists = readLists();
+    const located = locate(itemId, lists);
+    if (!located) {
+      return;
+    }
+    commitLists({
+      ...lists,
+      [located.listId]: removeItem(lists[located.listId]!, itemId),
+    });
+  }
+
+  function operationAt(point: Point): DragOperation<Item, Plat> | undefined {
+    for (const op of operations(dnd).values()) {
+      if (currentPointOf(op) === point) {
+        return op;
+      }
+    }
+    return undefined;
+  }
+
+  function listBounds(
+    listId: string,
+    items: readonly Item[]
+  ): Rect | undefined {
+    const listDroppable = listDroppables.get(listId);
+    const listEl = listDroppable ? elementOf(listDroppable) : undefined;
+    if (listEl && platform.isAttached(listEl)) {
+      const rect = layoutRectOf(listEl);
+      if (rect.right > rect.left && rect.bottom > rect.top) {
+        return rect;
+      }
+    }
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const item of items) {
+      const draggable = peekDraggable(item.id);
+      const el = draggable ? elementOf(draggable) : undefined;
+      if (!el || !platform.isAttached(el)) {
+        continue;
+      }
+      const rect = layoutRectOf(el);
+      if (rect.right <= rect.left || rect.bottom <= rect.top) {
+        continue;
+      }
+      left = Math.min(left, rect.left);
+      top = Math.min(top, rect.top);
+      right = Math.max(right, rect.right);
+      bottom = Math.max(bottom, rect.bottom);
+    }
+    return left === Infinity
+      ? undefined
+      : {
+          left,
+          top,
+          width: right - left,
+          height: bottom - top,
+          right,
+          bottom,
+        };
+  }
+
+  function isWithinListBounds(op: DragOperation<Item, Plat>): boolean {
+    const position = positionOf(op);
+    const shape = shapeOf(op);
+    const dx = position.current.x - position.initial.x;
+    const dy = position.current.y - position.initial.y;
+    const left = shape.left + dx;
+    const right = left + shape.width;
+    const top = shape.top + dy;
+    const bottom = top + shape.height;
+    const lists = readLists();
+    for (const listId in lists) {
+      const items = lists[listId];
+      if (!items) {
+        continue;
+      }
+      const bounds = listBounds(listId, items);
+      if (
+        bounds &&
+        left < bounds.right &&
+        right > bounds.left &&
+        top < bounds.bottom &&
+        bottom > bounds.top
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Pointer-driven release outside every list's measured bounds. */
+  function isDropOut(op: DragOperation<Item, Plat>): boolean {
+    return (
+      removeOnDropOut &&
+      !keyboardPointers.has(op.pointerId) &&
+      !isWithinListBounds(op)
+    );
+  }
+
+  /** The source item's droppable only acts as the drop-out removal target. */
+  function isDropOutTarget(
+    op: DragOperation<Item, Plat>,
+    targetId: string | undefined
+  ): boolean {
+    return targetId === `sortable-item:${op.sourceId}` && isDropOut(op);
+  }
+
+  /**
+   * Fallbacks must never outrank a real target, even one with a lower
+   * priority than the droppable providing the fallback. Probe all normal
+   * detectors with every sortable fallback disabled.
+   */
+  function hasRealTarget(op: DragOperation<Item, Plat>): boolean {
+    if (probingRealTargets) {
+      return false;
+    }
+    probingRealTargets = true;
+    try {
+      return collisions(dnd, op).length > 0;
+    } finally {
+      probingRealTargets = false;
+    }
+  }
+
+  /**
+   * The source item's droppable doubles as a fallback target outside every
+   * list, so releasing out there is a drop (removal) instead of a cancel.
+   * Real targets win; keyboard drags never use the fallback.
+   */
+  function dropOutFallbackScore(
+    input: CollisionInput,
+    itemId: string
+  ): number | null {
+    const op = operationAt(input.point);
+    if (!op || op.sourceId !== itemId || !isDropOut(op) || hasRealTarget(op)) {
+      return null;
+    }
+    return FALLBACK_SCORE;
+  }
+
+  /**
+   * Keeps the last resolved sortable target active after the pointer leaves
+   * every target. Only that target's current descriptor token may return the
+   * fallback, so replaced, removed or disabled targets clear, and real hits
+   * or `removeOnDropOut` still win.
+   */
+  function stickyFallbackScore(
+    input: CollisionInput,
+    token: TargetToken
+  ): number | null {
+    if (!sticky || probingRealTargets) {
+      return null;
+    }
+    const op = operationAt(input.point);
+    if (!op || keyboardPointers.has(op.pointerId)) {
+      return null;
+    }
+    const track = tracks.get(op.pointerId);
+    if (
+      !track?.origin ||
+      track.lastTarget?.token !== token ||
+      !token.exists() ||
+      isDropOut(op) ||
+      hasRealTarget(op)
+    ) {
+      return null;
+    }
+    return FALLBACK_SCORE;
+  }
+
+  /** Whether the pointer currently hits this target's normal detector. */
+  function isNormalHit(
+    op: DragOperation<Item, Plat>,
+    detect: (input: CollisionInput) => number | null
+  ): boolean {
+    return detect({ point: currentPointOf(op), shape: shapeOf(op) }) !== null;
+  }
+
+  function rememberStickyHit(
+    op: DragOperation<Item, Plat>,
+    id: string,
+    token: TargetToken
+  ): void {
+    const point = currentPointOf(op);
+    const track = tracks.get(op.pointerId);
+    if (track) {
+      track.lastTarget = { id, token };
+      track.lastHitPoint = { x: point.x, y: point.y };
+    }
+  }
+
   const offDraggable = subscribe(dnd, 'draggable', invalidateLayout);
   const offDroppable = subscribe(dnd, 'droppable', invalidateLayout);
   const offHandles = subscribe(dnd, 'handles', invalidateLayout);
@@ -509,13 +774,15 @@ function createSortableCore<
     startScrollWatch();
     const lists = readLists();
     const located = locate(op.sourceId, lists);
+    const track: OperationTrack = {};
     if (located) {
-      origins.set(op.pointerId, {
+      track.origin = {
         itemId: op.sourceId,
         listId: located.listId,
         index: located.index,
-      });
+      };
     }
+    tracks.set(op.pointerId, track);
   });
   const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
     activeOperationCount = Math.max(0, activeOperationCount - 1);
@@ -523,21 +790,27 @@ function createSortableCore<
       stopScrollWatch();
       invalidateLayout();
     }
-    const origin = origins.get(op.pointerId);
-    origins.delete(op.pointerId);
-    if (origin && reason === 'cancel') {
-      restoreItem(origin);
+    const track = tracks.get(op.pointerId);
+    tracks.delete(op.pointerId);
+    if (track?.origin && reason === 'cancel') {
+      restoreItem(track.origin);
     }
   });
-  // When the pointer leaves every droppable, revert this drag's item to its
-  // origin immediately; re-entering re-places it, and releasing cancels.
   const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
+    const track = tracks.get(op.pointerId);
+    if (
+      track?.lastTarget &&
+      track.lastTarget.id !== targetId &&
+      !isDropOutTarget(op, targetId)
+    ) {
+      track.lastTarget = undefined;
+      track.lastHitPoint = undefined;
+    }
     if (!live || targetId !== undefined || keyboardPointers.has(op.pointerId)) {
       return;
     }
-    const origin = origins.get(op.pointerId);
-    if (origin) {
-      restoreItem(origin);
+    if (track?.origin) {
+      restoreItem(track.origin);
     }
   });
 
@@ -573,8 +846,33 @@ function createSortableCore<
   });
 
   return {
-    item(item) {
+    item(item, options) {
+      if (DEV && options !== undefined) {
+        if (options === null || typeof options !== 'object') {
+          throw new Error(
+            `${PACKAGE_NAME}: sortable item options must be an object`
+          );
+        }
+        if (
+          options.locked !== undefined &&
+          typeof options.locked !== 'function'
+        ) {
+          throw new Error(
+            `${PACKAGE_NAME}: sortable item option "locked" must be a function`
+          );
+        }
+        if (
+          options.disabled !== undefined &&
+          typeof options.disabled !== 'function'
+        ) {
+          throw new Error(
+            `${PACKAGE_NAME}: sortable item option "disabled" must be a function`
+          );
+        }
+      }
       const itemId = item.id;
+      const locked = options?.locked;
+      const disabled = options?.disabled;
       const draggable = createDraggable(dnd, {
         id: itemId,
         // Resolve the live item by id so replaced objects stay fresh; a
@@ -588,23 +886,72 @@ function createSortableCore<
           }
           return current;
         },
+        disabled:
+          locked || disabled
+            ? () => (disabled?.() ?? false) || (locked?.() ?? false)
+            : undefined,
       });
       if (keyboardStrategy && keyboardNavigation) {
         keyboardStrategy.attach(draggable, keyboardNavigation);
       }
       const droppableId = `sortable-item:${itemId}`;
       assertDroppableIdFree(droppableId);
+      const normalDetect = makeDetect(() => elementOf(droppable));
+      const targetToken: TargetToken = {
+        exists: () => locate(itemId, readLists()) !== undefined,
+      };
       const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
         id: droppableId,
-        detect: makeDetect(() => elementOf(droppable)),
+        disabled,
+        detect: (input) => {
+          const normal = normalDetect(input);
+          if (normal !== null || probingRealTargets) {
+            return normal;
+          }
+          if (removeOnDropOut) {
+            const dropOut = dropOutFallbackScore(input, itemId);
+            if (dropOut !== null) {
+              return dropOut;
+            }
+          }
+          return stickyFallbackScore(input, targetToken);
+        },
         // onMove only: moveDrag also fires onMove after onEnter, and placing
         // twice in one synchronous stack would read misaligned DOM/state.
         onMove: ({ draggable: dragged, op }) => {
+          if (isDropOut(op)) {
+            return;
+          }
+          // A sticky fallback keeps the last real placement; skip placement
+          // while the pointer is outside this target's normal hit area.
+          if (sticky && !keyboardPointers.has(op.pointerId)) {
+            if (!isNormalHit(op, normalDetect)) {
+              return;
+            }
+            rememberStickyHit(op, droppableId, targetToken);
+          }
           if (live) {
             placeFromHover(dragged.id, itemId, op);
           }
         },
         onDrop: ({ draggable: dragged, op }) => {
+          if (isDropOut(op)) {
+            removeDraggedItem(dragged.id);
+            return;
+          }
+          if (
+            sticky &&
+            !keyboardPointers.has(op.pointerId) &&
+            !isNormalHit(op, normalDetect)
+          ) {
+            if (!live) {
+              const last = tracks.get(op.pointerId)?.lastHitPoint;
+              if (last) {
+                placeFromHover(dragged.id, itemId, op, last);
+              }
+            }
+            return;
+          }
           placeFromHover(dragged.id, itemId, op);
         },
       });
@@ -613,16 +960,52 @@ function createSortableCore<
     list(listId) {
       const droppableId = `sortable-list:${listId}`;
       assertDroppableIdFree(droppableId);
+      const normalDetect = makeDetect(() => elementOf(droppable));
+      const targetToken: TargetToken = {
+        exists: () => readLists()[listId] !== undefined,
+      };
       const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
         id: droppableId,
         priority: 1,
-        detect: makeDetect(() => elementOf(droppable)),
+        detect: (input) => {
+          const normal = normalDetect(input);
+          if (normal !== null || probingRealTargets) {
+            return normal;
+          }
+          return stickyFallbackScore(input, targetToken);
+        },
         onMove: ({ draggable: dragged, op }) => {
+          if (isDropOut(op)) {
+            return;
+          }
+          if (sticky && !keyboardPointers.has(op.pointerId)) {
+            if (!isNormalHit(op, normalDetect)) {
+              return;
+            }
+            rememberStickyHit(op, droppableId, targetToken);
+          }
           if (live) {
             place(dragged.id, listId, op);
           }
         },
         onDrop: ({ draggable: dragged, op }) => {
+          if (isDropOut(op)) {
+            removeDraggedItem(dragged.id);
+            return;
+          }
+          if (
+            sticky &&
+            !keyboardPointers.has(op.pointerId) &&
+            !isNormalHit(op, normalDetect)
+          ) {
+            if (!live) {
+              const last = tracks.get(op.pointerId)?.lastHitPoint;
+              if (last) {
+                place(dragged.id, listId, op, last);
+              }
+            }
+            return;
+          }
           place(dragged.id, listId, op);
         },
       });
