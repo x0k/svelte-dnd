@@ -17,8 +17,10 @@
   import { dragScroll } from '#lib/plugins/drag-scroll.js';
   import { ghost } from '#lib/plugins/ghost.js';
   import {
+    interactiveElements,
     keyboardAnnouncements,
     keyboardSensor,
+    rovingFocus,
   } from '#lib/plugins/keyboard-sensor.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists, sortableKeyboard } from '#lib/sortable.js';
@@ -45,7 +47,11 @@
       dragScrollWheel(),
       keyboardSensor({
         navigation: keyboard,
-        announce: keyboardAnnouncements(),
+        roving: rovingFocus(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+        isInteractive: interactiveElements(platform),
       }),
       ghost(),
       autoscroll(),

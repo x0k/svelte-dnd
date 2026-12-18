@@ -26,10 +26,14 @@ import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
 import {
+  interactiveElements,
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
+  rovingFocus,
+  type KeyboardAnnouncementStrategy,
   type KeyboardNavigationSource,
+  type RovingFocusStrategy,
 } from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
 import {
@@ -198,6 +202,7 @@ test('createDnd type inference', () => {
     navigation: pointer,
     trigger: 'space',
     announce: keyboardAnnouncements({
+      createAnnouncer: platform.createAnnouncer,
       messages: {
         pickUp: ({ itemLabel, trigger }) => {
           expectTypeOf(itemLabel).toEqualTypeOf<string>();
@@ -216,6 +221,20 @@ test('createDnd type inference', () => {
       },
     }),
   });
+  keyboardSensor({
+    navigation: pointer,
+    roving: rovingFocus(),
+    isInteractive: interactiveElements(platform),
+  });
+  expectTypeOf(interactiveElements(platform)).toEqualTypeOf<
+    (target: HTMLElement, el: HTMLElement) => boolean
+  >();
+  expectTypeOf(rovingFocus()).toEqualTypeOf<RovingFocusStrategy>();
+  expectTypeOf(
+    keyboardAnnouncements({ createAnnouncer: platform.createAnnouncer })
+  ).toEqualTypeOf<KeyboardAnnouncementStrategy>();
+  // @ts-expect-error createAnnouncer is required by keyboardAnnouncements
+  keyboardAnnouncements({ messages: { dropped: 'done' } });
   // @ts-expect-error unknown keyboard trigger
   keyboardSensor({ navigation: pointer, trigger: 'tab' });
   // @ts-expect-error announce must be an announcement strategy, not a boolean
@@ -224,6 +243,8 @@ test('createDnd type inference', () => {
   keyboardSensor({});
   // @ts-expect-error step belongs to pointerNavigation(), not keyboardSensor
   keyboardSensor({ navigation: pointer, step: 12 });
+  // @ts-expect-error selectors moved to interactiveElements()
+  keyboardSensor({ navigation: pointer, interactive: [] });
   expectTypeOf<
     KeyGesture<HTMLElement>['target']
   >().toEqualTypeOf<HTMLElement | null>();
@@ -331,8 +352,65 @@ test('createDnd type inference', () => {
   createDnd({ platform: minimalPlatform, plugins: [pointerSensor()] });
   createDnd({
     platform: minimalPlatform,
-    // @ts-expect-error keyboardSensor requires its key/element/announcer capability groups
+    // @ts-expect-error keyboardSensor requires key/attribute/focus capabilities
     plugins: [keyboardSensor({ navigation: pointerNavigation() })],
+  });
+
+  // The keyboard sensor needs only key subscriptions, attribute access and
+  // focus; text content is required for announcements, while interactive
+  // filtering uses a caller-supplied predicate (which can close over any
+  // platform helpers it needs).
+  const keyboardPlatform = {
+    rectOf: platform.rectOf,
+    isAttached: platform.isAttached,
+    resolveTarget: platform.resolveTarget,
+    onKeyDown: platform.onKeyDown,
+    onKeyUp: platform.onKeyUp,
+    attributeOf: platform.attributeOf,
+    setAttribute: platform.setAttribute,
+    removeAttribute: platform.removeAttribute,
+    tabIndexOf: platform.tabIndexOf,
+    focusElement: platform.focusElement,
+  };
+  createDnd({
+    platform: keyboardPlatform,
+    plugins: [keyboardSensor({ navigation: pointerNavigation() })],
+  });
+  createDnd({
+    platform: keyboardPlatform,
+    plugins: [
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        roving: rovingFocus(),
+        isInteractive: interactiveElements(platform),
+      }),
+    ],
+  });
+  createDnd({
+    platform: keyboardPlatform,
+    plugins: [
+      // @ts-expect-error announcing needs TextContentCapabilities for labels
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+      }),
+    ],
+  });
+  createDnd({
+    platform: {
+      ...keyboardPlatform,
+      textContentOf: platform.textContentOf,
+    },
+    plugins: [
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+      }),
+    ],
   });
   // @ts-expect-error ghost requires its feedback/attribute capability groups
   createDnd({ platform: minimalPlatform, plugins: [ghost()] });

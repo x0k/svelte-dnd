@@ -65,9 +65,11 @@ import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
 import {
+  interactiveElements,
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
+  type KeyboardAnnouncementStrategy,
 } from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
 
@@ -1494,7 +1496,9 @@ describe('dnd', () => {
       [
         keyboardSensor({
           navigation: pointerNavigation({ step: 100 }),
-          announce: keyboardAnnouncements(),
+          announce: keyboardAnnouncements({
+            createAnnouncer: platform.createAnnouncer,
+          }),
         }),
       ],
       {
@@ -2318,7 +2322,9 @@ describe('dnd', () => {
   it('should support sharing one sensor instance across contexts', () => {
     const sensor = keyboardSensor({
       navigation: pointerNavigation(),
-      announce: keyboardAnnouncements(),
+      announce: keyboardAnnouncements({
+        createAnnouncer: platform.createAnnouncer,
+      }),
     });
     const a = setup([sensor]);
     const b = setup([sensor]);
@@ -4423,7 +4429,9 @@ describe('dnd', () => {
     const { dnd, sourceEl, dispose } = setup([
       keyboardSensor({
         navigation: pointerNavigation({ step: 100 }),
-        announce: keyboardAnnouncements(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
       }),
     ]);
 
@@ -4458,7 +4466,9 @@ describe('dnd', () => {
     const { sourceEl, targetEl, dispose } = setup([
       keyboardSensor({
         navigation: pointerNavigation({ step: 100 }),
-        announce: keyboardAnnouncements(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
       }),
     ]);
     sourceEl.setAttribute('aria-label', 'Card A');
@@ -4482,23 +4492,17 @@ describe('dnd', () => {
 
   it('should announce no-op keys only while dragging and suppress duplicate text', () => {
     const messages: string[] = [];
-    const dndPlatform = {
-      ...platform,
-      createAnnouncer: () => ({
-        announce: (message: string) => messages.push(message),
-        dispose: () => {},
-      }),
-    };
-    const { sourceEl, dispose } = setup(
-      [
-        keyboardSensor({
-          navigation: pointerNavigation({ step: 100 }),
-          announce: keyboardAnnouncements(),
+    const { sourceEl, dispose } = setup([
+      keyboardSensor({
+        navigation: pointerNavigation({ step: 100 }),
+        announce: keyboardAnnouncements({
+          createAnnouncer: () => ({
+            announce: (message: string) => messages.push(message),
+            dispose: () => {},
+          }),
         }),
-      ],
-      {},
-      dndPlatform
-    );
+      }),
+    ]);
 
     // Idle keyboard input that is not a pickup is a no-op (no live region).
     fireKey(sourceEl, 'ArrowRight');
@@ -4544,7 +4548,9 @@ describe('dnd', () => {
     const { dnd, sourceEl, dispose } = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        announce: keyboardAnnouncements(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
       }),
     ]);
     const disabledEl = document.createElement('div');
@@ -4577,23 +4583,17 @@ describe('dnd', () => {
 
   it('should announce every repeated disabled keyboard pickup attempt', () => {
     const messages: string[] = [];
-    const dndPlatform = {
-      ...platform,
-      createAnnouncer: () => ({
-        announce: (message: string) => messages.push(message),
-        dispose: () => {},
-      }),
-    };
-    const { dnd, dispose } = setup(
-      [
-        keyboardSensor({
-          navigation: pointerNavigation(),
-          announce: keyboardAnnouncements(),
+    const { dnd, dispose } = setup([
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: () => ({
+            announce: (message: string) => messages.push(message),
+            dispose: () => {},
+          }),
         }),
-      ],
-      {},
-      dndPlatform
-    );
+      }),
+    ]);
     const disabledEl = document.createElement('div');
     disabledEl.style.cssText =
       'position:absolute;left:300px;top:0;width:50px;height:50px;';
@@ -4657,7 +4657,9 @@ describe('dnd', () => {
       keyboardSensor({
         navigation: pointerNavigation(),
         trigger: 'space',
-        announce: keyboardAnnouncements(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
       }),
     ]);
     fireKey(space.sourceEl, 'Enter');
@@ -4678,7 +4680,9 @@ describe('dnd', () => {
       keyboardSensor({
         navigation: pointerNavigation(),
         trigger: 'enter',
-        announce: keyboardAnnouncements(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
       }),
     ]);
     fireKey(enter.sourceEl, ' ');
@@ -4695,41 +4699,31 @@ describe('dnd', () => {
     enter.dispose();
   });
 
-  it('should support custom keyboard announcement templates and safe fallback', () => {
-    const dndPlatform = {
-      ...platform,
-      createAnnouncer: () => {
-        const region = document.querySelector('[data-test-announcer]')!;
-        return {
-          announce: (message: string) => {
-            region.textContent = message;
-          },
-          dispose: () => region.remove(),
-        };
-      },
-    };
+  it('should support custom keyboard announcement templates', () => {
     // Custom announcer needs a node in the document to record messages.
     const region = document.createElement('div');
     region.setAttribute('data-test-announcer', '');
     document.body.append(region);
     try {
-      const { sourceEl, dispose } = setup(
-        [
-          keyboardSensor({
-            navigation: pointerNavigation({ step: 100 }),
-            trigger: 'space',
-            announce: keyboardAnnouncements({
-              messages: {
-                pickUp: ({ itemLabel, trigger }) =>
-                  `Took ${itemLabel} with ${trigger}`,
-                dropped: 'All done',
+      const { sourceEl, dispose } = setup([
+        keyboardSensor({
+          navigation: pointerNavigation({ step: 100 }),
+          trigger: 'space',
+          announce: keyboardAnnouncements({
+            createAnnouncer: () => ({
+              announce: (message: string) => {
+                region.textContent = message;
               },
+              dispose: () => region.remove(),
             }),
+            messages: {
+              pickUp: ({ itemLabel, trigger }) =>
+                `Took ${itemLabel} with ${trigger}`,
+              dropped: 'All done',
+            },
           }),
-        ],
-        {},
-        dndPlatform
-      );
+        }),
+      ]);
       fireKey(sourceEl, ' ');
       expect(region.textContent).toBe('Took src with space');
       fireKey(sourceEl, 'ArrowRight');
@@ -4742,39 +4736,48 @@ describe('dnd', () => {
     } finally {
       region.remove();
     }
-
-    const fallback = setup([
-      keyboardSensor({
-        navigation: pointerNavigation({ step: 100 }),
-        announce: keyboardAnnouncements({
-          messages: {
-            pickUp: () => {
-              throw new Error('formatter failed');
-            },
-          },
-        }),
-      }),
-    ]);
-    fireKey(fallback.sourceEl, ' ');
-    expect(document.querySelector('[aria-live]')?.textContent).toContain(
-      'Picked up src'
-    );
-    fireKey(fallback.sourceEl, 'Escape');
-    fallback.dispose();
   });
 
-  it('should validate keyboard message overrides', () => {
-    expect(() =>
-      keyboardAnnouncements({ messages: { unknownKey: 'x' } as never })
-    ).toThrow(/unknown keyboard message/);
-    expect(() =>
-      keyboardAnnouncements({ messages: { pickUp: 42 } as never })
-    ).toThrow(/must be a string or a function/);
+  it('should delegate to a custom announcement strategy and dispose it', () => {
+    const messages: string[] = [];
+    let disposed = 0;
+    const strategy: KeyboardAnnouncementStrategy = {
+      create: () => ({
+        pickUp: () => 'pickup',
+        overTarget: () => 'over',
+        noTarget: () => 'none',
+        movedToPosition: () => 'moved',
+        dropped: () => 'dropped',
+        cancelled: () => 'cancelled',
+        disabled: () => 'disabled',
+        announce: (message) => messages.push(message),
+        [Symbol.dispose]() {
+          disposed += 1;
+        },
+      }),
+    };
+    const { sourceEl, dispose } = setup([
+      keyboardSensor({
+        navigation: pointerNavigation({ step: 100 }),
+        announce: strategy,
+      }),
+    ]);
+
+    fireKey(sourceEl, ' ');
+    expect(messages).toEqual(['pickup']);
+    fireKey(sourceEl, 'Escape');
+    expect(messages).toEqual(['pickup', 'cancelled']);
+
+    dispose();
+    expect(disposed).toBe(1);
   });
 
   it('should leave keys inside interactive descendants to them at pickup', () => {
     const { dnd, sourceEl, dispose } = setup([
-      keyboardSensor({ navigation: pointerNavigation() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        isInteractive: interactiveElements(platform),
+      }),
     ]);
     const input = document.createElement('input');
     sourceEl.append(input);
@@ -4790,7 +4793,10 @@ describe('dnd', () => {
     dispose();
 
     const optedOut = setup([
-      keyboardSensor({ navigation: pointerNavigation(), interactive: [] }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        isInteractive: interactiveElements({ ...platform, selectors: [] }),
+      }),
     ]);
     const button = document.createElement('button');
     optedOut.sourceEl.append(button);
@@ -4802,7 +4808,10 @@ describe('dnd', () => {
     // A draggable that is itself an interactive element (or nested inside
     // one) is not a nested interactive descendant and still handles keys.
     const ownButtonSetup = setup([
-      keyboardSensor({ navigation: pointerNavigation() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        isInteractive: interactiveElements(platform),
+      }),
     ]);
     const ownButton = document.createElement('button');
     ownButton.textContent = 'Draggable button';
@@ -4820,7 +4829,10 @@ describe('dnd', () => {
     ownButtonSetup.dispose();
 
     const wrapped = setup([
-      keyboardSensor({ navigation: pointerNavigation() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        isInteractive: interactiveElements(platform),
+      }),
     ]);
     const anchor = document.createElement('a');
     anchor.href = '#';
@@ -4832,6 +4844,28 @@ describe('dnd', () => {
     wrapped.sourceEl.remove();
     anchor.remove();
     wrapped.dispose();
+  });
+
+  it('should use a custom isInteractive predicate without platform selectors', () => {
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        isInteractive: (target: Element, el: Element) =>
+          target !== el && target.hasAttribute('data-keyboard-ignore'),
+      }),
+    ]);
+    const ignored = document.createElement('span');
+    ignored.setAttribute('data-keyboard-ignore', '');
+    sourceEl.append(ignored);
+    fireKey(ignored, ' ');
+    expect(status(dnd)).toBe('idle');
+
+    const allowed = document.createElement('span');
+    sourceEl.append(allowed);
+    fireKey(allowed, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(sourceEl, 'Escape');
+    dispose();
   });
 
   it('should append the ghost to the platform root element and position it at the grab offset', async () => {

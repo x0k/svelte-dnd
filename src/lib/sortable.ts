@@ -224,7 +224,9 @@ export interface SortableKeyboardHost<Item extends Identified<string>> {
 /**
  * A sortable keyboard strategy created by `sortableKeyboard()`. Pass the
  * same instance to `keyboardSensor({ navigation })` and to
- * `createSortableList`/`createSortableLists` as `keyboard`.
+ * `createSortableList`/`createSortableLists` as `keyboard`; pass
+ * `roving: rovingFocus()` to the sensor to manage roving tabindex for its
+ * groups.
  */
 export interface SortableKeyboard extends KeyboardNavigationSource {
   createNavigation<Item extends Identified<string>>(
@@ -1407,14 +1409,17 @@ function createSortableKeyboard<Item extends Identified<string>>(
             return undefined;
           }
           const items = host.readLists()[current.listId]!;
-          return {
+          const position: KeyboardPosition = {
             position: current.index + 1,
             count: items.length,
-            ...(host.hasListDroppable(current.listId)
-              ? { targetId: `sortable-list:${current.listId}` }
-              : {}),
-            ...(current.listId !== '' ? { targetLabel: current.listId } : {}),
           };
+          if (host.hasListDroppable(current.listId)) {
+            position.targetId = `sortable-list:${current.listId}`;
+          }
+          if (current.listId !== '') {
+            position.targetLabel = current.listId;
+          }
+          return position;
         },
         onFinish: finish,
       };
@@ -1426,13 +1431,16 @@ function createSortableKeyboard<Item extends Identified<string>>(
 /**
  * Item-index keyboard navigation strategy for sortable lists (tree-shakeable:
  * no top-level side effects). Create one instance and pass it to both
- * `keyboardSensor({ navigation })` and the sortable's `keyboard` option:
+ * `keyboardSensor({ navigation })` and the sortable's `keyboard` option;
+ * add `roving: rovingFocus()` to the sensor for roving tabindex groups:
  *
  * ```ts
  * const keyboard = sortableKeyboard();
  * const dnd = createDnd({
  *   platform,
- *   plugins: [keyboardSensor({ navigation: keyboard })],
+ *   plugins: [
+ *     keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
+ *   ],
  * });
  * const sortable = createSortableList(dnd, {
  *   items,

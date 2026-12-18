@@ -96,11 +96,14 @@ Both readers are evaluated on every eligibility check, so toggling state takes e
 
 ## Keyboard navigation
 
-Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance as the sensor's required navigation source (`keyboardSensor({ navigation: keyboard })`, for key handling and announcements) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and roving tabindex. For plain draggables, or sortable items without a `keyboard` option, pass `pointerNavigation()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` as the sensor's navigation source instead.
+Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance as the sensor's required navigation source (`keyboardSensor({ navigation: keyboard, roving: rovingFocus() })`, for key handling and roving tabindex) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and `rovingFocus()` owns roving tabindex. For plain draggables, or sortable items without a `keyboard` option, pass `pointerNavigation()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` as the sensor's navigation source instead.
 
 ```ts
 import { createDnd, itemType } from '@x0k/svelte-dnd';
-import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
+import {
+  keyboardSensor,
+  rovingFocus,
+} from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import { createSortableList, sortableKeyboard } from '@x0k/svelte-dnd/sortable';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
@@ -108,7 +111,7 @@ const keyboard = sortableKeyboard();
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
-  plugins: [keyboardSensor({ navigation: keyboard })],
+  plugins: [keyboardSensor({ navigation: keyboard, roving: rovingFocus() })],
 });
 
 const sortable = createSortableList(dnd, {
@@ -120,9 +123,9 @@ const sortable = createSortableList(dnd, {
 });
 ```
 
-The trigger key (Space/Enter by default) picks up the focused item, along-axis arrows reorder it within its list, cross-axis arrows move it to the adjacent list (ordered by the list containers' layout rects, preserving the clamped index), Home/End jump to the first/last position, the trigger drops, and Escape cancels and restores the original slot. While a drag is active the dragged item is focused; on finish focus returns to it. Position-aware announcements are opt-in: pass `announce: keyboardAnnouncements()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` to `keyboardSensor`; they read the list container's `aria-label` when `sortable.list(listId)` is attached (falling back to the list id).
+The trigger key (Space/Enter by default) picks up the focused item, along-axis arrows reorder it within its list, cross-axis arrows move it to the adjacent list (ordered by the list containers' layout rects, preserving the clamped index), Home/End jump to the first/last position, the trigger drops, and Escape cancels and restores the original slot. While a drag is active the dragged item is focused; on finish focus returns to it. Position-aware announcements are opt-in: pass `announce: keyboardAnnouncements({ createAnnouncer })` from `@x0k/svelte-dnd/plugins/keyboard-sensor` (with `createAnnouncer` from `@x0k/svelte-dnd/platforms/dom`) to `keyboardSensor`; the strategy owns the live-region announcer, and announcements read the list container's `aria-label` when `sortable.list(listId)` is attached (falling back to the list id).
 
-Each list is a roving tabindex group: one item has `tabindex="0"` and the rest have `-1`; when no drag is active, arrows, Home and End move focus between items, and keys inside nested interactive controls (buttons, inputs, editable regions, …) stay theirs. Roving tabindex and focus restoration come from `keyboardSensor`; the `keyboard` strategy supplies the groups and moves.
+Each list is a roving tabindex group when `roving: rovingFocus()` is passed to `keyboardSensor`: one item has `tabindex="0"` and the rest have `-1`; when no drag is active, arrows, Home and End move focus between items. Pass `isInteractive: interactiveElements(platform)` to keep keys inside nested interactive controls (buttons, inputs, editable regions, …) theirs. Focus restoration comes from `keyboardSensor`; the `keyboard` strategy supplies the groups and moves, and `rovingFocus()` owns roving tabindex. Without `rovingFocus()`, roving code is omitted from the bundle.
 
 Call `sortableKeyboard` with options when you need to configure it — for example to disable keyboard pickup for a list (other lists can still drop into it). Pass the same instance to the sensor:
 
@@ -133,7 +136,7 @@ const keyboard = sortableKeyboard({
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
-  plugins: [keyboardSensor({ navigation: keyboard })],
+  plugins: [keyboardSensor({ navigation: keyboard, roving: rovingFocus() })],
 });
 const sortable = createSortableLists(dnd, {
   lists: () => columns,

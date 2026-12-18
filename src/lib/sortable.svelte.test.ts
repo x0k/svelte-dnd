@@ -25,9 +25,11 @@ import { restrictToBounds } from './helpers/modifiers.ts';
 import * as platform from './platforms/dom.ts';
 import { ghost } from './plugins/ghost.ts';
 import {
+  interactiveElements,
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
+  rovingFocus,
 } from './plugins/keyboard-sensor.ts';
 import {
   createSortableList,
@@ -261,7 +263,10 @@ describe('sortable keyboard navigation', () => {
       plugins: [
         keyboardSensor({
           navigation: keyboard,
-          announce: keyboardAnnouncements(),
+          roving: rovingFocus(),
+          announce: keyboardAnnouncements({
+            createAnnouncer: platform.createAnnouncer,
+          }),
         }),
       ],
     });
@@ -339,13 +344,64 @@ describe('sortable keyboard navigation', () => {
     document.body.replaceChildren();
   });
 
+  it('leaves items individually tabbable and ignores idle arrows without rovingFocus', () => {
+    const items: Item[] = [{ id: 'a' }, { id: 'b' }];
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [keyboardSensor({ navigation: keyboard })],
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => items,
+      onItemsChange: () => {},
+      keyboard,
+    });
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    items.forEach((item, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      elements[item.id] = el;
+      const entities = sortable.item(item);
+      cleanups.push(detach);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    // Without the strategy, each draggable owns its own tabindex and no
+    // roving group is managed.
+    expect(elements['a']!.getAttribute('tabindex')).toBe('0');
+    expect(elements['b']!.getAttribute('tabindex')).toBe('0');
+    elements['a']!.focus();
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(document.activeElement).toBe(elements['a']);
+    fireKey(elements['a']!, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(elements['a']!, 'Escape');
+    expect(status(dnd)).toBe('idle');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('uses one roving tab stop per list and moves focus with arrows, Home/End and interactive checks', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const keyboard = sortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
-      plugins: [keyboardSensor({ navigation: keyboard })],
+      plugins: [
+        keyboardSensor({
+          navigation: keyboard,
+          roving: rovingFocus(),
+          isInteractive: interactiveElements(platform),
+        }),
+      ],
     });
     const sortable = createSortableList(dnd, {
       items: () => items,
@@ -415,7 +471,10 @@ describe('sortable keyboard navigation', () => {
       plugins: [
         keyboardSensor({
           navigation: keyboard,
-          announce: keyboardAnnouncements(),
+          roving: rovingFocus(),
+          announce: keyboardAnnouncements({
+            createAnnouncer: platform.createAnnouncer,
+          }),
         }),
       ],
     });
@@ -510,7 +569,10 @@ describe('sortable keyboard navigation', () => {
     const dnd = createDnd({
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
-      plugins: [keyboardSensor({ navigation: keyboard }), ghost()],
+      plugins: [
+        keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
+        ghost(),
+      ],
     });
     const sortable = createSortableList(dnd, {
       items: () => items,
@@ -573,7 +635,10 @@ describe('sortable keyboard navigation', () => {
     const dnd = createDnd({
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
-      plugins: [keyboardSensor({ navigation: keyboard }), ghost()],
+      plugins: [
+        keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
+        ghost(),
+      ],
     });
     let render = () => {};
     const sortable = createSortableLists(dnd, {
@@ -1567,7 +1632,9 @@ describe('sortable (sticky targets)', () => {
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
-      plugins: [keyboardSensor({ navigation: keyboard })],
+      plugins: [
+        keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
+      ],
     });
     const sortable = createSortableList(dnd, {
       items: () => items,

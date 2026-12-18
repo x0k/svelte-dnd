@@ -1,6 +1,3 @@
-import { DEV } from 'esm-env';
-
-import { PACKAGE_NAME } from '../constants.ts';
 import {
   draggables,
   droppables,
@@ -16,12 +13,11 @@ import {
   targetIdOf,
   targetOf,
   withDraggableBindings,
-  type Announcer,
-  type AnnouncerCapabilities,
   type AnyPlatform,
   type AttributeReadCapabilities,
   type AttributeWriteCapabilities,
   type ContainmentCapabilities,
+  type CreateAnnouncer,
   type Dnd,
   type Draggable,
   type Droppable,
@@ -111,15 +107,63 @@ export interface KeyboardNavigationSource {
   navigationOf(draggable: Identified<string>): KeyboardNavigation | undefined;
 }
 
-interface BoundEntry<Data, Plat extends AnyPlatform> {
-  draggable: Draggable<unknown, Data, Plat>;
-  el: PlatformElement<Plat>;
-  previousTabIndex: string | null;
-  hadTabIndex: boolean;
-  navigation: KeyboardNavigation | undefined;
-  roving: boolean;
-  /** The exact value we last wrote to `tabindex`, for safe restoration. */
-  writtenTabIndex: string | undefined;
+/** Platform capabilities available to a roving focus strategy. */
+export type RovingFocusPlatform<El> = AttributeReadCapabilities<El> &
+  AttributeWriteCapabilities<El> &
+  FocusCapabilities<El>;
+
+/** A draggable bound to a sensor using a roving focus strategy. */
+export interface RovingFocusItemContext<El> {
+  /** Identity of this attachment, so a replaced binding cannot unbind its successor. */
+  readonly binding: symbol;
+  readonly navigation: KeyboardNavigation;
+  readonly draggable: Identified<string>;
+  readonly element: El;
+  readonly platform: RovingFocusPlatform<El>;
+}
+
+/** Idle key press offered to a roving focus strategy. */
+export interface RovingFocusKeyDownContext<
+  El,
+> extends RovingFocusItemContext<El> {
+  readonly gesture: KeyGesture<El>;
+}
+
+/** An item whose group tab stop should be remembered. */
+export interface RovingFocusRememberContext {
+  readonly id: string;
+}
+
+/**
+ * Per-installation hooks returned by `RovingFocusStrategy.create(scope)`.
+ * The sensor calls them only through the optional `roving` option, so
+ * omitting it keeps roving tabindex code out of the bundle.
+ */
+export interface RovingFocusHooks {
+  /**
+   * Track a bound draggable. Return `true` when it belongs to a roving
+   * group and the strategy owns its tabindex; return `false` to let the
+   * sensor raise/restore tabindex on its own.
+   */
+  bind<El>(context: RovingFocusItemContext<El>): boolean;
+  /** Stop tracking a binding and restore any tabindex it wrote. */
+  unbind<El>(context: RovingFocusItemContext<El>): void;
+  /** Handle an idle arrow/Home/End key press. Return `true` when consumed. */
+  onKeyDown<El>(context: RovingFocusKeyDownContext<El>): boolean;
+  /** Remember the active item of its group and refresh tab stops. */
+  remember(context: RovingFocusRememberContext): void;
+  /** Recompute tab stops, including after subscriber-driven list changes. */
+  refresh(): void;
+  /** Cancel deferred refreshes when the sensor installation is disposed. */
+  [Symbol.dispose](): void;
+}
+
+/**
+ * Optional roving tabindex strategy created by `rovingFocus()`. The sensor
+ * calls `create(scope)` once per installation with its unique identity.
+ */
+export interface RovingFocusStrategy {
+  create(scope: symbol): RovingFocusHooks;
 }
 
 /** Which key(s) pick up and drop a keyboard drag. */
@@ -166,9 +210,9 @@ export interface KeyboardDisabledContext {
 }
 
 /**
- * Structured announcement strategy for keyboard dragging: implement it to
- * customize messages, or pass `keyboardAnnouncements()` for translatable
- * English defaults. Omitting `announce` disables announcements.
+ * Per-installation keyboard announcement hooks: message generation and
+ * speaking through a strategy-owned announcer. Omitting `announce` from
+ * `keyboardSensor` keeps announcements and live-region code out of the bundle.
  */
 export interface KeyboardAnnouncements {
   pickUp(context: KeyboardPickUpContext): string;
@@ -178,6 +222,19 @@ export interface KeyboardAnnouncements {
   dropped(context: KeyboardFinishContext): string;
   cancelled(context: KeyboardFinishContext): string;
   disabled(context: KeyboardDisabledContext): string;
+  /** Speak an announcement through the strategy's own announcer. */
+  announce(message: string): void;
+  /** Release resources owned by the strategy (e.g. a live region). */
+  [Symbol.dispose](): void;
+}
+
+/**
+ * Announcement strategy passed as `keyboardSensor({ announce })`, e.g.
+ * `keyboardAnnouncements({ createAnnouncer })`. The sensor calls `create()`
+ * once per installation so each installation owns its announcer.
+ */
+export interface KeyboardAnnouncementStrategy {
+  create(): KeyboardAnnouncements;
 }
 
 /** A translatable keyboard announcement: a static string or a formatter. */
@@ -195,9 +252,11 @@ export interface KeyboardMessages {
 
 export interface KeyboardAnnouncementsOptions {
   /**
-   * Override any announcement text or formatter. A formatter that throws
-   * falls back to the built-in English message for that key.
+   * Creates the announcer that speaks messages (for example `createAnnouncer`
+   * from `@x0k/svelte-dnd/platforms/dom`). The strategy owns and disposes it.
    */
+  createAnnouncer: CreateAnnouncer;
+  /** Override any announcement text or formatter. */
   messages?: Partial<KeyboardMessages>;
 }
 
@@ -244,69 +303,42 @@ function renderMessage<Key extends keyof KeyboardMessages>(
   key: Key,
   context: ContextOf<Key>
 ): string {
-  const formatter: unknown = messages[key];
-  try {
-    if (typeof formatter === 'string') {
-      return formatter;
-    }
-    if (typeof formatter === 'function') {
-      const result = (formatter as (ctx: ContextOf<Key>) => unknown)(context);
-      if (typeof result === 'string') {
-        return result;
-      }
-    }
-  } catch {
-    // Fall through to the built-in English message.
-  }
-  const fallback: unknown = DEFAULT_MESSAGES[key];
-  if (typeof fallback === 'string') {
-    return fallback;
-  }
-  try {
-    return (fallback as (ctx: ContextOf<Key>) => string)(context);
-  } catch {
-    return '';
-  }
-}
-
-function validateMessages(overrides: Partial<KeyboardMessages>): void {
-  for (const key of Object.keys(overrides)) {
-    if (!Object.hasOwn(DEFAULT_MESSAGES, key)) {
-      throw new Error(`${PACKAGE_NAME}: unknown keyboard message "${key}"`);
-    }
-    const value: unknown = overrides[key as keyof KeyboardMessages];
-    if (typeof value !== 'string' && typeof value !== 'function') {
-      throw new Error(
-        `${PACKAGE_NAME}: keyboard message "${key}" must be a string or a function`
-      );
-    }
-  }
+  const message = messages[key] as KeyboardMessage<ContextOf<Key>>;
+  return typeof message === 'string' ? message : message(context);
 }
 
 /**
  * Creates the built-in English keyboard announcement strategy with
- * translatable messages and safe fallback. Pass it to
- * `keyboardSensor({ announce })`.
+ * translatable messages and a strategy-owned announcer created through
+ * `createAnnouncer`. Pass it to `keyboardSensor({ announce })`.
  */
 export function keyboardAnnouncements(
-  options: KeyboardAnnouncementsOptions = {}
-): KeyboardAnnouncements {
-  if (DEV && options.messages) {
-    validateMessages(options.messages);
-  }
+  options: KeyboardAnnouncementsOptions
+): KeyboardAnnouncementStrategy {
   const messages: KeyboardMessages = {
     ...DEFAULT_MESSAGES,
     ...options.messages,
   };
   return {
-    pickUp: (context) => renderMessage(messages, 'pickUp', context),
-    overTarget: (context) => renderMessage(messages, 'overTarget', context),
-    noTarget: (context) => renderMessage(messages, 'noTarget', context),
-    movedToPosition: (context) =>
-      renderMessage(messages, 'movedToPosition', context),
-    dropped: (context) => renderMessage(messages, 'dropped', context),
-    cancelled: (context) => renderMessage(messages, 'cancelled', context),
-    disabled: (context) => renderMessage(messages, 'disabled', context),
+    create() {
+      const announcer = options.createAnnouncer();
+      return {
+        pickUp: (context) => renderMessage(messages, 'pickUp', context),
+        overTarget: (context) => renderMessage(messages, 'overTarget', context),
+        noTarget: (context) => renderMessage(messages, 'noTarget', context),
+        movedToPosition: (context) =>
+          renderMessage(messages, 'movedToPosition', context),
+        dropped: (context) => renderMessage(messages, 'dropped', context),
+        cancelled: (context) => renderMessage(messages, 'cancelled', context),
+        disabled: (context) => renderMessage(messages, 'disabled', context),
+        announce(message) {
+          announcer.announce(message);
+        },
+        [Symbol.dispose]() {
+          announcer.dispose();
+        },
+      };
+    },
   };
 }
 
@@ -315,38 +347,81 @@ export interface PointerNavigationOptions {
   step?: number;
 }
 
-export interface KeyboardSensorOptions {
+/** Options for `interactiveElements()`. */
+export interface InteractiveElementsOptions<El>
+  extends SelectorCapabilities<El>, ContainmentCapabilities<El> {
+  /**
+   * Selectors marking nested interactive elements.
+   * @default ['button', 'input', 'textarea', 'select', 'option', 'a[href]', 'label', '[contenteditable]:not([contenteditable="false"])']
+   */
+  selectors?: readonly string[];
+}
+
+/**
+ * Builds an `isInteractive` predicate from selector/containment
+ * capabilities (e.g. `interactiveElements(platform)`). Usually omitted
+ * selectors cover buttons, inputs, links, labels and editable regions;
+ * pass `selectors: []` to disable filtering.
+ */
+export function interactiveElements<El>(
+  options: InteractiveElementsOptions<El>
+): (target: El, el: El) => boolean {
+  const selector = (
+    options.selectors ?? [
+      'button',
+      'input',
+      'textarea',
+      'select',
+      'option',
+      'a[href]',
+      'label',
+      '[contenteditable]:not([contenteditable="false"])',
+    ]
+  ).join(',');
+  if (!selector) {
+    return () => false;
+  }
+  const closest = options.closest;
+  const contains = options.contains;
+  return (target, el) => {
+    const match = closest(target, selector);
+    if (match === null || match === el) {
+      return false;
+    }
+    // Only descendants belong to a nested control: a draggable that is
+    // itself interactive (or nested inside one) still handles its keys.
+    return contains(el, match);
+  };
+}
+
+export interface KeyboardSensorOptions<El> {
   /**
    * Navigation source shared from user space: `pointerNavigation()` for
    * virtual-pointer movement, or a `sortableKeyboard()` instance also passed
    * as the sortable's `keyboard` option.
    */
   navigation: KeyboardNavigationSource;
-  /** Announcement strategy (e.g. `keyboardAnnouncements()`); omit for none. */
-  announce?: KeyboardAnnouncements;
+  /**
+   * Optional roving tabindex strategy such as `rovingFocus()`; omit for
+   * none (structured navigation groups are then not exposed as tab stops).
+   */
+  roving?: RovingFocusStrategy;
+  /**
+   * Announcement strategy (e.g. `keyboardAnnouncements({ createAnnouncer })`);
+   * omit for none.
+   */
+  announce?: KeyboardAnnouncementStrategy;
   /**
    * Key(s) that pick up and drop a keyboard drag. @default 'space_or_enter'
    */
   trigger?: KeyboardTrigger;
   /**
-   * Selectors for interactive elements whose key presses must stay theirs
-   * (consulted at pickup and roving focus navigation). Pass `[]` to
-   * disable the check.
-   * @default ['button', 'input', 'textarea', 'select', 'option', 'a[href]', 'label', '[contenteditable]:not([contenteditable="false"])']
+   * Predicate for interactive descendants whose key presses must stay theirs
+   * (consulted at pickup and roving focus navigation), e.g.
+   * `interactiveElements(platform)`. Omit for no filtering.
    */
-  interactive?: string[];
+  isInteractive?: (target: El, el: El) => boolean;
 }
-
-const DEFAULT_INTERACTIVE = [
-  'button',
-  'input',
-  'textarea',
-  'select',
-  'option',
-  'a[href]',
-  'label',
-  '[contenteditable]:not([contenteditable="false"])',
-];
 
 function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
   if (key === ' ') {
@@ -360,23 +435,39 @@ function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
 
 /**
  * The platform capabilities the keyboard sensor requires: key
- * subscriptions, attributes/text, focus, selector/containment matching and
- * the live-region announcer.
+ * subscriptions, attribute access and focus. `TextContentCapabilities` are
+ * required only when an `announce` strategy is passed; interactive filtering
+ * is a caller-supplied predicate (`isInteractive`) and the announcer belongs
+ * to the announcement strategy.
  */
-export type KeyboardSensorPlatform<Plat extends AnyPlatform> = Plat &
+export type KeyboardSensorPlatform<
+  Plat extends AnyPlatform,
+  O extends KeyboardSensorOptions<never>,
+> = Plat &
   KeyDownCapabilities<PlatformElement<Plat>> &
   KeyUpCapabilities<PlatformElement<Plat>> &
   AttributeReadCapabilities<PlatformElement<Plat>> &
   AttributeWriteCapabilities<PlatformElement<Plat>> &
-  TextContentCapabilities<PlatformElement<Plat>> &
   FocusCapabilities<PlatformElement<Plat>> &
-  SelectorCapabilities<PlatformElement<Plat>> &
-  ContainmentCapabilities<PlatformElement<Plat>> &
-  AnnouncerCapabilities;
+  (O extends { announce: KeyboardAnnouncementStrategy }
+    ? TextContentCapabilities<PlatformElement<Plat>>
+    : Record<never, never>);
+
+/** Internal view of the capabilities present at runtime (announcement-gated ones are only accessed when `announce` is supplied). */
+type KeyboardSensorRuntimePlatform<Plat extends AnyPlatform> = Plat &
+  KeyDownCapabilities<PlatformElement<Plat>> &
+  KeyUpCapabilities<PlatformElement<Plat>> &
+  AttributeReadCapabilities<PlatformElement<Plat>> &
+  AttributeWriteCapabilities<PlatformElement<Plat>> &
+  FocusCapabilities<PlatformElement<Plat>> &
+  TextContentCapabilities<PlatformElement<Plat>>;
 
 /** Generic keyboard sensor plugin type (see `DndPlugin`). */
-export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
+export type KeyboardSensorPlugin<O extends KeyboardSensorOptions<never>> = <
+  Data,
+  Plat extends AnyPlatform,
+>(
+  dnd: Dnd<Data, KeyboardSensorPlatform<Plat, O>>
 ) => Unsubscribe;
 
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
@@ -415,148 +506,317 @@ export function pointerNavigation(
   };
 }
 
+interface InternalRovingEntry {
+  binding: symbol;
+  navigation: KeyboardNavigation;
+  draggable: Identified<string>;
+  element: unknown;
+  platform: RovingFocusPlatform<unknown>;
+  previousTabIndex: string | null;
+  hadTabIndex: boolean;
+  /** The exact value last written to `tabindex`, for safe restoration. */
+  writtenTabIndex: string | undefined;
+}
+
+interface InternalRovingState {
+  entries: Map<string, InternalRovingEntry>;
+  active: WeakMap<KeyboardNavigation, Map<string, string>>;
+  pendingRemember: Set<string> | undefined;
+  disposed: boolean;
+}
+
+function rememberRovingItem(state: InternalRovingState, id: string): void {
+  const entry = state.entries.get(id);
+  if (!entry) {
+    return;
+  }
+  const group = entry.navigation.rovingGroup?.(entry.draggable);
+  if (!group) {
+    return;
+  }
+  let navigationGroups = state.active.get(entry.navigation);
+  if (!navigationGroups) {
+    navigationGroups = new Map();
+    state.active.set(entry.navigation, navigationGroups);
+  }
+  navigationGroups.set(group.key, id);
+  refreshRovingState(state);
+}
+
+function refreshRovingState(state: InternalRovingState): void {
+  const groups = new Map<
+    KeyboardNavigation,
+    Map<string, { ids: readonly string[]; entries: InternalRovingEntry[] }>
+  >();
+  for (const entry of state.entries.values()) {
+    const group = entry.navigation.rovingGroup?.(entry.draggable);
+    if (!group) {
+      continue;
+    }
+    let navigationGroups = groups.get(entry.navigation);
+    if (!navigationGroups) {
+      navigationGroups = new Map();
+      groups.set(entry.navigation, navigationGroups);
+    }
+    let bucket = navigationGroups.get(group.key);
+    if (!bucket) {
+      bucket = { ids: group.ids, entries: [] };
+      navigationGroups.set(group.key, bucket);
+    } else {
+      bucket.ids = group.ids;
+    }
+    bucket.entries.push(entry);
+  }
+  for (const [navigation, navigationGroups] of groups) {
+    let activeGroups = state.active.get(navigation);
+    if (!activeGroups) {
+      activeGroups = new Map();
+      state.active.set(navigation, activeGroups);
+    }
+    for (const [key, bucket] of navigationGroups) {
+      const boundIds = new Set(
+        bucket.entries.map((entry) => entry.draggable.id)
+      );
+      let active = activeGroups.get(key);
+      if (active === undefined || !bucket.ids.includes(active)) {
+        active =
+          bucket.ids.find((id) => boundIds.has(id)) ??
+          bucket.entries[0]?.draggable.id;
+        if (active !== undefined) {
+          activeGroups.set(key, active);
+        }
+      }
+      // Keep a temporarily unbound active id remembered (it regains the
+      // tab stop when rebound), but let another bound item hold the stop
+      // meanwhile so the group stays tab-reachable.
+      const tabStop =
+        active !== undefined && boundIds.has(active)
+          ? active
+          : (bucket.ids.find((id) => boundIds.has(id)) ??
+            bucket.entries[0]?.draggable.id);
+      for (const entry of bucket.entries) {
+        const want = entry.draggable.id === tabStop ? '0' : '-1';
+        if (entry.platform.attributeOf(entry.element, 'tabindex') !== want) {
+          entry.platform.setAttribute(entry.element, 'tabindex', want);
+          entry.writtenTabIndex = want;
+        }
+      }
+    }
+  }
+}
+
+const ROVING_KEYS = [
+  'ArrowDown',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowLeft',
+  'Home',
+  'End',
+];
+
+/**
+ * Roving tabindex strategy: each navigation-provided group gets one
+ * `tabindex="0"` (the remembered active item, else the first bound item)
+ * and the rest `-1`; idle arrows/Home/End move focus between items in the
+ * group. Pass it to `keyboardSensor({ roving })` alongside structured
+ * navigation such as `sortableKeyboard()`; omitting it keeps roving tabindex
+ * code out of the bundle.
+ */
+export function rovingFocus(): RovingFocusStrategy {
+  function scheduleRefresh(state: InternalRovingState): void {
+    queueMicrotask(() => {
+      if (!state.disposed) {
+        refreshRovingState(state);
+      }
+    });
+  }
+
+  return {
+    create(): RovingFocusHooks {
+      const state: InternalRovingState = {
+        entries: new Map(),
+        active: new WeakMap(),
+        pendingRemember: undefined,
+        disposed: false,
+      };
+
+      return {
+        bind<El>(context: RovingFocusItemContext<El>): boolean {
+          if (
+            context.navigation.rovingGroup?.(context.draggable) === undefined
+          ) {
+            return false;
+          }
+          const platform =
+            context.platform as unknown as RovingFocusPlatform<unknown>;
+          const element = context.element as unknown;
+          const previousTabIndex = platform.attributeOf(element, 'tabindex');
+          const entry: InternalRovingEntry = {
+            binding: context.binding,
+            navigation: context.navigation,
+            draggable: context.draggable,
+            element,
+            platform,
+            previousTabIndex,
+            hadTabIndex: previousTabIndex !== null,
+            writtenTabIndex: undefined,
+          };
+          state.entries.set(context.draggable.id, entry);
+          refreshRovingState(state);
+          return true;
+        },
+        unbind<El>(context: RovingFocusItemContext<El>): void {
+          const entry = state.entries.get(context.draggable.id);
+          if (!entry || entry.binding !== context.binding) {
+            return;
+          }
+          state.entries.delete(context.draggable.id);
+          if (
+            entry.writtenTabIndex !== undefined &&
+            entry.platform.attributeOf(entry.element, 'tabindex') ===
+              entry.writtenTabIndex
+          ) {
+            if (entry.hadTabIndex) {
+              entry.platform.setAttribute(
+                entry.element,
+                'tabindex',
+                entry.previousTabIndex as string
+              );
+            } else {
+              entry.platform.removeAttribute(entry.element, 'tabindex');
+            }
+          }
+          if (!state.disposed) {
+            refreshRovingState(state);
+          }
+        },
+        onKeyDown<El>(context: RovingFocusKeyDownContext<El>): boolean {
+          if (state.disposed) {
+            return false;
+          }
+          const entry = state.entries.get(context.draggable.id);
+          if (!entry || entry.binding !== context.binding) {
+            return false;
+          }
+          const group = entry.navigation.rovingGroup?.(entry.draggable);
+          if (!group || !ROVING_KEYS.includes(context.gesture.key)) {
+            return false;
+          }
+          const key = context.gesture.key;
+          context.gesture.preventDefault();
+          const index = group.ids.indexOf(entry.draggable.id);
+          let nextId: string | undefined;
+          if (key === 'ArrowDown' || key === 'ArrowRight') {
+            nextId = group.ids[Math.min(index + 1, group.ids.length - 1)];
+          } else if (key === 'ArrowUp' || key === 'ArrowLeft') {
+            nextId = group.ids[Math.max(index - 1, 0)];
+          } else if (key === 'Home') {
+            nextId = group.ids[0];
+          } else {
+            nextId = group.ids[group.ids.length - 1];
+          }
+          if (nextId !== undefined) {
+            const nextEntry = state.entries.get(nextId);
+            if (nextEntry && nextEntry.navigation === entry.navigation) {
+              let activeGroups = state.active.get(entry.navigation);
+              if (!activeGroups) {
+                activeGroups = new Map();
+                state.active.set(entry.navigation, activeGroups);
+              }
+              activeGroups.set(group.key, nextEntry.draggable.id);
+              refreshRovingState(state);
+              nextEntry.platform.focusElement(nextEntry.element);
+            }
+          }
+          return true;
+        },
+        remember(context: RovingFocusRememberContext): void {
+          if (state.disposed) {
+            return;
+          }
+          rememberRovingItem(state, context.id);
+          // Other finish handlers (e.g. sortable's cancel restore) can move the
+          // item to its original group after this callback runs; remember it
+          // again once they have settled.
+          let pending = state.pendingRemember;
+          if (!pending) {
+            pending = new Set();
+            state.pendingRemember = pending;
+          }
+          if (!pending.has(context.id)) {
+            pending.add(context.id);
+            queueMicrotask(() => {
+              pending.delete(context.id);
+              if (!state.disposed) {
+                rememberRovingItem(state, context.id);
+              }
+            });
+          }
+        },
+        refresh(): void {
+          if (state.disposed) {
+            return;
+          }
+          refreshRovingState(state);
+          scheduleRefresh(state);
+        },
+        [Symbol.dispose](): void {
+          state.disposed = true;
+        },
+      };
+    },
+  };
+}
+
 /**
  * Keyboard sensor: press the trigger key (Space/Enter by default) on a
  * focused draggable to pick it up, move with arrow keys, press the trigger
  * to drop and Escape to cancel. Movement and position announcements are
  * delegated to the required `navigation` adapter: `pointerNavigation()`
  * moves a virtual pointer (±step, Shift = ×4), while `sortableKeyboard()`
- * reorders by item index. Screen-reader announcements are opt-in via
- * `announce` (e.g. `keyboardAnnouncements()`); without it no live region is
- * created.
+ * reorders by item index. Optional `roving` (`rovingFocus()`) supplies
+ * roving tabindex groups; optional `announce` (e.g.
+ * `keyboardAnnouncements({ createAnnouncer })`) speaks announcements through
+ * the strategy-owned announcer; `isInteractive` (e.g.
+ * `interactiveElements(platform)`) keeps nested controls' keys theirs.
  *
- * Key presses inside interactive descendants stay theirs unless
- * `interactive: []`. During a drag, keys are captured globally so
- * navigation/drop keep working if focus moves; finish restores focus to the
- * dragged element. The plugin lives in an opt-in subpath, so keyboard code
- * is tree-shaken unless imported.
+ * During a drag, keys are captured globally so navigation/drop keep working
+ * if focus moves; finish restores focus to the dragged element. The plugin
+ * lives in an opt-in subpath, so keyboard code is tree-shaken unless
+ * imported.
  */
-export function keyboardSensor(
-  options: KeyboardSensorOptions
-): KeyboardSensorPlugin {
+export function keyboardSensor<
+  El,
+  const O extends KeyboardSensorOptions<El> = KeyboardSensorOptions<El>,
+>(
+  options: O &
+    KeyboardSensorOptions<El> &
+    Record<Exclude<keyof O, keyof KeyboardSensorOptions<El>>, never>
+): KeyboardSensorPlugin<O> {
   const navigationSource = options.navigation;
-  const announcements = options.announce;
+  const rovingStrategy = options.roving;
+  const announcementStrategy = options.announce;
   const trigger = options.trigger ?? 'space_or_enter';
-  const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
-    ','
-  );
+  const isInteractive = options.isInteractive as
+    | ((target: unknown, el: unknown) => boolean)
+    | undefined;
 
   return <Data, Plat extends AnyPlatform>(
-    dnd: Dnd<Data, KeyboardSensorPlatform<Plat>>
+    dnd: Dnd<Data, KeyboardSensorPlatform<Plat, O>>
   ): Unsubscribe => {
-    const platform = platformOf(dnd);
-    // Collision-free operation key for this sensor installation: never
-    // collides with numeric pointer ids or another keyboard sensor/context.
+    const announcements = announcementStrategy?.create();
+    const platform = platformOf(
+      dnd
+    ) as unknown as KeyboardSensorRuntimePlatform<Plat>;
+    // Collision-free identity for this sensor installation: never collides
+    // with numeric pointer ids or another keyboard sensor/context.
     const pointerId = Symbol('keyboard-sensor');
+    const roving = rovingStrategy?.create(pointerId);
     let activeId: string | undefined;
     let activeHandle: KeyboardNavigationHandle | undefined;
-    let announcer: Announcer | undefined;
     let activeOffs: Unsubscribe[] = [];
     let lastAnnouncement: string | undefined;
-    const boundEntries = new Map<string, BoundEntry<Data, Plat>>();
-    const rovingActive = new WeakMap<KeyboardNavigation, Map<string, string>>();
     let disposing = false;
-
-    function rememberRovingActive(
-      navigation: KeyboardNavigation,
-      key: string,
-      id: string
-    ) {
-      let groups = rovingActive.get(navigation);
-      if (!groups) {
-        groups = new Map();
-        rovingActive.set(navigation, groups);
-      }
-      groups.set(key, id);
-    }
-
-    function rememberRovingItem(id: string) {
-      const entry = boundEntries.get(id);
-      const navigation = entry?.navigation;
-      if (!entry || !navigation) {
-        return;
-      }
-      const group = navigation.rovingGroup?.(entry.draggable);
-      if (group) {
-        rememberRovingActive(navigation, group.key, id);
-        refreshRoving();
-      }
-    }
-
-    /**
-     * Recomputes roving tab stops for every navigation providing
-     * `rovingGroup`: one bound item per group gets `tabindex="0"` (the
-     * remembered active id, else the first bound item), the rest `-1`.
-     */
-    function refreshRoving(): void {
-      const groups = new Map<
-        KeyboardNavigation,
-        Map<
-          string,
-          { ids: readonly string[]; entries: BoundEntry<Data, Plat>[] }
-        >
-      >();
-      for (const entry of boundEntries.values()) {
-        const navigation = entry.navigation;
-        if (!navigation) {
-          continue;
-        }
-        const group = navigation.rovingGroup?.(entry.draggable);
-        if (!group) {
-          continue;
-        }
-        entry.roving = true;
-        let navigationGroups = groups.get(navigation);
-        if (!navigationGroups) {
-          navigationGroups = new Map();
-          groups.set(navigation, navigationGroups);
-        }
-        let bucket = navigationGroups.get(group.key);
-        if (!bucket) {
-          bucket = { ids: group.ids, entries: [] };
-          navigationGroups.set(group.key, bucket);
-        } else {
-          bucket.ids = group.ids;
-        }
-        bucket.entries.push(entry);
-      }
-      for (const [navigation, navigationGroups] of groups) {
-        let activeGroups = rovingActive.get(navigation);
-        if (!activeGroups) {
-          activeGroups = new Map();
-          rovingActive.set(navigation, activeGroups);
-        }
-        for (const [key, bucket] of navigationGroups) {
-          const boundIds = new Set(
-            bucket.entries.map((entry) => entry.draggable.id)
-          );
-          let active = activeGroups.get(key);
-          if (active === undefined || !bucket.ids.includes(active)) {
-            active =
-              bucket.ids.find((id) => boundIds.has(id)) ??
-              bucket.entries[0]?.draggable.id;
-            if (active !== undefined) {
-              activeGroups.set(key, active);
-            }
-          }
-          // Keep a temporarily unbound active id remembered (it regains the
-          // tab stop when rebound), but let another bound item hold the stop
-          // meanwhile so the group stays tab-reachable.
-          const tabStop =
-            active !== undefined && boundIds.has(active)
-              ? active
-              : (bucket.ids.find((id) => boundIds.has(id)) ??
-                bucket.entries[0]?.draggable.id);
-          for (const entry of bucket.entries) {
-            const want = entry.draggable.id === tabStop ? '0' : '-1';
-            if (platform.attributeOf(entry.el, 'tabindex') !== want) {
-              platform.setAttribute(entry.el, 'tabindex', want);
-              entry.writtenTabIndex = want;
-            }
-          }
-        }
-      }
-    }
 
     function announce(message: string) {
       // Avoid re-announcing an unchanged live-region text (screen readers
@@ -565,8 +825,7 @@ export function keyboardSensor(
         return;
       }
       lastAnnouncement = message;
-      announcer ??= platform.createAnnouncer();
-      announcer.announce(message);
+      announcements.announce(message);
     }
 
     function labelOf(
@@ -610,17 +869,6 @@ export function keyboardSensor(
       return pos.targetLabel;
     }
 
-    function positionContext(
-      pos: KeyboardPosition
-    ): Omit<KeyboardMoveContext, 'itemLabel'> {
-      const listLabel = positionListLabel(pos);
-      return {
-        position: pos.position,
-        count: pos.count,
-        ...(listLabel !== undefined ? { listLabel } : {}),
-      };
-    }
-
     function announcePosition(pos?: KeyboardPosition): void {
       if (!announcements || activeId === undefined) {
         return;
@@ -630,12 +878,16 @@ export function keyboardSensor(
         return;
       }
       const source = draggables(dnd).get(activeId);
-      announce(
-        announcements.movedToPosition({
-          itemLabel: labelOf(activeId, source),
-          ...positionContext(current),
-        })
-      );
+      const context: KeyboardMoveContext = {
+        itemLabel: labelOf(activeId, source),
+        position: current.position,
+        count: current.count,
+      };
+      const listLabel = positionListLabel(current);
+      if (listLabel !== undefined) {
+        context.listLabel = listLabel;
+      }
+      announce(announcements.movedToPosition(context));
     }
 
     function samePosition(
@@ -651,18 +903,6 @@ export function keyboardSensor(
         a.targetId === b.targetId &&
         a.targetLabel === b.targetLabel
       );
-    }
-
-    function scheduleRovingRefresh(id?: string): void {
-      queueMicrotask(() => {
-        if (disposing) {
-          return;
-        }
-        if (id !== undefined) {
-          rememberRovingItem(id);
-        }
-        refreshRoving();
-      });
     }
 
     function focusActiveSource(): void {
@@ -716,8 +956,7 @@ export function keyboardSensor(
       // Other subscribers (e.g. sortable's cancel restore) may change list
       // membership after this handler runs; refresh now and after they settle.
       if (!disposing) {
-        refreshRoving();
-        scheduleRovingRefresh();
+        roving?.refresh();
       }
       if (op.pointerId !== pointerId) {
         return;
@@ -736,22 +975,21 @@ export function keyboardSensor(
         const targetLabel = targetId
           ? labelOf(targetId, targetOf(op))
           : undefined;
-        let context: KeyboardFinishContext;
+        const context: KeyboardFinishContext = { itemLabel: sourceLabel };
         if (handle && pos) {
+          if (reason === 'drop') {
+            context.position = pos.position;
+            context.count = pos.count;
+          }
           const listLabel = positionListLabel(pos);
-          context = {
-            itemLabel: sourceLabel,
-            ...(reason === 'drop' ? positionContext(pos) : {}),
-            ...(listLabel !== undefined ? { listLabel } : {}),
-            ...(reason === 'cancel' && listLabel !== undefined
-              ? { targetLabel: listLabel }
-              : {}),
-          };
-        } else {
-          context = {
-            itemLabel: sourceLabel,
-            ...(targetLabel !== undefined ? { targetLabel } : {}),
-          };
+          if (listLabel !== undefined) {
+            context.listLabel = listLabel;
+            if (reason === 'cancel') {
+              context.targetLabel = listLabel;
+            }
+          }
+        } else if (targetLabel !== undefined) {
+          context.targetLabel = targetLabel;
         }
         if (reason === 'drop') {
           announce(announcements.dropped(context));
@@ -768,8 +1006,9 @@ export function keyboardSensor(
         if (el && platform.isAttached(el)) {
           platform.focusElement(el);
         }
-        rememberRovingItem(op.sourceId);
-        scheduleRovingRefresh(op.sourceId);
+        roving?.remember({ id: op.sourceId });
+        // The deferred refresh queued above runs after other finish handlers
+        // (e.g. sortable's cancel restore) and sees this remembered item.
       }
     });
 
@@ -802,7 +1041,7 @@ export function keyboardSensor(
           e.preventDefault();
           e.stopPropagation();
           if (activeId !== undefined) {
-            rememberRovingItem(activeId);
+            roving?.remember({ id: activeId });
           }
           if (announcements) {
             const after = activeHandle.describe?.();
@@ -838,43 +1077,34 @@ export function keyboardSensor(
       target: PlatformElement<Plat>,
       el: PlatformElement<Plat>
     ): boolean {
-      if (!interactiveSelector) {
-        return false;
-      }
-      const match = platform.closest(target, interactiveSelector);
-      if (match === null || match === el) {
-        return false;
-      }
-      // Only descendants belong to a nested control: a draggable that is
-      // itself interactive (or nested inside one) still handles its keys.
-      return platform.contains(el, match);
+      return isInteractive ? isInteractive(target, el) : false;
     }
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
       const navigation = findNavigation(draggable);
-      const isRoving = navigation?.rovingGroup?.(draggable) !== undefined;
       // Remember the exact attribute so cleanup restores it precisely.
       const previousTabIndex = platform.attributeOf(el, 'tabindex');
       const hadTabIndex = previousTabIndex !== null;
-      const entry: BoundEntry<Data, Plat> = {
-        draggable,
-        el,
-        previousTabIndex,
-        hadTabIndex,
-        navigation,
-        roving: isRoving,
-        writtenTabIndex: undefined,
-      };
-      if (!isRoving) {
+      const binding = Symbol('binding');
+      let rovingItem: RovingFocusItemContext<PlatformElement<Plat>> | undefined;
+      let rovingManaged = false;
+      if (roving && navigation) {
+        rovingItem = {
+          binding,
+          navigation,
+          draggable,
+          element: el,
+          platform,
+        };
+        rovingManaged = roving.bind(rovingItem);
+      }
+      let writtenTabIndex: string | undefined;
+      if (!rovingManaged) {
         const raisedTabIndex = !hadTabIndex || Number(previousTabIndex) < 0;
         if (raisedTabIndex) {
           platform.setAttribute(el, 'tabindex', '0');
-          entry.writtenTabIndex = '0';
+          writtenTabIndex = '0';
         }
-      }
-      boundEntries.set(draggable.id, entry);
-      if (isRoving) {
-        refreshRoving();
       }
 
       const onKeyDown = (e: KeyGesture<PlatformElement<Plat>>) => {
@@ -888,46 +1118,13 @@ export function keyboardSensor(
           if (activeId !== undefined) {
             return;
           }
-          const currentNavigation =
-            entry.navigation ?? findNavigation(draggable);
-          const group = currentNavigation?.rovingGroup?.(draggable);
-          if (!currentNavigation || !group) {
-            return;
-          }
-          const rovingKeys = [
-            'ArrowDown',
-            'ArrowRight',
-            'ArrowUp',
-            'ArrowLeft',
-            'Home',
-            'End',
-          ];
-          if (!rovingKeys.includes(e.key)) {
-            return;
-          }
-          const index = group.ids.indexOf(draggable.id);
-          let nextId: string | undefined;
-          if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-            nextId = group.ids[Math.min(index + 1, group.ids.length - 1)];
-          } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-            nextId = group.ids[Math.max(index - 1, 0)];
-          } else if (e.key === 'Home') {
-            nextId = group.ids[0];
-          } else {
-            nextId = group.ids[group.ids.length - 1];
-          }
-          e.preventDefault();
-          if (nextId !== undefined) {
-            const nextEntry = boundEntries.get(nextId);
-            if (nextEntry && nextEntry.navigation === currentNavigation) {
-              rememberRovingActive(
-                currentNavigation,
-                group.key,
-                nextEntry.draggable.id
-              );
-              refreshRoving();
-              platform.focusElement(nextEntry.el);
-            }
+          const currentNavigation = navigation ?? findNavigation(draggable);
+          if (roving && rovingItem && currentNavigation) {
+            roving.onKeyDown({
+              ...rovingItem,
+              navigation: currentNavigation,
+              gesture: e,
+            });
           }
           return;
         }
@@ -935,7 +1132,7 @@ export function keyboardSensor(
         if (e.repeat || activeId !== undefined) {
           return;
         }
-        const currentNavigation = entry.navigation ?? findNavigation(draggable);
+        const currentNavigation = navigation ?? findNavigation(draggable);
         if (!currentNavigation) {
           return;
         }
@@ -962,7 +1159,7 @@ export function keyboardSensor(
         };
         activeId = draggable.id;
         activeHandle = undefined;
-        rememberRovingItem(draggable.id);
+        roving?.remember({ id: draggable.id });
         const op = startDrag(dnd, {
           pointerId,
           sourceId: draggable.id,
@@ -997,21 +1194,17 @@ export function keyboardSensor(
       const offKeyDown = platform.onKeyDown(onKeyDown, { element: el });
       return () => {
         offKeyDown();
-        if (boundEntries.get(draggable.id) === entry) {
-          boundEntries.delete(draggable.id);
-        }
-        if (
-          entry.writtenTabIndex !== undefined &&
-          platform.attributeOf(el, 'tabindex') === entry.writtenTabIndex
+        if (rovingManaged && roving && rovingItem) {
+          roving.unbind(rovingItem);
+        } else if (
+          writtenTabIndex !== undefined &&
+          platform.attributeOf(el, 'tabindex') === writtenTabIndex
         ) {
           if (hadTabIndex) {
             platform.setAttribute(el, 'tabindex', previousTabIndex as string);
           } else {
             platform.removeAttribute(el, 'tabindex');
           }
-        }
-        if (!disposing && entry.roving) {
-          refreshRoving();
         }
       };
     });
@@ -1025,10 +1218,10 @@ export function keyboardSensor(
       activeHandle = undefined;
       activeId = undefined;
       removeActiveListeners();
+      // Stop deferred roving work before unbinding restores tabindex.
+      roving?.[Symbol.dispose]();
       offBindings();
-      boundEntries.clear();
-      announcer?.dispose();
-      announcer = undefined;
+      announcements?.[Symbol.dispose]();
       lastAnnouncement = undefined;
     };
   };
