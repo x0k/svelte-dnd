@@ -89,13 +89,17 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
 - **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onEnter`/`onMove` from `positionOf(op).current` and `elementOf(target)`, and store it keyed by `op` in `$state`; branch on that captured value in `onDrop`. Prefer this over recomputing from DOM rects in `onDrop` — the layout may have changed (for example if you flush `onBeforeDrop` updates with `flushSync()` before `onDrop`). Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
 - **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
 - **Type-filtered drops**: write the narrowing as an `accepts` type-guard predicate (narrowing to `Draggable<Accepted, …>`) — the predicate carries the narrower payload type into `onDrop`'s `data` (no type arguments needed); `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
-- **Sortable bounds and drop-out recipes:** clamp the dragged shape inside a board with the `restrictToBounds` modifier, keep the last target/preview with `sticky: true`, and remove on release outside every list with `removeOnDropOut: true`. With both options, drop-out wins outside bounds; a real target hit still wins; explicit Escape/`canceled: true` restores; keyboard drags use list navigation and never trigger these pointer fallbacks.
+- **Sortable bounds and drop-out recipes:** clamp the dragged shape inside a board with the `restrictToBounds` modifier, keep the last target/preview with `sticky: stickyTargets()`, and remove on release outside every list with `dropOut: removeOnDropOut()`. With both strategies, drop-out wins outside bounds; a real target hit still wins; explicit Escape/`canceled: true` restores; keyboard drags use list navigation and never trigger these pointer fallbacks.
 
   ```ts
   import { createDnd, itemType } from '@x0k/svelte-dnd';
   import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-  import { createSortableList } from '@x0k/svelte-dnd/sortable';
+  import {
+    createSortableList,
+    removeOnDropOut,
+    stickyTargets,
+  } from '@x0k/svelte-dnd/sortable';
 
   const dnd = createDnd({
     platform,
@@ -108,8 +112,8 @@ These mirror the motivating consumers (a tiling UI and a form-schema builder pre
     onItemsChange: (next) => {
       items = next;
     },
-    sticky: true,
-    removeOnDropOut: true,
+    sticky: stickyTargets(),
+    dropOut: removeOnDropOut(),
   });
   ```
 

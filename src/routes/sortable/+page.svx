@@ -54,10 +54,31 @@ Both factories accept these common options alongside `items`/`lists`:
 
 - `axis?: 'x' | 'y'` (default `'y'`) — layout axis for midpoint insertion and keyboard navigation.
 - `live?: boolean` (default `true`) — reorder live while dragging; with `false`, place only on drop.
-- `sticky?: boolean` (default `false`) — keep the last sortable target (and live placement) when the pointer leaves every target; releasing there drops at that retained target. With `live: false`, the retained drop places at the last hovered point instead of the exit point. Retention clears when the target becomes disabled, is detached or replaced, disappears from the lists, or rejects the drag; a real target hit always wins, and keyboard drags never use retention.
-- `removeOnDropOut?: boolean` (default `false`) — a non-canceled release outside every list's measured bounds removes the dragged item instead of cancelling. Explicit cancellation (Escape, `stopDrag(..., { canceled: true })`) still restores it. The source item's droppable must be attached. When combined with `sticky`, drop-out wins outside list bounds; real target hits still win, and keyboard drags do not use drop-out removal.
+- `sticky?: StickyStrategy` — pass `stickyTargets()` to keep the last sortable target (and live placement) when the pointer leaves every target; releasing there drops at that retained target. With `live: false`, the retained drop places at the last hovered point instead of the exit point. Retention clears when the target becomes disabled, is detached or replaced, disappears from the lists, or rejects the drag; a real target hit always wins, and keyboard drags never use retention. Omit it to clear the preview (live) and cancel on release outside.
+- `dropOut?: DropOutStrategy` — pass `removeOnDropOut()` to remove the dragged item on a non-canceled release outside every list's measured bounds instead of cancelling. Explicit cancellation (Escape, `stopDrag(..., { canceled: true })`) still restores it. The source item's droppable must be attached. When combined with `stickyTargets()`, drop-out wins outside list bounds; real target hits still win, and keyboard drags do not use drop-out removal. Omit it to keep drop-out removal out of the bundle.
 
-`removeOnDropOut` measures each list from its `sortable.list(listId)` container when attached, otherwise from the union of its attached item layout rects; the dragged shape's edges must intersect at least one list's bounds to count as inside.
+The optional strategies are created by `stickyTargets()` and `removeOnDropOut()` factories imported from `@x0k/svelte-dnd/sortable`:
+
+```ts
+import {
+  createSortableList,
+  removeOnDropOut,
+  stickyTargets,
+} from '@x0k/svelte-dnd/sortable';
+
+const sortable = createSortableList(dnd, {
+  items: () => items,
+  onItemsChange: (next) => {
+    items = next;
+  },
+  sticky: stickyTargets(),
+  dropOut: removeOnDropOut(),
+});
+```
+
+Because the core only calls strategies supplied through these options, unused strategy factories are tree-shaken out of your bundle.
+
+`removeOnDropOut()` measures each list from its `sortable.list(listId)` container when attached, otherwise from the union of its attached item layout rects; the dragged shape's edges must intersect at least one list's bounds to count as inside.
 
 `sortable.item(item, options?)` accepts optional lazy state readers:
 

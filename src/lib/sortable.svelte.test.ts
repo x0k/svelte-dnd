@@ -31,7 +31,9 @@ import {
 import {
   createSortableList,
   createSortableLists,
+  removeOnDropOut,
   sortableKeyboard,
+  stickyTargets,
   type SortableList,
 } from './sortable.ts';
 
@@ -1255,7 +1257,7 @@ describe('sortable (sticky targets)', () => {
       onItemsChange: (next) => {
         items = next;
       },
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const cleanups = attachItems(
       document.body,
@@ -1304,7 +1306,7 @@ describe('sortable (sticky targets)', () => {
         items = next;
       },
       live: false,
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const cleanups = attachItems(
       document.body,
@@ -1359,7 +1361,7 @@ describe('sortable (sticky targets)', () => {
       onItemsChange: (next) => {
         items = next;
       },
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const cleanups: (() => void)[] = [];
     for (let i = 0; i < 3; i++) {
@@ -1423,7 +1425,7 @@ describe('sortable (sticky targets)', () => {
     const sortable = createSortableList(dnd, {
       items: () => items,
       onItemsChange: () => {},
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const cleanups: (() => void)[] = [];
     const elements: Record<string, HTMLElement> = {};
@@ -1501,7 +1503,7 @@ describe('sortable (sticky targets)', () => {
       onListsChange: (next) => {
         lists = next;
       },
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const cleanups: (() => void)[] = [];
     for (const [listId, listItems] of Object.entries(lists)) {
@@ -1572,7 +1574,7 @@ describe('sortable (sticky targets)', () => {
         items = next;
       },
       keyboard,
-      sticky: true,
+      sticky: stickyTargets(),
     });
     const elements = verticalItems(document.body, ['a', 'b', 'c']);
     const cleanups: (() => void)[] = [];
@@ -1618,7 +1620,7 @@ describe('sortable (remove on drop out)', () => {
       onItemsChange: (next) => {
         items = next;
       },
-      removeOnDropOut: true,
+      dropOut: removeOnDropOut(),
     });
     const cleanups = attachItems(
       document.body,
@@ -1673,8 +1675,8 @@ describe('sortable (remove on drop out)', () => {
       onItemsChange: (next) => {
         items = next;
       },
-      sticky: true,
-      removeOnDropOut: true,
+      sticky: stickyTargets(),
+      dropOut: removeOnDropOut(),
     });
     const cleanups = attachItems(
       document.body,
@@ -1736,7 +1738,7 @@ describe('sortable (remove on drop out)', () => {
       onItemsChange: (next) => {
         items = next;
       },
-      removeOnDropOut: true,
+      dropOut: removeOnDropOut(),
     });
     const cleanups = attachItems(
       document.body,
@@ -1864,54 +1866,5 @@ describe('sortable (locked and disabled items)', () => {
     sortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
-  });
-
-  it('validates new sortable options in development', () => {
-    const dnd = createDnd({
-      itemType: itemType<Item>(),
-      plugins: [],
-      platform,
-    });
-    expect(() =>
-      createSortableList(dnd, {
-        items: () => [],
-        onItemsChange: () => {},
-        sticky: 'yes' as unknown as boolean,
-      })
-    ).toThrow(/sticky/);
-    expect(() =>
-      createSortableList(dnd, {
-        items: () => [],
-        onItemsChange: () => {},
-        removeOnDropOut: 1 as unknown as boolean,
-      })
-    ).toThrow(/removeOnDropOut/);
-
-    const sortable = createSortableList(dnd, {
-      items: () => [],
-      onItemsChange: () => {},
-    });
-    expect(() =>
-      sortable.item(
-        { id: 'a' },
-        {
-          locked: true as unknown as () => boolean,
-        }
-      )
-    ).toThrow(/locked/);
-    expect(() =>
-      sortable.item(
-        { id: 'a' },
-        {
-          disabled: 1 as unknown as () => boolean,
-        }
-      )
-    ).toThrow(/disabled/);
-    expect(() =>
-      sortable.item({ id: 'a' }, null as unknown as undefined)
-    ).toThrow(/options/);
-
-    sortable[Symbol.dispose]();
-    dnd[Symbol.dispose]();
   });
 });

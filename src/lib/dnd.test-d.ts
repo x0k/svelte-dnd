@@ -33,7 +33,9 @@ import { pointerSensor } from './plugins/pointer-sensor.ts';
 import {
   createSortableList,
   createSortableLists,
+  removeOnDropOut,
   sortableKeyboard,
+  stickyTargets,
 } from './sortable.ts';
 
 interface Item {
@@ -260,6 +262,8 @@ test('createDnd type inference', () => {
       inferredItems = next;
     },
     keyboard: keyboardStrategy,
+    sticky: stickyTargets(),
+    dropOut: removeOnDropOut(),
   });
   createSortableLists(pinned, {
     lists: () => ({ items: inferredItems }),
