@@ -15,7 +15,8 @@ The barrel (`@x0k/svelte-dnd`) exports the core, including the default targeting
 | `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis('x' \| 'y')`, `snapToGrid(size)`, `restrictToBounds(bounds, gap?)`; type `DragModifier` |
 | `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableKeyboard`; types `SortableList`, `SortableLists`, `SortableCommonOptions`, `SortableItemOptions`, `SortableKeyboard`, `SortableKeyboardOptions`, `SortableKeyboardHost` |
 | `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor` |
-| `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` (scroll/wheel retargeting during drags) |
+| `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` (scroll retargeting during drags) |
+| `@x0k/svelte-dnd/plugins/drag-scroll-wheel` | `dragScrollWheel` (wheel forwarding during drags) |
 | `@x0k/svelte-dnd/plugins/drag-state` | `dragState` (opt-in CSS state attributes on source and target) |
 | `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `keyboardAnnouncements`; types `KeyboardSensorOptions`, `KeyboardTrigger`, `KeyboardSensorPlugin`, `KeyboardAnnouncements`, `KeyboardAnnouncementsOptions`, `KeyboardMessages`, `KeyboardMessage`, `KeyboardNavigation`, `KeyboardNavigationSource`, `KeyboardNavigationHandle`, `KeyboardNavigationOperation`, `KeyboardPosition`, `KeyboardRovingGroup` |
 | `@x0k/svelte-dnd/plugins/ghost` | `ghost` (drag clone) |
@@ -33,13 +34,14 @@ The barrel (`@x0k/svelte-dnd`) exports the core, including the default targeting
 ```ts
 import { createDnd, itemType, status, subscribe } from '@x0k/svelte-dnd';
 import { dragScroll } from '@x0k/svelte-dnd/plugins/drag-scroll';
+import { dragScrollWheel } from '@x0k/svelte-dnd/plugins/drag-scroll-wheel';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
-  plugins: [pointerSensor(), dragScroll()],
+  plugins: [pointerSensor(), dragScroll(), dragScrollWheel()],
 });
 
 // Monitor every finished drag:

@@ -21,6 +21,7 @@ import {
 } from './core/index.ts';
 import * as platform from './platforms/dom.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
@@ -161,6 +162,7 @@ test('createDnd type inference', () => {
   // (No plugin tuple is recorded on the context.)
   const storedPointer = pointerSensor();
   const storedDragScroll = dragScroll();
+  const storedDragScrollWheel = dragScrollWheel();
   const storedKeyboard = keyboardSensor();
   const storedGhost = ghost();
   const storedAutoscroll = autoscroll();
@@ -170,6 +172,7 @@ test('createDnd type inference', () => {
     plugins: [
       storedPointer,
       storedDragScroll,
+      storedDragScrollWheel,
       storedKeyboard,
       storedGhost,
       storedAutoscroll,
@@ -323,7 +326,7 @@ test('createDnd type inference', () => {
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
 
   // pointerSensor keeps touch scroll suppression but does not require the
-  // scroll/wheel groups, which belong to the separate dragScroll plugin.
+  // scroll/wheel groups, which belong to the separate drag-scroll plugins.
   const platformWithoutScrollWheel = {
     ...platform,
     onScroll: undefined,
@@ -336,17 +339,32 @@ test('createDnd type inference', () => {
     platform: platformWithoutScrollWheel,
     plugins: [pointerSensor()],
   });
-
   const platformWithoutScroll = { ...platform, onScroll: undefined };
+  // The wheel plugin does not need the scroll subscription.
+  createDnd({
+    platform: platformWithoutScroll,
+    plugins: [dragScrollWheel()],
+  });
   // @ts-expect-error dragScroll requires ScrollEventCapabilities
   createDnd({ platform: platformWithoutScroll, plugins: [dragScroll()] });
+  const platformWithoutWheel = { ...platform, onWheel: undefined };
+  createDnd({
+    platform: platformWithoutWheel,
+    // @ts-expect-error dragScrollWheel requires WheelEventCapabilities
+    plugins: [dragScrollWheel()],
+  });
   const platformWithoutWheelScroll = {
     ...platform,
     elementsFromPoint: undefined,
   };
   createDnd({
     platform: platformWithoutWheelScroll,
-    // @ts-expect-error dragScroll requires WheelScrollCapabilities
+    // @ts-expect-error dragScrollWheel requires WheelScrollCapabilities
+    plugins: [dragScrollWheel()],
+  });
+  createDnd({
+    platform: platformWithoutWheelScroll,
+    // Scroll retargeting does not need wheel capabilities.
     plugins: [dragScroll()],
   });
 

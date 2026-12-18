@@ -295,7 +295,7 @@ export interface TouchMoveCapabilities {
   onTouchMove: OnTouchMove;
 }
 
-/** Global non-passive wheel subscription (drag-scroll wheel forwarding). */
+/** Global wheel subscription (drag-scroll wheel forwarding). */
 export interface WheelEventCapabilities<El> {
   onWheel: OnWheel<El>;
 }

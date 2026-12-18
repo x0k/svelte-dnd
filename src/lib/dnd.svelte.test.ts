@@ -60,6 +60,7 @@ import type {
   Platform,
 } from './core/index.ts';
 import { autoscroll } from './plugins/autoscroll.ts';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
 import { ghost } from './plugins/ghost.ts';
@@ -3933,7 +3934,7 @@ describe('dnd', () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),
       platform,
-      plugins: [pointerSensor(), dragScroll()],
+      plugins: [pointerSensor(), dragScroll(), dragScrollWheel()],
     });
     const draggable = createDraggable(dnd, {
       id: 'src',

@@ -69,8 +69,8 @@ const CLICK_SUPPRESSION_MS = 100;
 /**
  * The platform capabilities the pointer sensor requires: pointer, key,
  * activation and touch subscriptions, selector/containment matching,
- * pointer capture and `user-select`. Scroll/wheel retargeting is in
- * `dragScroll`.
+ * pointer capture and `user-select`. Scroll retargeting and wheel forwarding
+ * are in `dragScroll` and `dragScrollWheel`.
  */
 export type PointerSensorPlatform<Plat extends AnyPlatform> = Plat &
   PointerDownCapabilities<PlatformElement<Plat>> &

@@ -53,7 +53,8 @@ Beyond the core port, platform capabilities are small capability groups in the c
 | Requirement | Used by |
 | --- | --- |
 | `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ActivationCapabilities` + `TouchMoveCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `UserSelectCapabilities` + `KeyDownCapabilities` | `pointerSensor` |
-| `ScrollEventCapabilities` + `WheelEventCapabilities` + `WheelScrollCapabilities` + `ContainmentCapabilities` | `dragScroll` |
+| `ScrollEventCapabilities` | `dragScroll` |
+| `WheelEventCapabilities` + `WheelScrollCapabilities` + `ContainmentCapabilities` | `dragScrollWheel` |
 | `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `TextContentCapabilities` + `FocusCapabilities` + `SelectorCapabilities` + `ContainmentCapabilities` + `AnnouncerCapabilities` | `keyboardSensor` |
 | `CloneCapabilities` + `RootElementCapabilities` + `AttributeTraversalCapabilities` + `ClassCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` + `AttributeWriteCapabilities` | `ghost` |
 | `AttributeReadCapabilities` (for restoring prior values) + `AttributeWriteCapabilities` | `dragState` |

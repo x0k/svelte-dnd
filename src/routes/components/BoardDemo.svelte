@@ -13,6 +13,7 @@
   } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
+  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
   import { dragScroll } from '#lib/plugins/drag-scroll.js';
   import { ghost } from '#lib/plugins/ghost.js';
   import {
@@ -41,6 +42,7 @@
     plugins: [
       pointerSensor(),
       dragScroll(),
+      dragScrollWheel(),
       keyboardSensor({
         navigation: keyboard,
         announce: keyboardAnnouncements(),
