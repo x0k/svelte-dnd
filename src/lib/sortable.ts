@@ -284,8 +284,9 @@ export interface SortableItemOptions {
 
 /**
  * Optional `SortableKeyboard` strategy (from `sortableKeyboard()`).
- * Omit it to keep keyboard navigation out of the bundle; without it, or
- * without `keyboardSensor()`, arrow keys use virtual-pointer movement.
+ * Omit it to keep item-index keyboard navigation out of the bundle; without
+ * it, sortable items have no structured keyboard navigation (the sensor's
+ * navigation source still decides what, if anything, it handles).
  */
 interface SortableKeyboardOption {
   keyboard?: SortableKeyboard;

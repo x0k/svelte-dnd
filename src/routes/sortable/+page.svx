@@ -96,7 +96,7 @@ Both readers are evaluated on every eligibility check, so toggling state takes e
 
 ## Keyboard navigation
 
-Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance to `keyboardSensor({ navigation: keyboard })` (for key handling and announcements) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and roving tabindex.
+Keyboard navigation is opt-in and has no runtime dependency on `keyboardSensor`; because the strategy has no top-level side effects, it is tree-shaken out when not imported or passed. Create one strategy instance with `sortableKeyboard()` and pass the same instance as the sensor's required navigation source (`keyboardSensor({ navigation: keyboard })`, for key handling and announcements) and to `createSortableList`/`createSortableLists` as the `keyboard` option. The strategy is only acted on when `keyboardSensor()` is installed in `createDnd({ plugins })` — the sensor owns key handling and roving tabindex. For plain draggables, or sortable items without a `keyboard` option, pass `pointerNavigation()` from `@x0k/svelte-dnd/plugins/keyboard-sensor` as the sensor's navigation source instead.
 
 ```ts
 import { createDnd, itemType } from '@x0k/svelte-dnd';
@@ -144,7 +144,7 @@ const sortable = createSortableLists(dnd, {
 });
 ```
 
-In single-list mode the list id passed to `disabled` is `''`. Without the `keyboard` option, `keyboardSensor` falls back to its virtual-pointer movement for sortable items; without either module, no keyboard code is bundled.
+In single-list mode the list id passed to `disabled` is `''`. Without the `keyboard` option, sortable items use whatever navigation source the sensor was given (for example `pointerNavigation()`); without either module, no keyboard code is bundled.
 
 Dispose the sortable (`sortable[Symbol.dispose]()`) before the context.
 

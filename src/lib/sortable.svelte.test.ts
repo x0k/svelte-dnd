@@ -27,6 +27,7 @@ import { ghost } from './plugins/ghost.ts';
 import {
   keyboardAnnouncements,
   keyboardSensor,
+  pointerNavigation,
 } from './plugins/keyboard-sensor.ts';
 import {
   createSortableList,
@@ -1775,7 +1776,7 @@ describe('sortable (locked and disabled items)', () => {
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
-      plugins: [keyboardSensor()],
+      plugins: [keyboardSensor({ navigation: pointerNavigation() })],
     });
     const sortable = createSortableList(dnd, {
       items: () => items,

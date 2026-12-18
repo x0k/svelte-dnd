@@ -28,6 +28,8 @@ import { ghost } from './plugins/ghost.ts';
 import {
   keyboardAnnouncements,
   keyboardSensor,
+  pointerNavigation,
+  type KeyboardNavigationSource,
 } from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
 import {
@@ -73,7 +75,12 @@ test('createDnd type inference', () => {
   const explicit = createDnd({
     itemType: itemType<Item>(),
     platform,
-    plugins: [pointerSensor(), keyboardSensor(), ghost(), autoscroll()],
+    plugins: [
+      pointerSensor(),
+      keyboardSensor({ navigation: pointerNavigation() }),
+      ghost(),
+      autoscroll(),
+    ],
   });
   expectTypeOf(explicit).toExtend<Dnd<Item, typeof platform>>();
 
@@ -165,7 +172,7 @@ test('createDnd type inference', () => {
   const storedPointer = pointerSensor();
   const storedDragScroll = dragScroll();
   const storedDragScrollWheel = dragScrollWheel();
-  const storedKeyboard = keyboardSensor();
+  const storedKeyboard = keyboardSensor({ navigation: pointerNavigation() });
   const storedGhost = ghost();
   const storedAutoscroll = autoscroll();
   const storedPlugins = createDnd({
@@ -183,7 +190,12 @@ test('createDnd type inference', () => {
   expectTypeOf(storedPlugins).toExtend<Dnd<Item, typeof platform>>();
 
   // Keyboard sensor options and message formatter contexts are typed.
+  // Navigation is required; pointerNavigation configures virtual-pointer
+  // arrow movement.
+  const pointer = pointerNavigation({ step: 12 });
+  expectTypeOf(pointer).toEqualTypeOf<KeyboardNavigationSource>();
   keyboardSensor({
+    navigation: pointer,
     trigger: 'space',
     announce: keyboardAnnouncements({
       messages: {
@@ -205,9 +217,13 @@ test('createDnd type inference', () => {
     }),
   });
   // @ts-expect-error unknown keyboard trigger
-  keyboardSensor({ trigger: 'tab' });
+  keyboardSensor({ navigation: pointer, trigger: 'tab' });
   // @ts-expect-error announce must be an announcement strategy, not a boolean
-  keyboardSensor({ announce: false });
+  keyboardSensor({ navigation: pointer, announce: false });
+  // @ts-expect-error navigation is required
+  keyboardSensor({});
+  // @ts-expect-error step belongs to pointerNavigation(), not keyboardSensor
+  keyboardSensor({ navigation: pointer, step: 12 });
   expectTypeOf<
     KeyGesture<HTMLElement>['target']
   >().toEqualTypeOf<HTMLElement | null>();
@@ -313,8 +329,11 @@ test('createDnd type inference', () => {
   };
   // @ts-expect-error pointerSensor requires its pointer/key capability groups
   createDnd({ platform: minimalPlatform, plugins: [pointerSensor()] });
-  // @ts-expect-error keyboardSensor requires its key/element/announcer capability groups
-  createDnd({ platform: minimalPlatform, plugins: [keyboardSensor()] });
+  createDnd({
+    platform: minimalPlatform,
+    // @ts-expect-error keyboardSensor requires its key/element/announcer capability groups
+    plugins: [keyboardSensor({ navigation: pointerNavigation() })],
+  });
   // @ts-expect-error ghost requires its feedback/attribute capability groups
   createDnd({ platform: minimalPlatform, plugins: [ghost()] });
   // Drag-state plugin requires attribute read/write capabilities and

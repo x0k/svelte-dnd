@@ -67,6 +67,7 @@ import { ghost } from './plugins/ghost.ts';
 import {
   keyboardAnnouncements,
   keyboardSensor,
+  pointerNavigation,
 } from './plugins/keyboard-sensor.ts';
 import { pointerSensor } from './plugins/pointer-sensor.ts';
 
@@ -1490,7 +1491,12 @@ describe('dnd', () => {
   it('should drag with the keyboard: pick up, arrows, drop', () => {
     let dropped: unknown;
     const { dnd, draggable, droppable, sourceEl, dispose } = setup(
-      [keyboardSensor({ step: 100, announce: keyboardAnnouncements() })],
+      [
+        keyboardSensor({
+          navigation: pointerNavigation({ step: 100 }),
+          announce: keyboardAnnouncements(),
+        }),
+      ],
       {
         onDrop: ({ data }) => {
           dropped = data;
@@ -1518,11 +1524,23 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should not pick up a draggable the navigation source does not handle', () => {
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: { navigationOf: () => undefined } }),
+    ]);
+    fireKey(sourceEl, ' ');
+    expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
   it('should cancel a keyboard drag on Escape', () => {
     const onDrop = vi.fn();
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })], {
-      onDrop,
-    });
+    const { dnd, sourceEl, dispose } = setup(
+      [keyboardSensor({ navigation: pointerNavigation({ step: 100 }) })],
+      {
+        onDrop,
+      }
+    );
 
     fireKey(sourceEl, 'Enter');
     expect(status(dnd)).toBe('dragging');
@@ -2238,7 +2256,9 @@ describe('dnd', () => {
   });
 
   it('should keep keyboard control after focus moves and restore focus', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
+    ]);
 
     fireKey(sourceEl, ' ');
     expect(status(dnd)).toBe('dragging');
@@ -2258,7 +2278,9 @@ describe('dnd', () => {
   });
 
   it('should restore the absence of a tabindex attribute on cleanup', () => {
-    const { sourceEl, detachSource, dispose } = setup([keyboardSensor()]);
+    const { sourceEl, detachSource, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     // The sensor raised the property so the element can pick up a drag.
     expect(sourceEl.hasAttribute('tabindex')).toBe(true);
     expect(sourceEl.tabIndex).toBe(0);
@@ -2273,7 +2295,7 @@ describe('dnd', () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),
       platform,
-      plugins: [keyboardSensor()],
+      plugins: [keyboardSensor({ navigation: pointerNavigation() })],
     });
     const el = document.createElement('div');
     el.setAttribute('tabindex', '-1');
@@ -2294,7 +2316,10 @@ describe('dnd', () => {
   });
 
   it('should support sharing one sensor instance across contexts', () => {
-    const sensor = keyboardSensor({ announce: keyboardAnnouncements() });
+    const sensor = keyboardSensor({
+      navigation: pointerNavigation(),
+      announce: keyboardAnnouncements(),
+    });
     const a = setup([sensor]);
     const b = setup([sensor]);
 
@@ -4346,7 +4371,9 @@ describe('dnd', () => {
   });
 
   it('should move a keyboard drag in all four directions, ×4 with Shift', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 20 })]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation({ step: 20 }) }),
+    ]);
 
     fireKey(sourceEl, ' ');
     const point = () => currentPointOf(operation(dnd)!);
@@ -4367,7 +4394,9 @@ describe('dnd', () => {
   });
 
   it('should ignore repeated pick/drop keys but honor repeated arrows', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor({ step: 100 })]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
+    ]);
 
     // A held pick key (repeat) cannot pick up…
     fireKey(sourceEl, ' ', { repeat: true });
@@ -4392,7 +4421,10 @@ describe('dnd', () => {
 
   it('should announce pickup, over, no-target and drop through a polite live region', () => {
     const { dnd, sourceEl, dispose } = setup([
-      keyboardSensor({ step: 100, announce: keyboardAnnouncements() }),
+      keyboardSensor({
+        navigation: pointerNavigation({ step: 100 }),
+        announce: keyboardAnnouncements(),
+      }),
     ]);
 
     fireKey(sourceEl, ' ');
@@ -4424,7 +4456,10 @@ describe('dnd', () => {
 
   it('should use accessible labels in keyboard announcements', () => {
     const { sourceEl, targetEl, dispose } = setup([
-      keyboardSensor({ step: 100, announce: keyboardAnnouncements() }),
+      keyboardSensor({
+        navigation: pointerNavigation({ step: 100 }),
+        announce: keyboardAnnouncements(),
+      }),
     ]);
     sourceEl.setAttribute('aria-label', 'Card A');
     targetEl.setAttribute('aria-label', 'Column B');
@@ -4455,7 +4490,12 @@ describe('dnd', () => {
       }),
     };
     const { sourceEl, dispose } = setup(
-      [keyboardSensor({ step: 100, announce: keyboardAnnouncements() })],
+      [
+        keyboardSensor({
+          navigation: pointerNavigation({ step: 100 }),
+          announce: keyboardAnnouncements(),
+        }),
+      ],
       {},
       dndPlatform
     );
@@ -4491,7 +4531,9 @@ describe('dnd', () => {
   });
 
   it('should create no live region when no announcement strategy is passed', () => {
-    const { sourceEl, dispose } = setup([keyboardSensor()]);
+    const { sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     fireKey(sourceEl, ' ');
     expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
     fireKey(sourceEl, 'Escape');
@@ -4500,7 +4542,10 @@ describe('dnd', () => {
 
   it('should not pick up a disabled draggable with the keyboard, but pick up from a child', () => {
     const { dnd, sourceEl, dispose } = setup([
-      keyboardSensor({ announce: keyboardAnnouncements() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        announce: keyboardAnnouncements(),
+      }),
     ]);
     const disabledEl = document.createElement('div');
     disabledEl.style.cssText =
@@ -4540,7 +4585,12 @@ describe('dnd', () => {
       }),
     };
     const { dnd, dispose } = setup(
-      [keyboardSensor({ announce: keyboardAnnouncements() })],
+      [
+        keyboardSensor({
+          navigation: pointerNavigation(),
+          announce: keyboardAnnouncements(),
+        }),
+      ],
       {},
       dndPlatform
     );
@@ -4571,7 +4621,9 @@ describe('dnd', () => {
   });
 
   it('should preventDefault the pickup, movement and drop keys during a keyboard drag', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     const key = (target: Element, value: string) => {
       const event = new KeyboardEvent('keydown', {
         key: value,
@@ -4602,7 +4654,11 @@ describe('dnd', () => {
 
   it('should honor the configured keyboard trigger', () => {
     const space = setup([
-      keyboardSensor({ trigger: 'space', announce: keyboardAnnouncements() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        trigger: 'space',
+        announce: keyboardAnnouncements(),
+      }),
     ]);
     fireKey(space.sourceEl, 'Enter');
     expect(status(space.dnd)).toBe('idle');
@@ -4619,7 +4675,11 @@ describe('dnd', () => {
     space.dispose();
 
     const enter = setup([
-      keyboardSensor({ trigger: 'enter', announce: keyboardAnnouncements() }),
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        trigger: 'enter',
+        announce: keyboardAnnouncements(),
+      }),
     ]);
     fireKey(enter.sourceEl, ' ');
     expect(status(enter.dnd)).toBe('idle');
@@ -4656,7 +4716,7 @@ describe('dnd', () => {
       const { sourceEl, dispose } = setup(
         [
           keyboardSensor({
-            step: 100,
+            navigation: pointerNavigation({ step: 100 }),
             trigger: 'space',
             announce: keyboardAnnouncements({
               messages: {
@@ -4685,7 +4745,7 @@ describe('dnd', () => {
 
     const fallback = setup([
       keyboardSensor({
-        step: 100,
+        navigation: pointerNavigation({ step: 100 }),
         announce: keyboardAnnouncements({
           messages: {
             pickUp: () => {
@@ -4713,7 +4773,9 @@ describe('dnd', () => {
   });
 
   it('should leave keys inside interactive descendants to them at pickup', () => {
-    const { dnd, sourceEl, dispose } = setup([keyboardSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     const input = document.createElement('input');
     sourceEl.append(input);
     fireKey(input, ' ');
@@ -4727,7 +4789,9 @@ describe('dnd', () => {
     fireKey(sourceEl, 'Escape');
     dispose();
 
-    const optedOut = setup([keyboardSensor({ interactive: [] })]);
+    const optedOut = setup([
+      keyboardSensor({ navigation: pointerNavigation(), interactive: [] }),
+    ]);
     const button = document.createElement('button');
     optedOut.sourceEl.append(button);
     fireKey(button, ' ');
@@ -4737,7 +4801,9 @@ describe('dnd', () => {
 
     // A draggable that is itself an interactive element (or nested inside
     // one) is not a nested interactive descendant and still handles keys.
-    const ownButtonSetup = setup([keyboardSensor()]);
+    const ownButtonSetup = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     const ownButton = document.createElement('button');
     ownButton.textContent = 'Draggable button';
     const detachOwnButton = drag(ownButtonSetup.draggable)(
@@ -4753,7 +4819,9 @@ describe('dnd', () => {
     ownButton.remove();
     ownButtonSetup.dispose();
 
-    const wrapped = setup([keyboardSensor()]);
+    const wrapped = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
     const anchor = document.createElement('a');
     anchor.href = '#';
     document.body.append(anchor);
@@ -5502,7 +5570,7 @@ describe('dnd', () => {
 
   it('should keep a keyboard drag active when its descriptor is replaced', () => {
     const { dnd, sourceEl, detachSource, dispose } = setup([
-      keyboardSensor({ step: 100 }),
+      keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
     ]);
     fireKey(sourceEl, ' ');
     expect(status(dnd)).toBe('dragging');

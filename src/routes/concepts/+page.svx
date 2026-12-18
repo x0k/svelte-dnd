@@ -22,7 +22,7 @@ A context is parameterized by a platform and its installed plugins: `createDnd({
 
 ## Free functions
 
-Sensors (pointer, keyboard), drag scrolling, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks. The keyboard sensor is platform-generic: pass it a structured navigation source (for example one `sortableKeyboard()` instance from `@x0k/svelte-dnd/sortable`, shared from user space between `keyboardSensor({ navigation })` and the sortable's `keyboard` option) to turn arrow/Home/End keys into index-based moves, position-aware announcements and roving tabindex, while plain draggables use its virtual pointer.
+Sensors (pointer, keyboard), drag scrolling, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks. The keyboard sensor is platform-generic and requires a navigation source: pass `pointerNavigation()` (from `@x0k/svelte-dnd/plugins/keyboard-sensor`) for virtual-pointer arrow movement on plain draggables, or one `sortableKeyboard()` instance from `@x0k/svelte-dnd/sortable`, shared from user space between `keyboardSensor({ navigation: keyboard })` and the sortable's `keyboard` option, to turn arrow/Home/End keys into index-based moves, position-aware announcements and roving tabindex. Each navigation factory is tree-shakeable when not imported or passed.
 
 ## Multi-pointer core
 

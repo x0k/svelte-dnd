@@ -36,6 +36,7 @@ import {
   type TextContentCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
+import type { Point } from '../helpers/collision.ts';
 import type { Identified } from '../helpers/list.ts';
 
 /**
@@ -52,10 +53,14 @@ export interface KeyboardPosition {
   targetLabel?: string;
 }
 
-/** Minimal operation view needed by a keyboard navigation adapter. */
+/** Operation view passed to a keyboard navigation adapter at pickup. */
 export interface KeyboardNavigationOperation {
   readonly pointerId: PointerId;
   readonly sourceId: string;
+  /** Initial pointer point: the center of the source element at pickup. */
+  readonly point: Point;
+  /** Move the operation's pointer to a new point. */
+  moveTo(point: Point): void;
 }
 
 /** Handle for one active drag owned by a keyboard navigation adapter. */
@@ -85,9 +90,9 @@ export interface KeyboardRovingGroup {
 }
 
 /**
- * Structured keyboard navigation adapter for draggables (e.g. the sortable
- * keyboard strategy). When present, `keyboardSensor` delegates movement keys
- * and announcements to it instead of moving a virtual pointer.
+ * Keyboard navigation adapter for draggables: resolves pickup eligibility,
+ * optional roving tabindex groups, and handles movement keys during an active
+ * drag (e.g. `pointerNavigation()` or `sortableKeyboard()`).
  */
 export interface KeyboardNavigation {
   /** Whether keyboard dragging is currently disabled for this draggable. */
@@ -98,9 +103,9 @@ export interface KeyboardNavigation {
 }
 
 /**
- * Resolves structured keyboard navigation for draggables (e.g. a
- * `sortableKeyboard()` instance shared with the sortable and the sensor
- * from user space).
+ * Resolves keyboard navigation for draggables (e.g. `pointerNavigation()`
+ * for virtual-pointer movement, or a `sortableKeyboard()` instance shared
+ * with the sortable and the sensor from user space).
  */
 export interface KeyboardNavigationSource {
   navigationOf(draggable: Identified<string>): KeyboardNavigation | undefined;
@@ -305,15 +310,18 @@ export function keyboardAnnouncements(
   };
 }
 
+export interface PointerNavigationOptions {
+  /** Pixels per arrow press (×4 with Shift). @default 24 */
+  step?: number;
+}
+
 export interface KeyboardSensorOptions {
   /**
-   * Structured navigation source shared from user space (e.g. a
-   * `sortableKeyboard()` instance also passed as the sortable's `keyboard`
-   * option). Absent, draggables move a virtual pointer.
+   * Navigation source shared from user space: `pointerNavigation()` for
+   * virtual-pointer movement, or a `sortableKeyboard()` instance also passed
+   * as the sortable's `keyboard` option.
    */
-  navigation?: KeyboardNavigationSource;
-  /** Pixels per arrow-press (×4 with Shift) for the generic virtual-pointer sensor. @default 24 */
-  step?: number;
+  navigation: KeyboardNavigationSource;
   /** Announcement strategy (e.g. `keyboardAnnouncements()`); omit for none. */
   announce?: KeyboardAnnouncements;
   /**
@@ -374,13 +382,48 @@ export type KeyboardSensorPlugin = <Data, Plat extends AnyPlatform>(
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /**
+ * Virtual-pointer keyboard navigation: arrow keys move the drag point by
+ * `step` pixels (×4 with Shift). Pass it to `keyboardSensor({ navigation })`
+ * for plain draggables; omit it to keep virtual-pointer movement out of the
+ * bundle.
+ */
+export function pointerNavigation(
+  options: PointerNavigationOptions = {}
+): KeyboardNavigationSource {
+  const step = options.step ?? 24;
+  const navigation: KeyboardNavigation = {
+    start(op) {
+      const point = { x: op.point.x, y: op.point.y };
+      return {
+        onKeyDown(gesture) {
+          if (!ARROWS.includes(gesture.key)) {
+            return false;
+          }
+          const delta = step * (gesture.shiftKey ? 4 : 1);
+          if (gesture.key === 'ArrowLeft') point.x -= delta;
+          else if (gesture.key === 'ArrowRight') point.x += delta;
+          else if (gesture.key === 'ArrowUp') point.y -= delta;
+          else point.y += delta;
+          op.moveTo(point);
+          return true;
+        },
+      };
+    },
+  };
+  return {
+    navigationOf: () => navigation,
+  };
+}
+
+/**
  * Keyboard sensor: press the trigger key (Space/Enter by default) on a
  * focused draggable to pick it up, move with arrow keys, press the trigger
- * to drop and Escape to cancel. Plain drag targets move a virtual pointer
- * (±step, Shift = ×4); a `navigation` adapter (e.g. sortable keyboard
- * navigation) delegates arrow/Home/End handling and position announcements.
- * Screen-reader announcements are opt-in via `announce` (e.g.
- * `keyboardAnnouncements()`); without it no live region is created.
+ * to drop and Escape to cancel. Movement and position announcements are
+ * delegated to the required `navigation` adapter: `pointerNavigation()`
+ * moves a virtual pointer (±step, Shift = ×4), while `sortableKeyboard()`
+ * reorders by item index. Screen-reader announcements are opt-in via
+ * `announce` (e.g. `keyboardAnnouncements()`); without it no live region is
+ * created.
  *
  * Key presses inside interactive descendants stay theirs unless
  * `interactive: []`. During a drag, keys are captured globally so
@@ -389,11 +432,10 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
  * is tree-shaken unless imported.
  */
 export function keyboardSensor(
-  options: KeyboardSensorOptions = {}
+  options: KeyboardSensorOptions
 ): KeyboardSensorPlugin {
   const navigationSource = options.navigation;
   const announcements = options.announce;
-  const step = options.step ?? 24;
   const trigger = options.trigger ?? 'space_or_enter';
   const interactiveSelector = (options.interactive ?? DEFAULT_INTERACTIVE).join(
     ','
@@ -407,7 +449,6 @@ export function keyboardSensor(
     // collides with numeric pointer ids or another keyboard sensor/context.
     const pointerId = Symbol('keyboard-sensor');
     let activeId: string | undefined;
-    let activePoint = { x: 0, y: 0 };
     let activeHandle: KeyboardNavigationHandle | undefined;
     let announcer: Announcer | undefined;
     let activeOffs: Unsubscribe[] = [];
@@ -771,17 +812,6 @@ export function keyboardSensor(
           }
           focusActiveSource();
         }
-        return;
-      }
-      if (ARROWS.includes(key)) {
-        e.preventDefault();
-        e.stopPropagation();
-        const delta = step * (e.shiftKey ? 4 : 1);
-        if (key === 'ArrowLeft') activePoint.x -= delta;
-        if (key === 'ArrowRight') activePoint.x += delta;
-        if (key === 'ArrowUp') activePoint.y -= delta;
-        if (key === 'ArrowDown') activePoint.y += delta;
-        moveDrag(dnd, pointerId, activePoint);
       }
     }
 
@@ -801,7 +831,7 @@ export function keyboardSensor(
     function findNavigation(
       draggable: Draggable<unknown, Data, Plat>
     ): KeyboardNavigation | undefined {
-      return navigationSource?.navigationOf(draggable);
+      return navigationSource.navigationOf(draggable);
     }
 
     function isInteractiveDescendant(
@@ -906,9 +936,12 @@ export function keyboardSensor(
           return;
         }
         const currentNavigation = entry.navigation ?? findNavigation(draggable);
+        if (!currentNavigation) {
+          return;
+        }
         if (
           isDisabled(draggable) ||
-          currentNavigation?.isDisabled?.(draggable)
+          currentNavigation.isDisabled?.(draggable)
         ) {
           if (announcements) {
             // Every disabled pickup attempt speaks, even with unchanged text.
@@ -923,19 +956,17 @@ export function keyboardSensor(
         }
         e.preventDefault();
         const rect = platform.rectOf(el);
-        activePoint = {
+        const point = {
           x: rect.left + rect.width / 2,
           y: rect.top + rect.height / 2,
         };
         activeId = draggable.id;
         activeHandle = undefined;
-        if (currentNavigation) {
-          rememberRovingItem(draggable.id);
-        }
+        rememberRovingItem(draggable.id);
         const op = startDrag(dnd, {
           pointerId,
           sourceId: draggable.id,
-          point: activePoint,
+          point,
           shape: {
             left: rect.left,
             top: rect.top,
@@ -951,7 +982,12 @@ export function keyboardSensor(
         // Keep DOM focus on the dragged item; capture listeners drive the
         // drag even if focus is lost.
         platform.focusElement(el);
-        activeHandle = currentNavigation?.start(op);
+        activeHandle = currentNavigation.start({
+          pointerId,
+          sourceId: draggable.id,
+          point: { x: point.x, y: point.y },
+          moveTo: (next) => moveDrag(dnd, pointerId, next),
+        });
         activeOffs = [
           platform.onKeyDown(onActiveKeyDown, { capture: true }),
           platform.onKeyUp(onActiveKeyUp, { capture: true }),
