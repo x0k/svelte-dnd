@@ -18,7 +18,7 @@ One payload type per context (`createDnd({ platform, plugins, itemType: itemType
 
 ## Platforms
 
-A context is parameterized by a platform and its installed plugins: `createDnd({ platform, plugins, ... })`. The platform supplies measurement (`rectOf`), attachment checks (`isAttached`) and the targeting strategy (`resolveTarget`), plus the capability groups its plugins require. There is no built-in DOM assumption — the DOM adapter is an opt-in subpath (`@x0k/svelte-dnd/platforms/dom`), and custom renderers can supply their own platform or derive one with `createRendererPlatform` from `@x0k/svelte-dnd/platforms/renderer`. See the <a href={resolve('/platform')}>Platform page</a> for details.
+A context is parameterized by a platform and its installed plugins: `createDnd({ platform, plugins, ... })`. The platform supplies measurement (`rectOf`), attachment checks (`isAttached`) and the targeting strategy (`resolveTarget`), plus the capability groups its plugins require. There is no built-in DOM assumption — the DOM adapter is an opt-in subpath (`@x0k/svelte-dnd/platforms/dom`), and custom renderers can supply their own platform or compose one from `rendererCore` and the capability builders in `@x0k/svelte-dnd/platforms/renderer`. See the <a href={resolve('/platform')}>Platform page</a> for details.
 
 ## Free functions
 

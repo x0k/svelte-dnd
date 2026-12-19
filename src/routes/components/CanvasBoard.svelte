@@ -10,8 +10,16 @@
     isDragged,
     isOver,
     itemType,
+    resolveTarget,
   } from '#lib/core/index.js';
-  import { createRendererPlatform } from '#lib/platforms/renderer.js';
+  import {
+    rendererAttributes,
+    rendererClasses,
+    rendererCore,
+    rendererText,
+    rendererTraversal,
+    rendererTree,
+  } from '#lib/platforms/renderer.js';
   import { ghost } from '#lib/plugins/ghost.js';
   import {
     clickSuppression,
@@ -57,13 +65,21 @@
   ];
 
   // The renderer module implements Svelte's custom-renderer contract;
-  // the platform adapter derives tree capabilities from it and takes
-  // target-specific capabilities from the renderer's helpers.
-  const canvasPlatform = createRendererPlatform(canvasRenderer, {
-    rectOf,
+  // compose the platform from only the tree builders this demo needs and
+  // the renderer's target-specific capability helpers.
+  const canvasPlatform = {
+    ...rendererCore(canvasRenderer, {
+      rectOf,
+      isAttached,
+      resolveTarget,
+      pointerGestureOf,
+    }),
+    ...rendererAttributes(canvasRenderer),
+    ...rendererText(canvasRenderer),
+    ...rendererTraversal(canvasRenderer),
+    ...rendererClasses(canvasRenderer),
+    ...rendererTree(canvasRenderer),
     layoutRectOf: rectOf,
-    isAttached,
-    pointerGestureOf,
     closest,
     onPointerMove,
     onPointerUp,
@@ -81,7 +97,7 @@
     cloneElement,
     rootElement,
     onTouchMove: () => () => {},
-  });
+  };
 
   const dnd = createDnd({
     platform: canvasPlatform,

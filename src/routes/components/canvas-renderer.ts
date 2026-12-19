@@ -2,10 +2,10 @@
 // Svelte custom-renderer contract on top of a retained node tree and
 // draws a tiny board layout (columns with title/cards) into a canvas.
 //
-// CanvasBoard.svelte creates the DnD platform from this renderer with
-// `createRendererPlatform`; the helpers exported here supply its
-// target-specific capabilities (geometry, global input, selectors,
-// clone/root lookup for ghost feedback).
+// CanvasBoard.svelte composes the DnD platform from this renderer with
+// `rendererCore` and the tree capability builders; the helpers exported
+// here supply its target-specific capabilities (geometry, global input,
+// selectors, clone/root lookup for ghost feedback).
 
 import { createRenderer } from 'svelte/renderer';
 

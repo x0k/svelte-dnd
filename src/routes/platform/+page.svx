@@ -46,6 +46,39 @@ const dnd = createDnd({
 
 The sortable preset caches measured layout rects for the duration of a drag. It clears that cache on `refreshDrag`, list mutations, registry attachment changes, and — when the platform provides the optional `ScrollEventCapabilities` `onScroll` — scroll events.
 
+## Custom renderer platform
+
+For Svelte custom renderers, compose the platform from `@x0k/svelte-dnd/platforms/renderer` builders and include only the tree capabilities your plugins need:
+
+```ts
+import { resolveTarget } from '@x0k/svelte-dnd';
+import {
+  rendererAttributes,
+  rendererClasses,
+  rendererCore,
+  rendererText,
+  rendererTraversal,
+  rendererTree,
+} from '@x0k/svelte-dnd/platforms/renderer';
+
+const platform = {
+  ...rendererCore(renderer, {
+    rectOf,
+    isAttached,
+    resolveTarget,
+    pointerGestureOf, // or onPointerDown for an explicit subscription
+  }),
+  ...rendererAttributes(renderer),
+  ...rendererText(renderer),
+  ...rendererTraversal(renderer),
+  ...rendererClasses(renderer),
+  ...rendererTree(renderer),
+  // plus target-specific capabilities such as closest, onPointerMove, etc.
+};
+```
+
+`rendererCore` builds only the core port (`rectOf`, `isAttached`, required `resolveTarget`) plus the conditional `pointerdown` bridge. Spread `rendererAttributes` for attribute read/write, `rendererText` for `textContentOf`, `rendererTraversal` for `contains` and `descendantsWithAttribute`, `rendererClasses` for `addClasses`, and `rendererTree` for `appendChild`/`removeElement` as required by your plugins. `resolveTarget` has no renderer default: pass the generic strategy from `@x0k/svelte-dnd` or your own platform targeting strategy.
+
 ## Capability groups
 
 Beyond the core port, platform capabilities are small capability groups in the core platform types. Core defines primitive operations; each plugin composes exactly the requirement it needs as its platform type intersected with those groups for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:

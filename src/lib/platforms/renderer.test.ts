@@ -1,8 +1,21 @@
 import type { Renderer } from 'svelte/renderer';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Closest, LayoutRectOf, PointerGesture } from '../core/index.ts';
-import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';
+import {
+  resolveTarget,
+  type Closest,
+  type LayoutRectOf,
+  type PointerGesture,
+} from '../core/index.ts';
+import {
+  rendererAttributes,
+  rendererClasses,
+  rendererCore,
+  rendererText,
+  rendererTraversal,
+  rendererTree,
+  type PointerGestureOf,
+} from './renderer.ts';
 
 interface TestFragment {
   type: 'fragment';
@@ -163,12 +176,21 @@ const rect = {
   height: 50,
 };
 
-describe('createRendererPlatform', () => {
+function composeTree(renderer: Renderer<TestNodes>) {
+  return {
+    ...rendererCore(renderer, { rectOf: () => rect, resolveTarget }),
+    ...rendererAttributes(renderer),
+    ...rendererText(renderer),
+    ...rendererTraversal(renderer),
+    ...rendererClasses(renderer),
+    ...rendererTree(renderer),
+  };
+}
+
+describe('renderer platform builders', () => {
   it('derives attributes, text, containment and feedback tree edits', () => {
     const { renderer } = createTestRenderer();
-    const platform = createRendererPlatform(renderer, {
-      rectOf: () => rect,
-    });
+    const platform = composeTree(renderer);
     const root = renderer.createElement('board');
     const child = renderer.createElement('card');
     const nested = renderer.createElement('label');
@@ -201,35 +223,54 @@ describe('createRendererPlatform', () => {
     expect(platform.contains(child, nested)).toBe(true);
   });
 
-  it('passes through a caller-supplied setStyles capability', () => {
+  it('builds only the core port in rendererCore', () => {
+    const { renderer } = createTestRenderer();
+    const element = renderer.createElement('card');
+    const platform = rendererCore(renderer, {
+      rectOf: () => rect,
+      resolveTarget,
+    });
+
+    expect(platform.rectOf(element)).toBe(rect);
+    expect(platform.isAttached(element)).toBe(true);
+    expect(platform.resolveTarget).toBe(resolveTarget);
+    expect('onPointerDown' in platform).toBe(false);
+    expect('attributeOf' in platform).toBe(false);
+    expect('textContentOf' in platform).toBe(false);
+    expect('contains' in platform).toBe(false);
+    expect('addClasses' in platform).toBe(false);
+    expect('appendChild' in platform).toBe(false);
+  });
+
+  it('composes with caller-supplied target-specific capabilities', () => {
     const { renderer } = createTestRenderer();
     const element = renderer.createElement('card');
     const styles: Record<string, string>[] = [];
-    const platform = createRendererPlatform(renderer, {
-      rectOf: () => rect,
-      setStyles(_element, next) {
+    const layoutRectOf: LayoutRectOf<TestElement> = () => rect;
+    const closest: Closest<TestElement> = () => null;
+    const platform = {
+      ...rendererCore(renderer, {
+        rectOf: () => rect,
+        isAttached: () => false,
+        resolveTarget,
+      }),
+      ...rendererAttributes(renderer),
+      layoutRectOf,
+      closest,
+      setStyles(_element: TestElement, next: Readonly<Record<string, string>>) {
         styles.push({ ...next });
       },
-    });
+    };
 
     platform.setStyles(element, {
       'pointer-events': 'none',
       '--accent': 'red',
     });
     expect(styles).toEqual([{ 'pointer-events': 'none', '--accent': 'red' }]);
-  });
-
-  it('uses safe defaults for the core port', () => {
-    const { renderer } = createTestRenderer();
-    const element = renderer.createElement('card');
-    const platform = createRendererPlatform(renderer, {
-      rectOf: () => rect,
-    });
-
-    expect(platform.rectOf(element)).toBe(rect);
-    expect(platform.isAttached(element)).toBe(true);
-    expect(platform.resolveTarget).toBeTypeOf('function');
-    expect('onPointerDown' in platform).toBe(false);
+    expect(platform.layoutRectOf(element)).toBe(rect);
+    expect(platform.closest(element, 'button')).toBeNull();
+    expect(platform.isAttached(element)).toBe(false);
+    expect(platform.attributeOf(element, 'missing')).toBeNull();
   });
 
   it('derives onPointerDown from pointerGestureOf when supplied', () => {
@@ -255,8 +296,9 @@ describe('createRendererPlatform', () => {
       } satisfies PointerGesture<TestElement>;
     };
 
-    const platform = createRendererPlatform(renderer, {
+    const platform = rendererCore(renderer, {
       rectOf: () => rect,
+      resolveTarget,
       pointerGestureOf,
     });
 
@@ -283,29 +325,13 @@ describe('createRendererPlatform', () => {
     const handler = vi.fn();
     const direct = vi.fn(() => () => {});
 
-    const platform = createRendererPlatform(renderer, {
+    const platform = rendererCore(renderer, {
       rectOf: () => rect,
+      resolveTarget,
       onPointerDown: direct,
     });
 
     platform.onPointerDown(element, handler);
     expect(direct).toHaveBeenCalledWith(element, handler);
-  });
-
-  it('passes through supplied target-specific capabilities', () => {
-    const { renderer } = createTestRenderer();
-    const element = renderer.createElement('card');
-    const layoutRectOf: LayoutRectOf<TestElement> = () => rect;
-    const closest: Closest<TestElement> = () => null;
-    const platform = createRendererPlatform(renderer, {
-      rectOf: () => rect,
-      layoutRectOf,
-      closest,
-      isAttached: () => false,
-    });
-
-    expect(platform.layoutRectOf(element)).toBe(rect);
-    expect(platform.closest(element, 'button')).toBeNull();
-    expect(platform.isAttached(element)).toBe(false);
   });
 });

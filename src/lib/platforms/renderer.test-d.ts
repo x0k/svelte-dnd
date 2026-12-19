@@ -5,6 +5,10 @@ import {
   createDnd,
   createDraggable,
   drag,
+  type AttributeReadCapabilities,
+  type AttributeTraversalCapabilities,
+  type AttributeWriteCapabilities,
+  type ClassCapabilities,
   type ClickCapabilities,
   type ContainmentCapabilities,
   type ContextMenuCapabilities,
@@ -17,16 +21,26 @@ import {
   type PointerGesture,
   type ScrollEventCapabilities,
   type SelectorCapabilities,
+  type TextContentCapabilities,
   type TextContentOf,
   type TouchActionCapabilities,
   type TouchMoveCapabilities,
+  type TreeMutationCapabilities,
   type UserSelectCapabilities,
   type WheelEventCapabilities,
   type WheelScrollCapabilities,
 } from '../core/index.ts';
 import { resolveTarget } from '../core/index.ts';
 import type { Rect } from '../helpers/collision.ts';
-import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';
+import {
+  rendererAttributes,
+  rendererClasses,
+  rendererCore,
+  rendererText,
+  rendererTraversal,
+  rendererTree,
+  type PointerGestureOf,
+} from './renderer.ts';
 
 interface FragmentNode {
   kind: 'fragment';
@@ -122,38 +136,78 @@ const userSelectOf: UserSelectCapabilities<ElementNode>['userSelectOf'] = () =>
 const setUserSelect: UserSelectCapabilities<ElementNode>['setUserSelect'] =
   () => {};
 
-test('renderer platform matches Svelte Renderer and derives capabilities', () => {
-  const platform = createRendererPlatform(renderer, { rectOf });
+test('rendererCore builds the core port with required targeting', () => {
+  const platform = rendererCore(renderer, { rectOf, resolveTarget });
   expectTypeOf(platform.rectOf).toEqualTypeOf<(element: ElementNode) => Rect>();
+  expectTypeOf(platform.isAttached).toEqualTypeOf<
+    (element: ElementNode) => boolean
+  >();
+  // @ts-expect-error derived capabilities are not part of rendererCore
+  void platform.textContentOf;
+  // @ts-expect-error derived capabilities are not part of rendererCore
+  void platform.attributeOf;
+  // @ts-expect-error resolveTarget is required
+  rendererCore(renderer, { rectOf });
+  // @ts-expect-error rectOf is required
+  rendererCore(renderer, { resolveTarget });
+});
+
+test('derived capability builders compose only what is needed', () => {
+  const attributes = rendererAttributes(renderer);
+  expectTypeOf(attributes).toEqualTypeOf<
+    AttributeReadCapabilities<ElementNode> &
+      AttributeWriteCapabilities<ElementNode>
+  >();
+  const text = rendererText(renderer);
+  expectTypeOf(text).toEqualTypeOf<TextContentCapabilities<ElementNode>>();
+  expectTypeOf(text.textContentOf).toEqualTypeOf<TextContentOf<ElementNode>>();
+  const traversal = rendererTraversal(renderer);
+  expectTypeOf(traversal).toEqualTypeOf<
+    ContainmentCapabilities<ElementNode> &
+      AttributeTraversalCapabilities<ElementNode>
+  >();
+  const classes = rendererClasses(renderer);
+  expectTypeOf(classes).toEqualTypeOf<ClassCapabilities<ElementNode>>();
+  const tree = rendererTree(renderer);
+  expectTypeOf(tree).toEqualTypeOf<TreeMutationCapabilities<ElementNode>>();
+
+  const platform = {
+    ...rendererCore(renderer, { rectOf, resolveTarget }),
+    ...attributes,
+    ...text,
+    ...traversal,
+    ...classes,
+    ...tree,
+  };
+  expectTypeOf(platform).toExtend<Platform<ElementNode>>();
   expectTypeOf(platform.textContentOf).toEqualTypeOf<
     TextContentOf<ElementNode>
   >();
   expectTypeOf(platform.contains).toEqualTypeOf<
     (ancestor: ElementNode, element: ElementNode) => boolean
   >();
-  expectTypeOf(platform.isAttached).toEqualTypeOf<
-    (element: ElementNode) => boolean
-  >();
 });
 
 test('onPointerDown is conditionally required', () => {
-  const fromNormalizer = createRendererPlatform(renderer, {
+  const fromNormalizer = rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     pointerGestureOf,
   });
   expectTypeOf(fromNormalizer.onPointerDown).toEqualTypeOf<
     OnPointerDown<ElementNode>
   >();
 
-  const fromDirect = createRendererPlatform(renderer, {
+  const fromDirect = rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     onPointerDown,
   });
   expectTypeOf(fromDirect.onPointerDown).toEqualTypeOf<
     OnPointerDown<ElementNode>
   >();
 
-  const neither = createRendererPlatform(renderer, { rectOf });
+  const neither = rendererCore(renderer, { rectOf, resolveTarget });
   // @ts-expect-error onPointerDown is omitted unless pointerGestureOf or onPointerDown is supplied
   void neither.onPointerDown;
   expectTypeOf<
@@ -161,9 +215,17 @@ test('onPointerDown is conditionally required', () => {
   >().toEqualTypeOf<false>();
   expectTypeOf(neither).not.toExtend<PointerCapabilities>();
 
-  const full = createRendererPlatform(renderer, {
-    rectOf,
-    pointerGestureOf,
+  const full = {
+    ...rendererCore(renderer, {
+      rectOf,
+      resolveTarget,
+      pointerGestureOf,
+    }),
+    ...rendererAttributes(renderer),
+    ...rendererText(renderer),
+    ...rendererTraversal(renderer),
+    ...rendererClasses(renderer),
+    ...rendererTree(renderer),
     onPointerMove,
     onPointerUp,
     onPointerCancel,
@@ -182,7 +244,7 @@ test('onPointerDown is conditionally required', () => {
     setTouchAction,
     userSelectOf,
     setUserSelect,
-  });
+  };
   expectTypeOf(full).toExtend<PointerCapabilities>();
   expectTypeOf(full).toExtend<
     ScrollEventCapabilities &
@@ -194,8 +256,9 @@ test('onPointerDown is conditionally required', () => {
 
 test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
   // @ts-expect-error pointerGestureOf and onPointerDown cannot both be supplied
-  createRendererPlatform(renderer, {
+  rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     pointerGestureOf,
     onPointerDown,
   });
