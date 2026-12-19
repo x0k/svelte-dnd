@@ -46,9 +46,7 @@
     releasePointerCapture,
     rootElement,
     setStyles,
-    setTouchAction,
     setUserSelect,
-    touchActionOf,
     userSelectOf,
   } from './canvas-renderer.js';
 
@@ -89,8 +87,6 @@
     onKeyDown,
     capturePointer,
     releasePointerCapture,
-    touchActionOf,
-    setTouchAction,
     userSelectOf,
     setUserSelect,
     setStyles,

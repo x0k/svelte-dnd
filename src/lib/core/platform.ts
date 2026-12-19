@@ -217,8 +217,6 @@ export type ReleasePointerCapture<El> = (
   element: El,
   pointerId: number
 ) => void;
-export type TouchActionOf<El> = (element: El) => string;
-export type SetTouchAction<El> = (element: El, value: string) => void;
 export type UserSelectOf<El> = (element: El) => string;
 export type SetUserSelect<El> = (element: El, value: string) => void;
 
@@ -230,7 +228,6 @@ export type SetAttribute<El> = (
 ) => void;
 export type RemoveAttribute<El> = (element: El, name: string) => void;
 export type TextContentOf<El> = (element: El) => string | null;
-export type TabIndexOf<El> = (element: El) => number;
 export type FocusElement<El> = (element: El) => void;
 
 export type CloneElement<El> = (element: El) => El;
@@ -327,12 +324,6 @@ export interface PointerCaptureCapabilities<El> {
   releasePointerCapture: ReleasePointerCapture<El>;
 }
 
-/** Touch-action style accessors. */
-export interface TouchActionCapabilities<El> {
-  touchActionOf: TouchActionOf<El>;
-  setTouchAction: SetTouchAction<El>;
-}
-
 /** User-select style accessors (selection lock strategy). */
 export interface UserSelectCapabilities<El> {
   userSelectOf: UserSelectOf<El>;
@@ -365,9 +356,8 @@ export interface TextContentCapabilities<El> {
   textContentOf: TextContentOf<El>;
 }
 
-/** Keyboard focus and tabindex state. */
+/** Keyboard focus. */
 export interface FocusCapabilities<El> {
-  tabIndexOf: TabIndexOf<El>;
   focusElement: FocusElement<El>;
 }
 

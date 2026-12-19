@@ -23,7 +23,6 @@ import {
   type SelectorCapabilities,
   type TextContentCapabilities,
   type TextContentOf,
-  type TouchActionCapabilities,
   type TouchMoveCapabilities,
   type TreeMutationCapabilities,
   type UserSelectCapabilities,
@@ -102,7 +101,6 @@ type PointerCapabilities = PointerDownCapabilities<ElementNode> &
   SelectorCapabilities<ElementNode> &
   ContainmentCapabilities<ElementNode> &
   PointerCaptureCapabilities<ElementNode> &
-  TouchActionCapabilities<ElementNode> &
   UserSelectCapabilities<ElementNode>;
 
 const onPointerDown: OnPointerDown<ElementNode> = () => () => {};
@@ -126,10 +124,6 @@ const closest: SelectorCapabilities<ElementNode>['closest'] = () => null;
 const capturePointer: PointerCaptureCapabilities<ElementNode>['capturePointer'] =
   () => {};
 const releasePointerCapture: PointerCaptureCapabilities<ElementNode>['releasePointerCapture'] =
-  () => {};
-const touchActionOf: TouchActionCapabilities<ElementNode>['touchActionOf'] =
-  () => '';
-const setTouchAction: TouchActionCapabilities<ElementNode>['setTouchAction'] =
   () => {};
 const userSelectOf: UserSelectCapabilities<ElementNode>['userSelectOf'] = () =>
   '';
@@ -240,8 +234,6 @@ test('onPointerDown is conditionally required', () => {
     closest,
     capturePointer,
     releasePointerCapture,
-    touchActionOf,
-    setTouchAction,
     userSelectOf,
     setUserSelect,
   };

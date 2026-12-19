@@ -424,7 +424,6 @@ test('createDnd type inference', () => {
     attributeOf: platform.attributeOf,
     setAttribute: platform.setAttribute,
     removeAttribute: platform.removeAttribute,
-    tabIndexOf: platform.tabIndexOf,
     focusElement: platform.focusElement,
   };
   createDnd({

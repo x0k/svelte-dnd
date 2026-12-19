@@ -52,11 +52,8 @@ import {
   type ScrollingElement,
   type SetAttribute,
   type SetStyles,
-  type SetTouchAction,
   type SetUserSelect,
-  type TabIndexOf,
   type TextContentOf,
-  type TouchActionOf,
   type Unsubscribe,
   type UserSelectOf,
   type ViewportRect,
@@ -530,15 +527,6 @@ export const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
   }
 };
 
-/** Current `touch-action` style of an element (pointer-sensor capability). */
-export const touchActionOf: TouchActionOf<HTMLElement> = (element) =>
-  element.style.touchAction;
-
-/** Sets an element's `touch-action` style (pointer-sensor capability). */
-export const setTouchAction: SetTouchAction<HTMLElement> = (element, value) => {
-  element.style.touchAction = value;
-};
-
 /** Current `user-select` style of an element (pointer-sensor capability). */
 export const userSelectOf: UserSelectOf<HTMLElement> = (element) =>
   element.style.userSelect;
@@ -572,10 +560,6 @@ export const removeAttribute: RemoveAttribute<HTMLElement> = (
 /** Text content of an element, or `null` (element capability). */
 export const textContentOf: TextContentOf<HTMLElement> = (element) =>
   element.textContent;
-
-/** Tab index of an element (element capability). */
-export const tabIndexOf: TabIndexOf<HTMLElement> = (element) =>
-  element.tabIndex;
 
 /** Focuses an element without scrolling (element capability). */
 export const focusElement: FocusElement<HTMLElement> = (element) => {

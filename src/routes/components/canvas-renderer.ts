@@ -1195,14 +1195,6 @@ export function releasePointerCapture(
   }
 }
 
-export function touchActionOf(element: CanvasElement): string {
-  return attributeString(element, 'touch-action');
-}
-
-export function setTouchAction(element: CanvasElement, value: string): void {
-  element.attributes['touch-action'] = value;
-}
-
 export function userSelectOf(element: CanvasElement): string {
   return attributeString(element, 'user-select');
 }
