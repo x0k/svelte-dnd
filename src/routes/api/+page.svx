@@ -27,6 +27,8 @@ The barrel (`@x0k/svelte-dnd`) exports the core, including the default targeting
 
 ### Platforms
 
+Prefer named imports from `@x0k/svelte-dnd/platforms/dom` over `import * as platform`: a namespace object can prevent property-level tree-shaking, pulling in unused heavy exports such as `layoutRectOf`, `createAnnouncer`, and `resolveTarget`. See the Platform page for the capability groups each plugin requires.
+
 Custom renderer platforms are composed from builders in `@x0k/svelte-dnd/platforms/renderer`, so only the tree capabilities your plugins need are included. `rendererCore(renderer, { rectOf, isAttached?, resolveTarget, pointerGestureOf?, onPointerDown? })` returns the core `Platform` port and conditionally `onPointerDown`; `resolveTarget` is required (pass the generic `resolveTarget` from `@x0k/svelte-dnd` when it fits). Spread only the builders you use: `rendererAttributes(renderer)` (attribute read/write), `rendererText(renderer)` (`textContentOf`), `rendererTraversal(renderer)` (`contains`/`descendantsWithAttribute`), `rendererClasses(renderer)` (`addClasses`), and `rendererTree(renderer)` (`appendChild`/`removeElement`), alongside any target-specific capabilities your plugins require (for example global pointer/context-menu/click/key subscriptions, `closest`, pointer capture, `setStyles`, clone/root lookup). See the Platform page for details.
 
 ### Context

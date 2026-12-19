@@ -44,6 +44,8 @@ const dnd = createDnd({
 
 `layoutRectOf` is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability. It ignores in-flight CSS transforms, subtracts ancestor scrolling and intersects the box with clipping ancestors' padding boxes (`overflow` other than `visible`), collapsing fully clipped boxes to zero size. Fixed elements escape ancestor clips unless a transformed/filtered/contained ancestor establishes their containing block; absolutely positioned elements are clipped only from their containing block outward.
 
+Prefer named imports over `import * as platform`: a namespace object can prevent property-level tree-shaking, pulling in unused heavy exports such as `layoutRectOf`, `createAnnouncer`, and the DOM-specialized `resolveTarget`. Cherry-pick only the capabilities your plugins and presets require so unused ones can be dropped. `createDnd` checks the capability groups at compile time, so a missing function is a type error rather than a runtime surprise.
+
 The sortable preset caches measured layout rects for the duration of a drag. It clears that cache on `refreshDrag`, list mutations, registry attachment changes, and — when the platform provides the optional `ScrollEventCapabilities` `onScroll` — scroll events.
 
 ## Custom renderer platform
