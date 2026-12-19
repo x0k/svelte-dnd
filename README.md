@@ -24,8 +24,6 @@ A sortable list with pointer dragging and a ghost preview:
 
 ```svelte
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-
   import { createDnd, drag, drop, isDragged, itemType } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
@@ -53,11 +51,6 @@ A sortable list with pointer dragging and a ghost preview:
     onItemsChange: (next) => {
       items = next;
     },
-  });
-
-  onDestroy(() => {
-    sortable[Symbol.dispose]();
-    dnd[Symbol.dispose]();
   });
 </script>
 
