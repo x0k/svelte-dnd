@@ -4,42 +4,117 @@
 
 # Core concepts
 
-The core design principles behind the library.
+A drag-and-drop setup has five parts:
 
-## Opaque records
+- **Context:** `createDnd()` owns all runtime state.
+- **Platform:** measures elements and chooses the drop target.
+- **Entities:** draggable and droppable descriptors, attached to elements.
+- **Operations:** the active drags, one per pointer.
+- **Plugins:** optional input, feedback, and scrolling behavior.
 
-`Dnd`, `Draggable`, `Droppable` and `DragOperation` expose no public properties or methods (identity fields `id`, `pointerId` and `sourceId` aside). All state lives under private symbols that are not re-exported from the entry point; the free-function API (see the <a href={resolve('/api')}>API reference</a>) is the only way in.
+## Context
 
-Advanced plugin authors can deliberately import the symbol keys from `@x0k/svelte-dnd/internals`.
+`createDnd({ platform, itemType, plugins, modifiers })` creates an isolated
+drag context. It tracks attached entities and active drags, and checks that
+the platform supplies the capabilities your plugins need.
+
+Dispose a context with `dnd[Symbol.dispose]()` (or `using`) when its surface
+unmounts. Plugins can own browser resources such as listeners, animation
+frames, live regions, and ghost clones, so disposal cancels active drags,
+clears registrations, and runs plugin cleanups to release them. Svelte
+attachment cleanup detaches nodes but does not dispose the context.
+
+Context disposal can be skipped for a page-lifetime singleton that lasts until
+page unload, or when it has no plugins and all references to it are gone. For
+contexts created per component or route, dispose on teardown.
+
+## Platform
+
+The platform object tells the core how to work with your environment:
+
+- `rectOf(element)` measures an element.
+- `isAttached(element)` says whether that measurement is meaningful.
+- `resolveTarget(dnd, op)` chooses the current drop target.
+
+For DOM apps, import
+`@x0k/svelte-dnd/platforms/dom`; for Svelte custom renderers, compose a
+platform from `@x0k/svelte-dnd/platforms/renderer`. See
+[Platform]({resolve('/platform')}) for details.
+
+## Entities and attachments
+
+`createDraggable()` and `createDroppable()` return lightweight descriptors.
+They do not register anything by themselves. Registration happens when an
+element is bound with an attachment:
+
+```svelte
+{@attach drag(entities.draggable)}
+{@attach drop(entities.droppable)}
+```
+
+Detaching unregisters the element. A node can have one active attachment per
+kind (`drag`, `drop`, and `dragHandle`; drag and drop may share an element).
+Binding the same id to a new node replaces the old registration.
+
+Handles use `dragHandle(draggable)`. They can be inside or outside the
+draggable's subtree, and multiple handles are allowed.
+
+Descriptors are pure, so options can be lazy. `data` and `disabled` are
+functions, evaluated when read. That keeps payloads current without
+recreating descriptors. Detaching an element does not immediately cancel an
+active drag. With the default targeting strategy, later moves resolve no
+target because the source is gone, and stopping cancels instead of dropping.
+
+Registering entities has no separate disposal step. Detach the attachment
+when the element goes away, or dispose the context.
 
 ## One payload type per context
 
-One payload type per context (`createDnd({ platform, itemType: itemType<Data>() })`) — use a union or a base interface when different kinds of items travel through one context.
+A context carries one payload type `Data`. Pass `itemType: itemType<Item>()`
+to set it without annotations elsewhere. If a context handles several kinds
+of items, use a union or a shared base interface and narrow with `accepts` or
+type guards.
 
-## Platforms
+Payloads are passed by reference, not cloned or frozen. Snapshot mutable
+state yourself when you need a stable copy.
 
-A context is parameterized by a platform: `createDnd({ platform, ... })`. The platform supplies measurement (`rectOf`), attachment checks (`isAttached`) and the targeting strategy (`resolveTarget`), plus the capability groups its plugins require. There is no built-in DOM assumption — the DOM adapter is an opt-in subpath (`@x0k/svelte-dnd/platforms/dom`), and custom renderers can supply their own platform or derive one with `createRendererPlatform` from `@x0k/svelte-dnd/platforms/renderer`. See the <a href={resolve('/platform')}>Platform page</a> for details.
+## Drag operations
 
-## Free functions
+Each active drag is an operation keyed by `PointerId` (a number, string, or
+symbol). `operation(dnd)` returns the first one; `operations(dnd)` returns
+all of them. The bundled pointer sensor can track multiple pointers, while
+keyboard drags use a private symbol id.
 
-Sensors, feedback and autoscroll are plugins; per-entity behavior is supplied as option hooks.
+Read operation state with:
 
-## Multi-pointer core
+- `sourceOf(op)` and `targetOf(op)` for entities.
+- `currentPointOf(op)` and `deltaOf(op)` for movement.
+- `positionOf(op)` and `shapeOf(op)` for snapshots and geometry.
+- `updateShape(op, shape)` to refresh the dragged shape mid-drag.
 
-Every active drag is an operation keyed by `pointerId`. `operations(dnd)` exposes all of them and `operation(dnd)` is the common single-drag case. The bundled `pointerSensor` tracks only the primary pointer; concurrent operations are for custom or programmatic sensors, driven with `moveDrag` / `stopDrag` by `pointerId`.
+Programmatic and custom sensors drive drags with `startDrag`, `moveDrag`,
+`refreshDrag`, and `stopDrag`. The built-in pointer and keyboard sensors do
+this for you.
 
-## Descriptors, attachments and lazy reads
+## Plugins and strategies
 
-`createDraggable` / `createDroppable` return pure descriptors: they have no id cache and do not touch the context registry. Registration is owned by the `drag` / `drop` attachments — binding an element registers the descriptor under its id, and detaching that attachment unregisters it. A node can carry at most one live attachment of each kind (`drag`, `drop`, `dragHandle`); drag and drop may coexist, but attaching a second attachment of the same kind to a node throws. Detaching frees the node. Binding a descriptor for an existing id on a different node replaces the current registration (and its options), and cleanup of the old node never unregisters the new one. Handles (`dragHandle`) are keyed by draggable id, so they survive descriptor replacement. Active operations resolve their source and target by id on every move/stop, so detaching and re-binding a replacement descriptor mid-drag updates hooks/modifiers without canceling the operation. Detaching alone does not cancel an active operation (pointer or keyboard) — a drag whose source is gone cancels at its next move/stop, and context disposal cancels immediately. Accessors on a stale descriptor resolve the currently registered entity by id when one exists. Only one live node per id is expected: a replacement emits `added: true` for the new descriptor without a preceding `added: false` for the old one, so registry listeners should track entries by id rather than entity identity. There is no entity-level disposal: detach the attachment when an entity goes away, or dispose the context.
+Plugins subscribe to the context and add behavior. The built-in sensors,
+ghost preview, drag scrolling, drag state attributes, and autoscroll are all
+plugins. Each has its own subpath, so unused plugins stay out of the bundle.
 
-`data` and `disabled` are lazy readers, evaluated on every read — a bare boolean would freeze at creation time. `data` is required whenever the payload type does not include `undefined`; a source whose payload allows `undefined` may omit it (drop hooks then receive `undefined`):
+Optional behavior is passed as a strategy parameter. For example,
+`pointerSensor` does not include touch handling or click suppression unless
+you pass `touch: touchPointer()` or
+`clickSuppression: clickSuppression()`. Strategies are ordinary values, so
+you import and pay for only the ones you use. See
+[Plugins and modifiers]({resolve('/plugins')}) for the full list.
 
-```ts
-import { createDraggable } from '@x0k/svelte-dnd';
+## Opaque records
 
-const draggable = createDraggable(dnd, {
-  id: item.id,
-  data: () => item,
-  disabled: () => item.locked,
-});
-```
+`Dnd`, `Draggable`, `Droppable`, and `DragOperation` expose no public state
+besides identity fields such as `id`, `pointerId`, and `sourceId`. All state
+lives behind private symbols and is read through the functions in the
+[API reference]({resolve('/api')}).
+
+Advanced plugin authors can import those symbol keys from
+`@x0k/svelte-dnd/internals`. Application code should stay on the public API.

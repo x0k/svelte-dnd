@@ -1,15 +1,10 @@
 import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
+import { PACKAGE_NAME } from '../constants.ts';
 import type { Point } from '../helpers/collision.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
-import type {
-  Draggable,
-  Droppable,
-  Entity,
-  RegistryEvent,
-  RegistryListener,
-} from './entities.ts';
+import type { Draggable, Droppable, Entity } from './entities.ts';
 import { OWNER, PLATFORM, STATE } from './internals.ts';
 import type {
   DragOperation,
@@ -39,6 +34,23 @@ export interface DndEventMap<Data, Plat extends AnyPlatform> {
     reason: StopReason;
     event?: NativeEvent;
   };
+  /**
+   * Geometry may have changed under an active operation, before
+   * `refreshDrag` or drop-time target re-resolution.
+   */
+  layoutChange: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  /**
+   * A draggable attached or detached. Only one node is expected to be
+   * live per entity id: binding a descriptor for an existing id on
+   * another node replaces the previous registration and emits
+   * `added: true` for the new entity without an `added: false` for the
+   * replaced one; track entries by id, not entity identity.
+   */
+  draggable: { entity: Draggable<Data, Data, Plat>; added: boolean };
+  /** A droppable attached or detached. */
+  droppable: { entity: Droppable<Data, Data, Plat>; added: boolean };
+  /** A draggable's handle set changed. */
+  handles: { entity: Draggable<Data, Data, Plat> };
 }
 
 export type DndEventType = keyof DndEventMap<unknown, AnyPlatform>;
@@ -67,47 +79,30 @@ export type Unsubscribe = () => void;
 /**
  * A plugin: called once by `createDnd`, returns its cleanup.
  *
- * Contract: the factory must not throw after acquiring resources unless it
- * cleans them up itself first (setup failure is fatal — earlier plugins are
- * not rolled back), and the returned cleanup must be idempotent and must
- * not throw. Disposal first stops active operations (while the context is
- * still alive, so `finish` handlers can use it during teardown), then marks
- * the context disposed and runs cleanups in plugin order without isolating
- * failures: a throwing hook or cleanup propagates out of `Symbol.dispose`
- * and remaining stop/cleanup work may not run. Plugins own their errors.
+ * `Plat` is the platform capabilities this plugin requires; the plugins
+ * array collectively forms the platform type accepted by `createDnd`
+ * (e.g. autoscroll requires `AutoscrollPlatform<Plat>`). A plugin factory
+ * may return a generic plugin (`<Data, Plat extends AnyPlatform>(dnd:
+ * Dnd<Data, Req<Plat>>) => Unsubscribe`), which instantiates at the
+ * `createDnd` plugins position so it can be created before any context
+ * exists.
  *
- * The same applies to every callback the library invokes synchronously —
- * `subscribe` handlers and entity hooks (`onStart`, `onMove`, `onEnter`,
- * `onDrop`, …) must not throw. The library never catches consumer errors:
- * a throw propagates to the caller of `startDrag`/`moveDrag`/`stopDrag`
- * (for `startDrag`, the operation is already registered at that point, so
- * recover with `stopDrag` or disposal). Error handling for consumer code
- * is the consumer's contract, not embedded compensation in the library.
- */
-/**
- * A plugin. `Plat` is the platform capability this plugin requires —
- * plugins carry their platform dependencies in their type, so the
- * plugins array collectively forms the end platform type the user
- * provides to `createDnd` (e.g. autoscroll requires an
- * `AutoscrollPlatform<Plat>`). The element type needs no separate
- * parameter: it is derived from the platform
- * (`PlatformElement<Plat>`).
+ * Contract: the factory must clean up resources it acquires before
+ * throwing (setup failure is fatal — earlier plugins are not rolled back),
+ * and the returned cleanup must be idempotent and must not throw. Disposal
+ * stops active operations while the context is still alive, marks it
+ * disposed, then runs cleanups in plugin order without isolating failures.
  *
- * A plugin factory may instead return a *generic* plugin —
- * `<Data, Plat extends AnyPlatform>(dnd: Dnd<Data, Req<Plat>>) =>
- * Unsubscribe`, where `Req<Plat>` is the factory's platform
- * requirement for a platform of type `Plat` (the built-in
- * sensors/autoscroll/ghost do; see e.g. `PointerSensorPlugin`). A
- * generic plugin instantiates at the `createDnd` plugins position,
- * so the instance can be created and stored before any context (or
- * platform) exists, instead of the factory needing the context's
- * types up front.
+ * Consumer callbacks (`subscribe` handlers and entity hooks) must not
+ * throw either; errors propagate to the caller of
+ * `startDrag`/`moveDrag`/`stopDrag` (for `startDrag`, recover with
+ * `stopDrag` or disposal).
  */
 export type DndPlugin<Data, Plat extends AnyPlatform> = (
   dnd: Dnd<Data, Plat>
 ) => Unsubscribe;
 
-// ── Context ──
+// ── Internals ──
 
 /**
  * Internal context state, reached through getter/action functions only.
@@ -127,13 +122,9 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
     ReadonlySet<PlatformElement<Plat>>
   >;
   readonly operations: ReadonlyMap<PointerId, DragOperation<Data, Plat>>;
-  /**
-   * Per-source active-operation counts backing `isDragged` (keyed reads,
-   * so templates subscribe to one key, not the whole operations map).
-   */
+  /** Per-source active-operation counts backing `isDragged` (keyed reads). */
   readonly draggedCounts: ReadonlyMap<string, number>;
-  /** Per-droppable targeting counts backing `isOver` (refcounted: several
-   * operations may target the same droppable). */
+  /** Per-droppable targeting counts backing `isOver` (refcounted). */
   readonly targetCounts: ReadonlyMap<string, number>;
   readonly cleanups: Unsubscribe[];
   readonly modifiers: readonly DragModifier[];
@@ -159,7 +150,6 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   removeHandle(id: string, element: PlatformElement<Plat>): boolean;
   /** Notifies registry listeners that a draggable's handles changed. */
   notifyHandlesChanged(entity: Draggable<Data, Data, Plat>): void;
-  subscribeRegistry(listener: RegistryListener<Data, Plat>): Unsubscribe;
   /** Registers a started operation under its pointer id. */
   addOperation(op: DragOperation<Data, Plat>): void;
   /** Removes `pointerId` from the operations map only while it still maps to `op`. */
@@ -170,12 +160,12 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   adjustTargetCount(id: string, delta: number): void;
   /** Whether any handler is registered for `type`. */
   has(type: DndEventType): boolean;
-  emit<K extends DndEventType>(
-    event: { type: K } & DndEventMap<Data, Plat>[K]
+  emit<Key extends DndEventType>(
+    event: { type: Key } & DndEventMap<Data, Plat>[Key]
   ): void;
-  on<K extends DndEventType>(
-    type: K,
-    handler: DndEventHandler<K, Data, Plat>
+  on<Key extends DndEventType>(
+    type: Key,
+    handler: (event: { type: Key } & DndEventMap<Data, Plat>[Key]) => void
   ): Unsubscribe;
   resolveTargetOption(
     dnd: Dnd<Data, Plat>,
@@ -183,6 +173,7 @@ export interface DndInternals<Data, Plat extends AnyPlatform> {
   ): Droppable<Data, Data, Plat> | undefined;
 }
 
+/** A drag-and-drop context. */
 export interface Dnd<Data, Plat extends AnyPlatform> {
   /** The platform supplied at `createDnd` (injected config, not state). */
   readonly [PLATFORM]: Plat;
@@ -208,28 +199,14 @@ export interface DndSnapshot {
 export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
    * The platform port: how to measure elements (`rectOf`) and resolve
-   * targets (`resolveTarget`) in the target environment. Required —
-   * there is no built-in default. The DOM platform functions live in
-   * `@x0k/svelte-dnd/platforms/dom` (star-import the module as the
-   * platform object, or cherry-pick only the functions your
-   * plugins require); a custom renderer supplies its own. The
-   * element type is derived from the platform
-   * (`PlatformElement<Plat>`), so `El` never needs to be spelled out.
-   * Type arguments: write none — `Plat` is inferred from the platform
-   * (plugin platform requirements are inferred from the plugins and
-   * checked against it) and `Data` from typed plugins or the
-   * `itemType` carrier prop — or both
-   * (`createDnd<Item, typeof platform>({ … })`); TypeScript cannot
-   * infer the remaining type parameter when only one is written. To customize
-   * targeting, override `resolveTarget` on the platform object you
-   * pass ({@linkcode Platform.resolveTarget} — e.g. the generic
-   * `resolveTarget` from the core barrel (`@x0k/svelte-dnd`) specialized to
-   * your element type, or wrapping the platform's default).
-   * (Extensions declare their own
-   * additional platform capabilities in their plugin types — e.g.
-   * autoscroll requires an `AutoscrollPlatform`, sortable a
-   * `LayoutPlatform` — and are checked against the supplied
-   * platform.)
+   * targets (`resolveTarget`). Required — the DOM functions live at
+   * `@x0k/svelte-dnd/platforms/dom` (star-import or cherry-pick); custom
+   * renderers supply their own. `Plat` is inferred from this object and
+   * `Data` from typed plugins or `itemType: itemType<Item>()`, so prefer
+   * no explicit type arguments. The element type is derived from the
+   * platform (`PlatformElement<Plat>`), and plugin requirements (e.g.
+   * `AutoscrollPlatform`) are checked against it. To customize targeting,
+   * wrap or replace `resolveTarget` on the platform object.
    */
   platform: Plat;
   /**
@@ -238,6 +215,7 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
    * platform type is inferred. Never invoked.
    */
   itemType?: (item: Data) => void;
+  /** Plugins installed on this context (in order). */
   plugins?: DndPlugin<Data, Plat>[];
   /** Context-level modifiers, applied to every move before collision. */
   modifiers?: DragModifier[];
@@ -246,7 +224,9 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
 // ── Internal helpers ──
 
 type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {
-  [K in DndEventType]: Set<DndEventHandler<K, Data, Plat>>;
+  [K in DndEventType]: Set<
+    (event: { type: K } & DndEventMap<Data, Plat>[K]) => void
+  >;
 };
 
 /** Adjusts a per-key count by `delta`, deleting zeroed keys. */
@@ -266,23 +246,20 @@ function bumpCount(
 // ── Context ──
 
 /**
- * Creates a drag-and-drop context. Each context carries a single payload
- * type `Data`; use a union or base interface when different kinds of items
- * are dragged within one context.
+ * Creates a drag-and-drop context carrying a single payload type `Data`
+ * (use a union or base interface for mixed item kinds). The returned
+ * object is opaque: its state is reachable only through this package's
+ * free functions (`operations`, `status`, `subscribe`, `startDrag`, ...).
  *
- * The returned object is opaque: it has no public properties or methods.
- * All state lives behind a private symbol and is reachable only through
- * the free getter/action functions of this package (`operations`, `status`,
- * `subscribe`, `startDrag`, ...).
- *
- * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`) to
- * cancel active drags, clear registrations and attachment state, and run
+ * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`)
+ * to cancel active drags, clear registrations and attachments, and run
  * plugin cleanups.
  */
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
 ): Dnd<Data, Plat> {
   const { plugins = [], modifiers = EMPTY_MODIFIERS } = options;
+
   type El = PlatformElement<Plat>;
   const draggablesMap = new SvelteMap<string, Draggable<Data, Data, Plat>>();
   const droppablesMap = new SvelteMap<string, Droppable<Data, Data, Plat>>();
@@ -300,11 +277,8 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   const draggableOwners = new Map<El, string>();
   const droppableOwners = new Map<El, string>();
   const handleOwners = new Map<El, string>();
-  // Listener registries are plain collections on purpose: they are only
-  // iterated during dispatch/attach, never read reactively.
-  const registryListeners = new Set<RegistryListener<Data, Plat>>();
-  // Listener sets are plain collections on purpose: they are only
-  // iterated during dispatch, never read reactively.
+  // Listener collections are plain Sets on purpose: they are only iterated
+  // during dispatch/attach, never read reactively.
   const dispatchHandlers: DispatchHandlerSets<Data, Plat> = {
     beforeStart: new Set(),
     start: new Set(),
@@ -314,21 +288,27 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     drop: new Set(),
     cancel: new Set(),
     finish: new Set(),
+    draggable: new Set(),
+    droppable: new Set(),
+    handles: new Set(),
+    layoutChange: new Set(),
   };
   function handlersFor<Key extends DndEventType>(
     type: Key
-  ): Set<DndEventHandler<Key, Data, Plat>>;
-  function handlersFor(type: DndEventType) {
+  ): DispatchHandlerSets<Data, Plat>[Key] {
     return dispatchHandlers[type];
   }
-
-  function notify(event: RegistryEvent<Data, Plat>): void {
-    // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
-    // listeners added during this notification do not hear it, and
-    // listeners removed during it are skipped even if not yet called.
-    for (const listener of [...registryListeners]) {
-      if (registryListeners.has(listener)) {
-        listener(event);
+  /** Snapshot dispatch (pragmatic-drag-and-drop monitor semantics). */
+  function dispatch<Key extends DndEventType>(
+    event: { type: Key } & DndEventMap<Data, Plat>[Key]
+  ): void {
+    // Handlers added during this dispatch do not hear it, and handlers
+    // removed during it are skipped even if not yet called. The membership
+    // check keeps removal effective despite the copy.
+    const handlers = handlersFor(event.type);
+    for (const handler of [...handlers]) {
+      if (handlers.has(handler)) {
+        handler(event);
       }
     }
   }
@@ -337,7 +317,7 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   const assertAlive = (action: string): void => {
     if (disposedFlag) {
       throw new Error(
-        `@x0k/svelte-dnd: cannot ${action} on a disposed context`
+        `${PACKAGE_NAME}: cannot ${action} on a disposed context`
       );
     }
   };
@@ -363,13 +343,17 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       assertAlive('register a draggable');
       if (draggableOwners.has(element)) {
         throw new Error(
-          '@x0k/svelte-dnd: element already has a draggable attachment'
+          `${PACKAGE_NAME}: element already has a draggable attachment`
         );
       }
       draggableOwners.set(element, entity.id);
       draggablesMap.set(entity.id, entity);
       draggableElementsMap.set(entity.id, element);
-      notify({ type: 'draggable', entity, added: true });
+      dispatch({
+        type: 'draggable',
+        entity,
+        added: true,
+      });
     },
     removeDraggable(entity, element) {
       if (draggableOwners.get(element) !== entity.id) {
@@ -384,19 +368,27 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       }
       draggableElementsMap.delete(entity.id);
       draggablesMap.delete(entity.id);
-      notify({ type: 'draggable', entity, added: false });
+      dispatch({
+        type: 'draggable',
+        entity,
+        added: false,
+      });
     },
     addDroppable(entity, element) {
       assertAlive('register a droppable');
       if (droppableOwners.has(element)) {
         throw new Error(
-          '@x0k/svelte-dnd: element already has a droppable attachment'
+          `${PACKAGE_NAME}: element already has a droppable attachment`
         );
       }
       droppableOwners.set(element, entity.id);
       droppablesMap.set(entity.id, entity);
       droppableElementsMap.set(entity.id, element);
-      notify({ type: 'droppable', entity, added: true });
+      dispatch({
+        type: 'droppable',
+        entity,
+        added: true,
+      });
     },
     removeDroppable(entity, element) {
       if (droppableOwners.get(element) !== entity.id) {
@@ -411,13 +403,17 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       }
       droppableElementsMap.delete(entity.id);
       droppablesMap.delete(entity.id);
-      notify({ type: 'droppable', entity, added: false });
+      dispatch({
+        type: 'droppable',
+        entity,
+        added: false,
+      });
     },
     addHandle(id, element) {
       assertAlive('attach a handle');
       if (handleOwners.has(element)) {
         throw new Error(
-          '@x0k/svelte-dnd: element already has a handle attachment'
+          `${PACKAGE_NAME}: element already has a handle attachment`
         );
       }
       handleOwners.set(element, id);
@@ -446,14 +442,10 @@ export function createDnd<Data, Plat extends AnyPlatform>(
       // No `assertAlive`: handle detachments also fire during teardown,
       // after the context is disposed. Sensors unsubscribe on dispose,
       // so late notifications simply reach nobody.
-      notify({ type: 'handles', entity });
-    },
-    subscribeRegistry(listener) {
-      assertAlive('subscribe to the registry');
-      registryListeners.add(listener);
-      return () => {
-        registryListeners.delete(listener);
-      };
+      dispatch({
+        type: 'handles',
+        entity,
+      });
     },
     addOperation(op) {
       operationsMap.set(op.pointerId, op);
@@ -472,20 +464,16 @@ export function createDnd<Data, Plat extends AnyPlatform>(
     has(type) {
       return dispatchHandlers[type].size > 0;
     },
-    emit(event) {
-      const handlers = handlersFor(event.type);
-      // Snapshot dispatch (pragmatic-drag-and-drop monitor semantics):
-      // handlers added during this dispatch do not hear it, and
-      // handlers removed during it are skipped even if not yet called.
-      // The membership check keeps removal effective despite the copy.
-      for (const handler of [...handlers]) {
-        if (handlers.has(handler)) {
-          handler(event);
-        }
-      }
+    emit<Key extends DndEventType>(
+      event: { type: Key } & DndEventMap<Data, Plat>[Key]
+    ) {
+      dispatch(event);
     },
-    on(type, handler) {
-      assertAlive('subscribe to drag events');
+    on<Key extends DndEventType>(
+      type: Key,
+      handler: (event: { type: Key } & DndEventMap<Data, Plat>[Key]) => void
+    ) {
+      assertAlive(`subscribe to "${type}" events`);
       const handlers = handlersFor(type);
       handlers.add(handler);
       return () => {
@@ -536,14 +524,9 @@ export function createDnd<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Inference carrier for a context's payload type, for use as the
- * `itemType` option of `createDnd`:
- * `createDnd({ platform, itemType: itemType<Item>(), … })` pins
- * `Data` to `Item` while the platform type is still inferred from
- * the platform argument (TypeScript cannot infer remaining type
- * parameters once any type argument is written, so
- * `createDnd<Item>({ … })` alone cannot). The returned function is
- * never called; it exists only to carry the type.
+ * Type-only carrier for a context's payload type: pass
+ * `itemType: itemType<Item>()` to `createDnd` to pin `Data` to `Item`
+ * while the platform type is still inferred. Never called.
  */
 export function itemType<Item>(): (item: Item) => void {
   return () => {};
@@ -635,16 +618,4 @@ export function subscribe<
   handler: DndEventHandler<K, Data, Plat>
 ): Unsubscribe {
   return internals(dnd).on(type, handler);
-}
-
-/**
- * Subscribes to registry changes (entities attaching/detaching via the
- * `drag`/`drop` attachments). This is the hook sensors use to bind/save
- * per-element listeners.
- */
-export function subscribeRegistry<Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, Plat>,
-  listener: RegistryListener<Data, Plat>
-): Unsubscribe {
-  return internals(dnd).subscribeRegistry(listener);
 }

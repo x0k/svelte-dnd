@@ -5,23 +5,24 @@ import {
   createDnd,
   createDraggable,
   drag,
-  type ActivationCapabilities,
-  type ContainmentCapabilities,
   type EntityAttachment,
-  type GlobalPointerCapabilities,
   type OnPointerDown,
   type Platform,
-  type PointerCaptureCapabilities,
-  type PointerDownCapabilities,
+  type PlatformCapabilities,
   type PointerGesture,
-  type SelectorCapabilities,
   type TextContentOf,
-  type TouchActionCapabilities,
-  type UserSelectCapabilities,
 } from '../core/index.ts';
 import { resolveTarget } from '../core/index.ts';
 import type { Rect } from '../helpers/collision.ts';
-import { createRendererPlatform, type PointerGestureOf } from './renderer.ts';
+import {
+  rendererAttributes,
+  rendererClasses,
+  rendererCore,
+  rendererText,
+  rendererTraversal,
+  rendererTree,
+  type PointerGestureOf,
+} from './renderer.ts';
 
 interface FragmentNode {
   kind: 'fragment';
@@ -62,6 +63,7 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
     pointerId: 1,
     button: 0,
     isPrimary: true,
+    pointerType: 'mouse',
     point: { x: 0, y: 0 },
     target: element,
     preventDefault() {},
@@ -71,70 +73,133 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
   } satisfies PointerGesture<ElementNode>;
 };
 
-type PointerCapabilities = PointerDownCapabilities<ElementNode> &
-  GlobalPointerCapabilities<ElementNode> &
-  ActivationCapabilities &
-  SelectorCapabilities<ElementNode> &
-  ContainmentCapabilities<ElementNode> &
-  PointerCaptureCapabilities<ElementNode> &
-  TouchActionCapabilities<ElementNode> &
-  UserSelectCapabilities<ElementNode>;
+type PointerCapabilities = Pick<
+  PlatformCapabilities<ElementNode>,
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onContextMenu'
+  | 'onClick'
+  | 'onScroll'
+  | 'onTouchMove'
+  | 'onWheel'
+  | 'elementsFromPoint'
+  | 'scrollableAncestorsOf'
+  | 'scrollBy'
+  | 'scrollOffsetOf'
+  | 'scrollingElement'
+  | 'closest'
+  | 'contains'
+  | 'capturePointer'
+  | 'releasePointerCapture'
+  | 'userSelectOf'
+  | 'setUserSelect'
+>;
 
+type Operation = PlatformCapabilities<ElementNode>;
 const onPointerDown: OnPointerDown<ElementNode> = () => () => {};
-const onPointerMove: GlobalPointerCapabilities<ElementNode>['onPointerMove'] =
-  () => () => {};
-const onPointerUp: GlobalPointerCapabilities<ElementNode>['onPointerUp'] =
-  () => () => {};
-const onPointerCancel: GlobalPointerCapabilities<ElementNode>['onPointerCancel'] =
-  () => () => {};
-const onContextMenu: ActivationCapabilities['onContextMenu'] = () => () => {};
-const onClick: ActivationCapabilities['onClick'] = () => () => {};
-const closest: SelectorCapabilities<ElementNode>['closest'] = () => null;
-const capturePointer: PointerCaptureCapabilities<ElementNode>['capturePointer'] =
-  () => {};
-const releasePointerCapture: PointerCaptureCapabilities<ElementNode>['releasePointerCapture'] =
-  () => {};
-const touchActionOf: TouchActionCapabilities<ElementNode>['touchActionOf'] =
-  () => '';
-const setTouchAction: TouchActionCapabilities<ElementNode>['setTouchAction'] =
-  () => {};
-const userSelectOf: UserSelectCapabilities<ElementNode>['userSelectOf'] = () =>
-  '';
-const setUserSelect: UserSelectCapabilities<ElementNode>['setUserSelect'] =
-  () => {};
+const onPointerMove: Operation['onPointerMove'] = () => () => {};
+const onPointerUp: Operation['onPointerUp'] = () => () => {};
+const onPointerCancel: Operation['onPointerCancel'] = () => () => {};
+const onContextMenu: Operation['onContextMenu'] = () => () => {};
+const onClick: Operation['onClick'] = () => () => {};
+const onScroll: Operation['onScroll'] = () => () => {};
+const onTouchMove: Operation['onTouchMove'] = () => () => {};
+const onWheel: Operation['onWheel'] = () => () => {};
+const elementsFromPoint: Operation['elementsFromPoint'] = () => [];
+const scrollableAncestorsOf: Operation['scrollableAncestorsOf'] = () => [];
+const scrollBy: Operation['scrollBy'] = () => false;
+const scrollOffsetOf: Operation['scrollOffsetOf'] = () => ({ x: 0, y: 0 });
+const scrollingElement: Operation['scrollingElement'] = () => null;
+const closest: Operation['closest'] = () => null;
+const capturePointer: Operation['capturePointer'] = () => {};
+const releasePointerCapture: Operation['releasePointerCapture'] = () => {};
+const userSelectOf: Operation['userSelectOf'] = () => '';
+const setUserSelect: Operation['setUserSelect'] = () => {};
 
-test('renderer platform matches Svelte Renderer and derives capabilities', () => {
-  const platform = createRendererPlatform(renderer, { rectOf });
+test('rendererCore builds the core port with required targeting', () => {
+  const platform = rendererCore(renderer, { rectOf, resolveTarget });
   expectTypeOf(platform.rectOf).toEqualTypeOf<(element: ElementNode) => Rect>();
+  expectTypeOf(platform.isAttached).toEqualTypeOf<
+    (element: ElementNode) => boolean
+  >();
+  // @ts-expect-error derived capabilities are not part of rendererCore
+  void platform.textContentOf;
+  // @ts-expect-error derived capabilities are not part of rendererCore
+  void platform.attributeOf;
+  // @ts-expect-error resolveTarget is required
+  rendererCore(renderer, { rectOf });
+  // @ts-expect-error rectOf is required
+  rendererCore(renderer, { resolveTarget });
+});
+
+test('derived capability builders compose only what is needed', () => {
+  const attributes = rendererAttributes(renderer);
+  expectTypeOf(attributes).toEqualTypeOf<
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      'attributeOf' | 'setAttribute' | 'removeAttribute'
+    >
+  >();
+  const text = rendererText(renderer);
+  expectTypeOf(text).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'textContentOf'>
+  >();
+  expectTypeOf(text.textContentOf).toEqualTypeOf<TextContentOf<ElementNode>>();
+  const traversal = rendererTraversal(renderer);
+  expectTypeOf(traversal).toEqualTypeOf<
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      'contains' | 'descendantsWithAttribute'
+    >
+  >();
+  const classes = rendererClasses(renderer);
+  expectTypeOf(classes).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'addClasses'>
+  >();
+  const tree = rendererTree(renderer);
+  expectTypeOf(tree).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'appendChild' | 'removeElement'>
+  >();
+
+  const platform = {
+    ...rendererCore(renderer, { rectOf, resolveTarget }),
+    ...attributes,
+    ...text,
+    ...traversal,
+    ...classes,
+    ...tree,
+  };
+  expectTypeOf(platform).toExtend<Platform<ElementNode>>();
   expectTypeOf(platform.textContentOf).toEqualTypeOf<
     TextContentOf<ElementNode>
   >();
   expectTypeOf(platform.contains).toEqualTypeOf<
     (ancestor: ElementNode, element: ElementNode) => boolean
   >();
-  expectTypeOf(platform.isAttached).toEqualTypeOf<
-    (element: ElementNode) => boolean
-  >();
 });
 
 test('onPointerDown is conditionally required', () => {
-  const fromNormalizer = createRendererPlatform(renderer, {
+  const fromNormalizer = rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     pointerGestureOf,
   });
   expectTypeOf(fromNormalizer.onPointerDown).toEqualTypeOf<
     OnPointerDown<ElementNode>
   >();
 
-  const fromDirect = createRendererPlatform(renderer, {
+  const fromDirect = rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     onPointerDown,
   });
   expectTypeOf(fromDirect.onPointerDown).toEqualTypeOf<
     OnPointerDown<ElementNode>
   >();
 
-  const neither = createRendererPlatform(renderer, { rectOf });
+  const neither = rendererCore(renderer, { rectOf, resolveTarget });
   // @ts-expect-error onPointerDown is omitted unless pointerGestureOf or onPointerDown is supplied
   void neither.onPointerDown;
   expectTypeOf<
@@ -142,29 +207,57 @@ test('onPointerDown is conditionally required', () => {
   >().toEqualTypeOf<false>();
   expectTypeOf(neither).not.toExtend<PointerCapabilities>();
 
-  const full = createRendererPlatform(renderer, {
-    rectOf,
-    pointerGestureOf,
+  const full = {
+    ...rendererCore(renderer, {
+      rectOf,
+      resolveTarget,
+      pointerGestureOf,
+    }),
+    ...rendererAttributes(renderer),
+    ...rendererText(renderer),
+    ...rendererTraversal(renderer),
+    ...rendererClasses(renderer),
+    ...rendererTree(renderer),
     onPointerMove,
     onPointerUp,
     onPointerCancel,
     onContextMenu,
     onClick,
+    onScroll,
+    onTouchMove,
+    onWheel,
+    elementsFromPoint,
+    scrollableAncestorsOf,
+    scrollBy,
+    scrollOffsetOf,
+    scrollingElement,
     closest,
     capturePointer,
     releasePointerCapture,
-    touchActionOf,
-    setTouchAction,
     userSelectOf,
     setUserSelect,
-  });
+  };
   expectTypeOf(full).toExtend<PointerCapabilities>();
+  expectTypeOf(full).toExtend<
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      | 'onScroll'
+      | 'onTouchMove'
+      | 'onWheel'
+      | 'elementsFromPoint'
+      | 'scrollableAncestorsOf'
+      | 'scrollBy'
+      | 'scrollOffsetOf'
+      | 'scrollingElement'
+    >
+  >();
 });
 
 test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
   // @ts-expect-error pointerGestureOf and onPointerDown cannot both be supplied
-  createRendererPlatform(renderer, {
+  rendererCore(renderer, {
     rectOf,
+    resolveTarget,
     pointerGestureOf,
     onPointerDown,
   });
@@ -176,7 +269,7 @@ test('attachments accept non-EventTarget renderer nodes', () => {
     isAttached: () => true,
     resolveTarget,
   };
-  const dnd = createDnd({ platform });
+  const dnd = createDnd({ plugins: [], platform });
   const draggable = createDraggable(dnd, { id: 'a' });
   const attachment = drag(draggable);
   expectTypeOf(attachment).toEqualTypeOf<EntityAttachment<ElementNode>>();

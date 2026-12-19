@@ -1,65 +1,352 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+</script>
+
 # Plugins & modifiers
 
-A plugin is `(dnd) => Unsubscribe`, receiving only the public function API. A factory must not throw after acquiring resources unless it cleans up first, and the returned cleanup must be idempotent and must not throw; disposal stops active operations, marks the context disposed, then runs cleanups in plugin order — plugins own their errors. The same applies to `subscribe` handlers and entity hooks (`onStart`, `onMove`, `onEnter`, `onDrop`, …): they run synchronously inside `startDrag`/`moveDrag`/`stopDrag` and must not throw — the library does not catch consumer errors, so a throw propagates to the caller (for `startDrag`, the operation is already registered; recover via `stopDrag`). Teardown is not isolated either: a throw during context disposal propagates and skips remaining cancellation/cleanup work. Entities have no disposal lifecycle — detaching their `drag`/`drop`/`dragHandle` attachments unregisters them without immediately canceling active operations.
+Plugins add behavior to a context: pointer and keyboard input, ghost
+previews, CSS state attributes, drag scrolling, and autoscroll. Each plugin
+has its own subpath, so importing only what you use keeps the rest out of
+your bundle.
+
+A typical setup starts with a pointer sensor, maybe a ghost preview and
+autoscroll:
 
 ```ts
 import { createDnd, itemType } from '@x0k/svelte-dnd';
-import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
-import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
-import { keyboardSensor } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
-import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import {
+  clickSuppression,
+  pointerSensor,
+  selectionLock,
+  touchPointer,
+} from '@x0k/svelte-dnd/plugins/pointer-sensor';
+import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
+import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
   plugins: [
-    pointerSensor({ threshold: 4, delay: 0 }),
-    keyboardSensor({ step: 24 }),
-    ghost({ class: ['dragging'], zIndex: 9999 }),
-    autoscroll({ edgeZone: 40, maxSpeed: 600 }),
+    pointerSensor({
+      clickSuppression: clickSuppression(),
+      touch: touchPointer(),
+      lockSelection: selectionLock(),
+    }),
+    ghost({ prepareClone: prepareGhostClone() }),
+    autoscroll(),
   ],
 });
 ```
 
-- **`pointerSensor({ threshold = 4, delay = 0, interactive? })`** — pointer events with activation threshold/delay (delay activates on a timer once crossed), drag handles (inside or outside the draggable's subtree), interactive-element ignoring, Escape / contextmenu cancel, click suppression after a completed drop, and `touch-action`/`user-select` suppression on draggable and handle elements while bound (restoring only values it set). Moves are coalesced to one collision pass per animation frame.
-- **`keyboardSensor({ step = 24, announce = true })`** — Space/Enter picks up, arrows move (Shift = ×4), Space/Enter drops, Escape cancels. With announcements enabled, a polite live region announces pickup instructions, the target under the drag, and the drop/cancel result using the source/target's `aria-label` or text content (falling back to the id); attempting to pick up a disabled draggable announces that it is disabled.
-- **`ghost({ class?, zIndex? })`** — fixed-position clone following the pointer, preserving the grab offset. Clones are appended to the platform's `rootElement()` (`document.body` in the DOM platform); override `rootElement` on the platform object to choose a custom portal. `rootElement()` must return an element and throws if no root is available.
-- **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document).
+## Pointer sensor
 
-All four plugins are platform-generic: core exposes small capability groups in its platform types, and each plugin composes its own platform requirement from exactly the groups it uses (pointer/key subscriptions, attribute/text/focus helpers, feedback operations, scrolling, announcements — on top of the core `Platform`), reading them via `platformOf(dnd)`. Star-importing `platforms/dom` satisfies every group; a cherry-picked platform must carry the groups its plugins require, which `createDnd` checks at compile time. Sensors hand normalized gestures (`PointerGesture` / `KeyGesture`) to plugin code and forward the platform's native event (a `PointerEvent` for DOM) opaquely as the `event` of move/drop payloads.
-- **Modifiers** rewrite move points before collision, context-level first and then per-draggable: `restrictToAxis('x' | 'y')` and `snapToGrid(size)` from `@x0k/svelte-dnd/lib/modifiers`.
+Use `pointerSensor()` for mouse, pen, and (with a touch strategy) touch
+dragging. It listens for `pointerdown` on draggables and their handles,
+activates after a distance threshold and optional hold delay, coalesces
+moves to one pass per animation frame, and cancels on Escape or the context
+menu.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `threshold` | `4` | Distance in pixels the pointer must travel before a drag activates. |
+| `delay` | `0` | Minimum milliseconds before activation. After the delay elapses, crossing the threshold activates on the next move (or immediately on the delay timer if already crossed). `touchPointer({ delay })` overrides this and activates on hold without crossing the threshold. |
+| `clickSuppression` | none | Strategy that suppresses the click following a pointerup release. Pass `clickSuppression()`. |
+| `touch` | none | Strategy that enables touch dragging. Pass `touchPointer()`. Without it, touch pointerdowns are ignored. |
+| `lockSelection` | none | Strategy that disables text selection while bound. Pass `selectionLock()`. |
+| `isInteractive` | none | Strategy that ignores presses on nested controls. Pass `interactiveElements()`. |
+
+### Pointer strategies
+
+**`clickSuppression()`** — suppresses the browser click after a pointerup
+finishes a drag, so releasing over a button or link does not activate it.
+Explicit cancels do not suppress clicks. The strategy listens globally in the
+capture phase for a short window after the release.
+
+**`touchPointer({ delay?, suppressScroll? })`** — enables touch dragging.
+Touch drags wait for `delay` (the sensor's `delay` if omitted) before
+activating. With a positive delay, holding still activates on the timer;
+moving past `threshold` before then cancels the pending drag so the page can
+scroll. With no delay, crossing `threshold` activates without waiting for a
+hold delay. Once armed, `suppressScroll` (default `true`) prevents native
+scrolling with a
+non-passive `touchmove` listener. Set `suppressScroll: false` to leave
+scrolling to the browser. `touch-action` is never modified.
+
+**`selectionLock()`** — sets `user-select: none` on the draggable and its
+handles while attached. On detach it restores the previous value only when
+the current value is still `none`, so changes made by your app are kept.
+
+**`interactiveElements({ selectors? })`** — ignores presses that start inside
+nested interactive controls. Form controls and editable content are always
+blocked. The default selectors also block buttons, links, and labels; pass
+`selectors` to replace that additional list, or `selectors: []` to keep only
+the always-blocked controls.
+
+When the draggable has handles, the matched handle is the boundary: an
+interactive handle can start a drag, while controls nested inside it stay
+blocked. Without handles, the draggable element is the boundary.
+
+### Drag handles
+
+Attach `dragHandle(draggable)` to any element that should start the drag.
+Handles can be inside or outside the draggable's subtree, and a draggable can
+have several:
+
+```svelte
+<div {@attach drag(entities.draggable)}>
+  <span {@attach dragHandle(entities.draggable)}>⠿</span>
+  Item content
+</div>
+```
+
+If a draggable has handles, pointer drags must start from one of them. The
+keyboard sensor does not require handles.
+
+## Keyboard sensor
+
+Use `keyboardSensor()` to make draggables operable without a pointer. It
+handles focus, the pickup/drop trigger, Escape to cancel, and optional
+screen-reader announcements. Movement is delegated to a required `navigation`
+source, because a plain draggable and a sortable list need different keys.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `sortableKeyboard()` for structured lists. |
+| `trigger` | `'space_or_enter'` | Key(s) that pick up and drop: `'space'`, `'enter'`, or `'space_or_enter'`. Escape always cancels. |
+| `roving` | none | Roving tabindex strategy for structured groups. Pass `rovingFocus()`. |
+| `announce` | none | Screen-reader announcements. Pass `keyboardAnnouncements({ createAnnouncer })`. |
+| `isInteractive` | none | Keeps key presses inside nested controls theirs. Pass `interactiveElements()`. |
+
+The sensor makes bound draggables focusable by adding `tabindex="0"` when
+needed. On pickup it focuses the dragged element and keeps the drag driven by
+global capture-phase keys. On finish it restores focus to the source, even if
+a live reorder moved it.
+
+### Navigation sources
+
+**`pointerNavigation({ step? })`** — moves a virtual pointer with the arrow
+keys. Each press moves by `step` pixels (default `24`; hold Shift for 4×).
+Use it when draggables can be dropped at any pointer position.
 
 ```ts
-import { createDnd, createDraggable, itemType } from '@x0k/svelte-dnd';
-import { restrictToAxis, snapToGrid } from '@x0k/svelte-dnd/lib/modifiers';
+import { keyboardSensor, pointerNavigation } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 
-// Context-level: applies to every drag in this context.
+keyboardSensor({ navigation: pointerNavigation() });
+```
+
+**`sortableKeyboard({ disabled? })`** — index-based navigation for sortable
+lists. Create one strategy instance and pass the same instance to
+`keyboardSensor({ navigation: keyboard })` and to the sortable's `keyboard`
+option. Arrows reorder within a list, cross-axis arrows move between lists,
+and Home/End jump to the ends. See [Sortable]({resolve('/sortable')}).
+
+A draggable whose navigation source returns no navigation for it is not
+keyboard-draggable.
+
+### Optional keyboard features
+
+**`rovingFocus()`** — adds one tab stop per navigation group: one item gets
+`tabindex="0"`, the rest get `-1`. While idle, arrows move focus within the
+group and Home/End jump to the first or last item. Use it with structured
+groups such as `sortableKeyboard()`.
+
+**`keyboardAnnouncements({ createAnnouncer, messages? })`** — speaks pickup
+instructions, current target or position, and drop/cancel results through a
+polite live region created by the strategy. Pass `createAnnouncer`, for
+example `platform.createAnnouncer` from the DOM platform. The default
+messages are English; override any of `pickUp`, `overTarget`, `noTarget`,
+`movedToPosition`, `dropped`, `cancelled`, or `disabled` with a string or a
+formatter function:
+
+```ts
+keyboardAnnouncements({
+  createAnnouncer: platform.createAnnouncer,
+  messages: {
+    dropped: ({ itemLabel }) => `${itemLabel} was dropped`,
+  },
+});
+```
+
+Labels come from the element's `aria-label` or text content, falling back to
+the id. Omitting `announce` creates no live region.
+
+**`interactiveElements({ selectors? })`** — keeps key presses inside nested
+controls theirs, both for pickup and for idle roving navigation. The default
+selectors cover buttons, form controls, links, labels, and editable content.
+Pass `selectors` to replace them, or `selectors: []` to disable filtering.
+
+## Ghost
+
+Use `ghost()` to show a clone of the dragged item following the pointer.
+Without it, the original element stays in place; use `isDragged()` to style
+or hide the source while dragging.
+
+The clone is appended to the platform's `rootElement()` (`document.body` in
+the DOM platform, or your custom portal), positioned with the original grab
+offset, and removed on finish or disposal.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `prepareClone` | none | Configures the clone after it is appended and returns its initial origin rect. Pass `prepareGhostClone()` for the standard preparation. Without a strategy, an unmodified clone is appended and its origin is `platform.rectOf(clone)`. |
+
+**`prepareGhostClone({ class?, zIndex? })`** — the built-in preparation
+strategy. It removes duplicate ids from the clone subtree, marks the clone
+`aria-hidden`, applies fixed positioning and the source shape's width/height,
+sets `pointer-events: none`, adds optional classes, and applies `zIndex`
+(default `9999`). It returns the measured clone rect, which keeps pointer
+tracking correct when the portal sits inside a transformed or filtered
+container.
+
+`class` takes an array of class names. To customize preparation, pass your
+own `(clone, { platform, shape }) => Rect` function. If it throws, the plugin
+removes the clone and rethrows.
+
+## Autoscroll
+
+Use `autoscroll()` when a drag happens inside a long scrollable list or
+board. While the pointer is within `edgeZone` pixels of a scrollable
+ancestor's edge, the plugin scrolls the ancestors in that edge zone; if none
+is in an edge zone, it falls back to the document scroller. After scrolling,
+active drags are refreshed so targets under the stationary pointer update.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `edgeZone` | `40` | Distance in pixels from an edge that triggers scrolling. Also sets the trigger zone for custom speed profiles. |
+| `maxSpeed` | `600` | Maximum speed in pixels per second for the built-in profile. Ignored when `speed` is set. |
+| `speed` | `autoscrollSpeed({ edgeZone, maxSpeed })` | Custom speed profile: `(distanceToEdge) => pixelsPerSecond`. Distance can be negative past the edge. |
+
+**`autoscrollSpeed({ edgeZone?, maxSpeed? })`** returns the built-in linear
+profile: maximum speed at the edge, tapering to 15% of `maxSpeed` at the edge
+zone boundary and staying at that minimum beyond it. Pass a custom `speed`
+function to change the curve:
+
+```ts
+autoscroll({
+  edgeZone: 50,
+  speed: autoscrollSpeed({ edgeZone: 50, maxSpeed: 900 }),
+});
+```
+
+The animation loop starts only when a move enters an edge zone and stops when
+nothing can scroll, so an idle drag costs nothing.
+
+## Scroll helpers
+
+**`dragScroll()`** — re-resolves the drop target when the page or a container
+scrolls under a stationary pointer while a drag is active. Use it if your
+layout can scroll during a drag (scrollbars, keyboard scrolling, or another
+scroll source). Scroll handling is coalesced to one target update per frame.
+It has no options.
+
+**`dragScrollWheel()`** — forwards wheel and trackpad scrolling over a
+covering dragged element to the scrollable container beneath it. Use it when
+the dragged element blocks wheel scrolling under the pointer. The plugin
+leaves pinch zoom and wheel events outside dragged elements to the browser.
+It has no options and is independent of `dragScroll()`; use both if you want
+wheel scrolling and target refresh.
+
+## Drag state
+
+Use `dragState()` when CSS needs to react to drag state without wiring your
+own subscriptions. It writes attributes on the source and current target:
+
+- Source: `data-drag-state="dragging"`, then `dropping` while a drop is
+  delivered or `canceling` while a cancel is delivered.
+- Target: `data-drop-state="over"` while it is the resolved target.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `sourceAttribute` | `'data-drag-state'` | Attribute written on the active source element. Must differ from `targetAttribute`. |
+| `targetAttribute` | `'data-drop-state'` | Attribute written on the current target element. |
+| `dragging` | `'dragging'` | Source value while the drag is active. |
+| `dropping` | `'dropping'` | Source value while a drop is being delivered. |
+| `canceling` | `'canceling'` | Source value while a cancel is being delivered. |
+| `over` | `'over'` | Target value while it is the current target. |
+
+Previous values are restored when the operation ends or the plugin is
+disposed. If your app changed the attribute while active, that change is
+kept. Shared elements are reference-counted across concurrent drags. Values
+are present during `start`, `move`, `over`, `beforeDrop`, `drop`, and `cancel`
+handlers and restored before `finish` handlers run. Attribute names and
+values must be non-empty strings, and the two attribute names must differ;
+invalid options throw in development.
+
+```css
+[data-drag-state='dragging'] {
+  opacity: 0.4;
+}
+
+[data-drop-state='over'] {
+  outline: 2px solid currentColor;
+}
+```
+
+## Modifiers
+
+A modifier rewrites the move point before collision detection. Use them for
+axis locks, grids, and keeping an element inside bounds. Context modifiers run
+first, then the draggable's own modifiers.
+
+```ts
+type DragModifier = (
+  point: Point,
+  initial: Point,
+  shape: Readonly<Shape>
+) => Point;
+```
+
+| Modifier | Description |
+| --- | --- |
+| `restrictToAxis('x' \| 'y')` | Locks movement to one axis through the activation point. |
+| `snapToGrid(size)` | Rounds the move point to a grid of `size` pixels. |
+| `restrictToBounds(bounds, gap = 0)` | Keeps the dragged shape inside `bounds`, with its edges `gap / 2` inside the bounds on both axes. |
+
+`bounds` in `restrictToBounds` is a getter `() => RectLike | undefined`,
+evaluated on every move. Return `undefined` to leave the point unchanged, so
+bounds can follow scrolling, resizing, or conditional UI. `gap` and `bounds`
+are validated in development builds.
+
+```ts
+import { createDnd, itemType } from '@x0k/svelte-dnd';
+import {
+  restrictToAxis,
+  restrictToBounds,
+  snapToGrid,
+} from '@x0k/svelte-dnd/lib/modifiers';
+
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
-  modifiers: [snapToGrid(16)],
+  plugins: [],
+  modifiers: [snapToGrid(16), restrictToBounds(() => bounds, 12)],
 });
 
-// Per-draggable: applied after the context-level modifiers.
 const resizer = createDraggable(dnd, {
   id: 'resizer',
   modifiers: [restrictToAxis('x')],
 });
 ```
 
-A custom plugin is the same shape — a function receiving the context:
+## Writing a plugin
+
+A plugin is a function that receives the context and returns a cleanup:
 
 ```ts
-import { createDnd, itemType, subscribe, type DndPlugin } from '@x0k/svelte-dnd';
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import { subscribe, type DndPlugin } from '@x0k/svelte-dnd';
 
 const logger: DndPlugin<Item, typeof platform> = (dnd) =>
   subscribe(dnd, 'finish', ({ reason }) => log(reason));
-
-const dnd = createDnd({
-  platform,
-  itemType: itemType<Item>(),
-  plugins: [logger],
-});
 ```
+
+Built-in plugins use only the public function API. A plugin that needs
+platform capabilities reads them with `platformOf(dnd)`. Built-in plugins are
+generic over the payload and platform types, so you can create instances
+before a context exists and reuse them across contexts.
+
+Plugin factories must clean up anything they acquired before throwing, and
+returned cleanups must be idempotent and must not throw. On disposal, active
+drags are canceled first, then plugin cleanups run in installation order.
+Errors are not swallowed: a throwing hook, subscriber, or cleanup propagates
+to the caller. See [API reference]({resolve('/api')}) for the full lifecycle
+details.

@@ -13,9 +13,23 @@
   } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
-  import { ghost } from '#lib/plugins/ghost.js';
-  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
-  import { createSortableLists } from '#lib/sortable.js';
+  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
+  import { dragScroll } from '#lib/plugins/drag-scroll.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import {
+    interactiveElements,
+    keyboardAnnouncements,
+    keyboardSensor,
+    rovingFocus,
+  } from '#lib/plugins/keyboard-sensor.js';
+  import {
+    clickSuppression,
+    interactiveElements as pointerInteractiveElements,
+    pointerSensor,
+    selectionLock,
+    touchPointer,
+  } from '#lib/plugins/pointer-sensor.js';
+  import { createSortableLists, sortableKeyboard } from '#lib/sortable.js';
 
   interface Item {
     id: string;
@@ -29,10 +43,30 @@
     { id: 'second', title: 'Second' },
   ];
 
+  const keyboard = sortableKeyboard();
   const dnd = createDnd({
     itemType: itemType<Item>(),
     platform,
-    plugins: [pointerSensor(), ghost(), autoscroll()],
+    plugins: [
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+        isInteractive: pointerInteractiveElements(),
+      }),
+      dragScroll(),
+      dragScrollWheel(),
+      keyboardSensor({
+        navigation: keyboard,
+        roving: rovingFocus(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+        isInteractive: interactiveElements(),
+      }),
+      ghost({ prepareClone: prepareGhostClone() }),
+      autoscroll(),
+    ],
   });
 
   let columns = $state<Record<ColumnId, Item[]>>({
@@ -54,6 +88,7 @@
     onListsChange: (next) => {
       columns = next;
     },
+    keyboard,
   });
 
   onDestroy(() => {

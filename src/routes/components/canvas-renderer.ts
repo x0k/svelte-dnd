@@ -2,10 +2,10 @@
 // Svelte custom-renderer contract on top of a retained node tree and
 // draws a tiny board layout (columns with title/cards) into a canvas.
 //
-// CanvasBoard.svelte creates the DnD platform from this renderer with
-// `createRendererPlatform`; the helpers exported here supply its
-// target-specific capabilities (geometry, global input, selectors,
-// clone/root lookup for ghost feedback).
+// CanvasBoard.svelte composes the DnD platform from this renderer with
+// `rendererCore` and the tree capability builders; the helpers exported
+// here supply its target-specific capabilities (geometry, global input,
+// selectors, clone/root lookup for ghost feedback).
 
 import { createRenderer } from 'svelte/renderer';
 
@@ -745,6 +745,7 @@ function rawEvent(raw: unknown): {
   pointerId: number;
   button: number;
   isPrimary: boolean;
+  pointerType: string;
   clientX: number;
   clientY: number;
   preventDefault(): void;
@@ -758,6 +759,7 @@ function rawEvent(raw: unknown): {
     pointerId?: number;
     button?: number;
     isPrimary?: boolean;
+    pointerType?: unknown;
     clientX?: unknown;
     clientY?: unknown;
     preventDefault?: unknown;
@@ -780,6 +782,7 @@ function rawEvent(raw: unknown): {
     pointerId: event.pointerId ?? 1,
     button: event.button ?? 0,
     isPrimary: event.isPrimary ?? true,
+    pointerType: typeof event.pointerType === 'string' ? event.pointerType : '',
     clientX: event.clientX,
     clientY: event.clientY,
     preventDefault: () => preventDefault.call(raw),
@@ -803,6 +806,7 @@ export function pointerGestureOf(
     pointerId: event.pointerId,
     button: event.button,
     isPrimary: event.isPrimary,
+    pointerType: event.pointerType,
     point: { x: event.clientX, y: event.clientY },
     target,
     preventDefault: event.preventDefault,
@@ -823,6 +827,7 @@ function toGlobalPointerGesture(
     pointerId: event.pointerId,
     button: event.button,
     isPrimary: event.isPrimary,
+    pointerType: event.pointerType,
     point: { x: event.clientX, y: event.clientY },
     target: null,
     preventDefault: event.preventDefault,
@@ -906,41 +911,31 @@ export function onClick(
   return subscribeActivation('click', handler, options);
 }
 
-export function onKeyDown(
-  handler: (gesture: KeyGesture) => void,
-  options?: ListenOptions
-): Unsubscribe;
-export function onKeyDown(
-  element: CanvasElement,
-  handler: (gesture: KeyGesture) => void
-): Unsubscribe;
-export function onKeyDown(
-  elementOrHandler: CanvasElement | ((gesture: KeyGesture) => void),
-  handlerOrOptions?: ((gesture: KeyGesture) => void) | ListenOptions
+export function onScroll(
+  handler: (gesture: ActivationGesture) => void
 ): Unsubscribe {
-  const handler =
-    typeof elementOrHandler === 'function'
-      ? elementOrHandler
-      : (handlerOrOptions as (gesture: KeyGesture) => void);
-  const options =
-    typeof elementOrHandler === 'function'
-      ? (handlerOrOptions as ListenOptions | undefined)
-      : undefined;
+  return subscribeActivation('scroll', handler, { capture: true });
+}
+
+export function onKeyDown(
+  handler: (gesture: KeyGesture<CanvasElement>) => void,
+  options?: ListenOptions
+): Unsubscribe {
   const listener = (event: Event) => {
     const keyEvent = event as KeyboardEvent;
     handler({
       key: keyEvent.key,
       shiftKey: keyEvent.shiftKey,
       repeat: keyEvent.repeat,
+      target: null,
       preventDefault: () => keyEvent.preventDefault(),
       stopPropagation: () => keyEvent.stopPropagation(),
       stopImmediatePropagation: () => keyEvent.stopImmediatePropagation(),
       nativeEvent: keyEvent,
     });
   };
-  const capture = options?.capture;
-  window.addEventListener('keydown', listener, { capture });
-  return () => window.removeEventListener('keydown', listener, { capture });
+  window.addEventListener('keydown', listener, options);
+  return () => window.removeEventListener('keydown', listener, options);
 }
 
 function installSceneInput(scene: CanvasScene): void {
@@ -1204,14 +1199,6 @@ export function releasePointerCapture(
       throw error;
     }
   }
-}
-
-export function touchActionOf(element: CanvasElement): string {
-  return attributeString(element, 'touch-action');
-}
-
-export function setTouchAction(element: CanvasElement, value: string): void {
-  element.attributes['touch-action'] = value;
 }
 
 export function userSelectOf(element: CanvasElement): string {

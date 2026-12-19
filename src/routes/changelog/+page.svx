@@ -4,6 +4,7 @@
 
 # Changelog
 
-Releases of `@x0k/svelte-dnd`, generated from `CHANGELOG.md` by Changesets.
+Release notes for `@x0k/svelte-dnd`, generated from `CHANGELOG.md` by
+Changesets.
 
 <ChangelogContent />

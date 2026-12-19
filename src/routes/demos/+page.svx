@@ -16,7 +16,12 @@
 
 # Demos
 
-Live demos, with their source: a two-column sortable board (multi-list preset, ghost, autoscroll), a continuous-drag split-pane resizer (no droppable target), and the same board rendered by a custom Svelte renderer on a 2D canvas.
+Three live examples, each with a link to its source:
+
+- A two-column sortable board using the multi-list preset, ghost preview,
+  autoscroll, and pointer and keyboard sensors.
+- A split-pane resizer that drags continuously with no drop target.
+- The board rendered through a custom Svelte renderer on a 2D canvas.
 
 <DemoCard
   title="Two-column board"

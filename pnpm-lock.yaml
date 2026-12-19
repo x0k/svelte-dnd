@@ -165,6 +165,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      esm-env:
+        specifier: ^1.2.2
+        version: 1.2.2
     devDependencies:
       '@changesets/changelog-github':
         specifier: ^2.0.1

@@ -10,10 +10,24 @@
     isDragged,
     isOver,
     itemType,
+    resolveTarget,
   } from '#lib/core/index.js';
-  import { createRendererPlatform } from '#lib/platforms/renderer.js';
-  import { ghost } from '#lib/plugins/ghost.js';
-  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import {
+    rendererAttributes,
+    rendererClasses,
+    rendererCore,
+    rendererText,
+    rendererTraversal,
+    rendererTree,
+  } from '#lib/platforms/renderer.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import {
+    clickSuppression,
+    interactiveElements as pointerInteractiveElements,
+    pointerSensor,
+    selectionLock,
+    touchPointer,
+  } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists } from '#lib/sortable.js';
 
   import canvasRenderer, {
@@ -27,14 +41,13 @@
     onPointerCancel,
     onPointerMove,
     onPointerUp,
+    onScroll,
     pointerGestureOf,
     rectOf,
     releasePointerCapture,
     rootElement,
     setStyles,
-    setTouchAction,
     setUserSelect,
-    touchActionOf,
     userSelectOf,
   } from './canvas-renderer.js';
 
@@ -51,13 +64,21 @@
   ];
 
   // The renderer module implements Svelte's custom-renderer contract;
-  // the platform adapter derives tree capabilities from it and takes
-  // target-specific capabilities from the renderer's helpers.
-  const canvasPlatform = createRendererPlatform(canvasRenderer, {
-    rectOf,
+  // compose the platform from only the tree builders this demo needs and
+  // the renderer's target-specific capability helpers.
+  const canvasPlatform = {
+    ...rendererCore(canvasRenderer, {
+      rectOf,
+      isAttached,
+      resolveTarget,
+      pointerGestureOf,
+    }),
+    ...rendererAttributes(canvasRenderer),
+    ...rendererText(canvasRenderer),
+    ...rendererTraversal(canvasRenderer),
+    ...rendererClasses(canvasRenderer),
+    ...rendererTree(canvasRenderer),
     layoutRectOf: rectOf,
-    isAttached,
-    pointerGestureOf,
     closest,
     onPointerMove,
     onPointerUp,
@@ -67,19 +88,27 @@
     onKeyDown,
     capturePointer,
     releasePointerCapture,
-    touchActionOf,
-    setTouchAction,
     userSelectOf,
     setUserSelect,
     setStyles,
     cloneElement,
     rootElement,
-  });
+    onScroll,
+    onTouchMove: () => () => {},
+  };
 
   const dnd = createDnd({
     platform: canvasPlatform,
     itemType: itemType<Item>(),
-    plugins: [pointerSensor(), ghost()],
+    plugins: [
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+        isInteractive: pointerInteractiveElements(),
+      }),
+      ghost({ prepareClone: prepareGhostClone() }),
+    ],
   });
 
   let columns = $state<Record<ColumnId, Item[]>>({

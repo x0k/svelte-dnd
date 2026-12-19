@@ -6,6 +6,7 @@
 
   import './layout.css';
   import Search from './components/Search.svelte';
+  import TableOfContents from './components/TableOfContents.svelte';
 
   const TITLES: Record<string, string> = {
     '/': '@x0k/svelte-dnd',
@@ -51,6 +52,8 @@
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }
+
+  let content: HTMLElement | undefined = $state();
 
   let { children } = $props();
 </script>
@@ -148,8 +151,10 @@
   </div>
 </header>
 
-<div class="relative mx-auto w-full max-w-[1200px] px-4 py-10">
-  <aside class="mb-8 xl:absolute xl:inset-y-0 xl:left-4 xl:mb-0 xl:w-[200px]">
+<div
+  class="relative mx-auto grid w-full max-w-[1200px] grid-cols-1 gap-8 px-4 py-10 xl:grid-cols-[200px_minmax(0,700px)_200px] xl:justify-center"
+>
+  <aside class="min-w-0">
     <nav
       aria-label="Documentation"
       class="flex gap-1 overflow-x-auto xl:sticky xl:top-20 xl:flex-col xl:overflow-visible"
@@ -172,8 +177,11 @@
   </aside>
 
   <main
-    class="prose prose-code:before:content-none prose-code:after:content-none dark:prose-invert mx-auto w-full max-w-[700px]"
+    bind:this={content}
+    class="prose prose-code:before:content-none prose-code:after:content-none dark:prose-invert mx-auto w-full max-w-[700px] min-w-0"
   >
     {@render children()}
   </main>
+
+  <TableOfContents {content} />
 </div>

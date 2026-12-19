@@ -82,6 +82,9 @@
     "version-packages": "changeset version",
     "release": "pnpm run build:package && changeset publish"
   },
+  "dependencies": {
+    "esm-env": "^1.2.2"
+  },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
