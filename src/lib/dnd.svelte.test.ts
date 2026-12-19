@@ -59,7 +59,7 @@ import type {
   NativeEvent,
   Platform,
 } from './core/index.ts';
-import { autoscroll } from './plugins/autoscroll.ts';
+import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.ts';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
@@ -5619,6 +5619,45 @@ describe('dnd', () => {
     moveDrag(dnd, 1, { x: 100, y: 100 });
     await sleep(250);
     expect(container.scrollTop).toBeLessThan(300);
+
+    cleanup();
+  });
+
+  it('should build the default linear autoscroll speed profile', () => {
+    const defaultSpeed = autoscrollSpeed();
+    expect(defaultSpeed(-10)).toBe(600);
+    expect(defaultSpeed(0)).toBe(600);
+    expect(defaultSpeed(20)).toBe(300);
+    expect(defaultSpeed(40)).toBeCloseTo(90);
+    expect(defaultSpeed(80)).toBeCloseTo(90);
+
+    const configured = autoscrollSpeed({ edgeZone: 100, maxSpeed: 1000 });
+    expect(configured(0)).toBe(1000);
+    expect(configured(50)).toBe(500);
+    expect(configured(100)).toBeCloseTo(150);
+    expect(configured(200)).toBeCloseTo(150);
+  });
+
+  it('should use a custom autoscroll speed profile', async () => {
+    const distances: number[] = [];
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      {
+        speed: (distanceToEdge) => {
+          distances.push(distanceToEdge);
+          return 0;
+        },
+      }
+    );
+    container.scrollTop = 300;
+
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    await sleep(250);
+    // The custom profile returns zero, so it overrides the default profile.
+    expect(container.scrollTop).toBe(300);
+    expect(distances.length).toBeGreaterThan(0);
+    expect(distances[0]).toBe(5);
 
     cleanup();
   });

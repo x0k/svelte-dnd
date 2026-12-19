@@ -20,7 +20,7 @@ The barrel (`@x0k/svelte-dnd`) exports the core, including the default targeting
 | `@x0k/svelte-dnd/plugins/drag-state` | `dragState` (opt-in CSS state attributes on source and target) |
 | `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements`, `interactiveElements`; types `KeyboardSensorOptions`, `KeyboardSensorPlatform`, `KeyboardSensorPlugin`, `PointerNavigationOptions`, `KeyboardTrigger`, `KeyboardAnnouncements`, `KeyboardAnnouncementStrategy`, `KeyboardAnnouncementsOptions`, `KeyboardMessages`, `KeyboardMessage`, `KeyboardNavigation`, `KeyboardNavigationSource`, `KeyboardNavigationHandle`, `KeyboardNavigationOperation`, `KeyboardPosition`, `KeyboardRovingGroup`, `RovingFocusStrategy`, `RovingFocusHooks`, `RovingFocusPlatform`, `RovingFocusItemContext`, `RovingFocusKeyDownContext`, `RovingFocusRememberContext`, `InteractiveElementsOptions`, `InteractiveElementsStrategy`, `InteractiveElementsContext`, `InteractiveElementsPlatform` |
 | `@x0k/svelte-dnd/plugins/ghost` | `ghost` (drag clone), `prepareGhostClone` (built-in clone preparation strategy); types `GhostPluginOptions`, `GhostPlatform`, `GhostPlugin`, `GhostClonePreparer`, `GhostCloneContext`, `GhostClonePlatform`, `PrepareGhostCloneOptions` |
-| `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll` |
+| `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll`, `autoscrollSpeed` (built-in speed profile); types `AutoscrollOptions`, `AutoscrollSpeed`, `AutoscrollSpeedOptions`, `AutoscrollPlatform`, `AutoscrollPlugin` |
 | `@x0k/svelte-dnd/internals` | Symbol keys for advanced plugins (prefer the public API) |
 
 ## API

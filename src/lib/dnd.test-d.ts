@@ -20,7 +20,11 @@ import {
   type KeyGesture,
 } from './core/index.ts';
 import * as platform from './platforms/dom.ts';
-import { autoscroll } from './plugins/autoscroll.ts';
+import {
+  autoscroll,
+  autoscrollSpeed,
+  type AutoscrollSpeed,
+} from './plugins/autoscroll.ts';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
@@ -538,6 +542,28 @@ test('createDnd type inference', () => {
   createDnd({ platform: minimalPlatform, plugins: [dragState()] });
   // @ts-expect-error autoscroll requires ScrollCapabilities
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
+  expectTypeOf(autoscrollSpeed()).toEqualTypeOf<AutoscrollSpeed>();
+  expectTypeOf(
+    autoscrollSpeed({ edgeZone: 100, maxSpeed: 800 })
+  ).toEqualTypeOf<AutoscrollSpeed>();
+  createDnd({
+    platform,
+    plugins: [
+      autoscroll({
+        edgeZone: 30,
+        maxSpeed: 800,
+        speed: autoscrollSpeed({ edgeZone: 30, maxSpeed: 800 }),
+      }),
+    ],
+  });
+  autoscroll({
+    speed: (distanceToEdge) => {
+      expectTypeOf(distanceToEdge).toEqualTypeOf<number>();
+      return distanceToEdge * 10;
+    },
+  });
+  // @ts-expect-error speed must be a profile function
+  autoscroll({ speed: 100 });
 
   // pointerSensor requires only pointer/context-menu/key subscriptions,
   // containment and capture; click suppression, touch, selection lock and

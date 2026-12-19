@@ -13,11 +13,45 @@ import {
 } from '../core/index.ts';
 import type { Point, Rect } from '../helpers/collision.ts';
 
-export interface AutoscrollOptions {
+/** Scroll speed profile in px/s for the pointer's distance in px from an edge. */
+export type AutoscrollSpeed = (distanceToEdge: number) => number;
+
+/** Options for the built-in `autoscrollSpeed()` profile. */
+export interface AutoscrollSpeedOptions {
   /** Distance in px from an edge where scrolling starts. @default 40 */
   edgeZone?: number;
-  /** Maximum scroll speed in px/s. @default 600 */
+  /** Maximum scroll speed in px/s at the edge. @default 600 */
   maxSpeed?: number;
+}
+
+export interface AutoscrollOptions extends AutoscrollSpeedOptions {
+  /**
+   * Optional scroll speed profile returning px/s for the pointer's distance
+   * to an edge (negative past the edge). Defaults to the built-in linear
+   * profile (max speed at the edge, tapering to 15% at the edge-zone
+   * boundary); pass `autoscrollSpeed({ edgeZone, maxSpeed })` to configure
+   * that profile explicitly. `edgeZone` sets the trigger zone, and
+   * `maxSpeed` is ignored when `speed` is set.
+   */
+  speed?: AutoscrollSpeed;
+}
+
+const DEFAULT_EDGE_ZONE = 40;
+const DEFAULT_MAX_SPEED = 600;
+const MIN_EDGE_FACTOR = 0.15;
+
+/**
+ * Creates the built-in linear autoscroll speed profile: maximum speed at
+ * the edge, tapering to 15% of `maxSpeed` at the edge-zone boundary.
+ */
+export function autoscrollSpeed(
+  options: AutoscrollSpeedOptions = {}
+): AutoscrollSpeed {
+  const edgeZone = options.edgeZone ?? DEFAULT_EDGE_ZONE;
+  const maxSpeed = options.maxSpeed ?? DEFAULT_MAX_SPEED;
+  return (distanceToEdge) =>
+    Math.max(MIN_EDGE_FACTOR, 1 - Math.max(0, distanceToEdge) / edgeZone) *
+    maxSpeed;
 }
 
 /**
@@ -36,13 +70,16 @@ export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
  * Autoscroll: while dragging, scrolls edge-nearest scrollable ancestors of
  * the element under the pointer (falling back to the scrolling element),
  * then refreshes active operations so targets under the stationary pointer
- * re-resolve. The frame loop starts on near-edge moves and stops when
- * nothing scrolls, so idle drags cost nothing.
+ * re-resolve. Scroll speed follows the optional `speed` profile (px/s from
+ * the pointer's distance to an edge), defaulting to
+ * `autoscrollSpeed({ edgeZone, maxSpeed })`. The frame loop starts on
+ * near-edge moves and stops when nothing scrolls, so idle drags cost nothing.
  */
-export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
-  const edgeZone = options.edgeZone ?? 40;
-  const maxSpeed = options.maxSpeed ?? 600;
-
+export function autoscroll({
+  edgeZone = DEFAULT_EDGE_ZONE,
+  maxSpeed = DEFAULT_MAX_SPEED,
+  speed = autoscrollSpeed({ edgeZone, maxSpeed }),
+}: AutoscrollOptions = {}): AutoscrollPlugin {
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, AutoscrollPlatform<Plat>>
   ): Unsubscribe => {
@@ -121,10 +158,6 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       ancestorCache.delete(op.pointerId);
     });
 
-    function edgeFactor(distanceToEdge: number): number {
-      return Math.max(0.15, 1 - Math.max(0, distanceToEdge) / edgeZone);
-    }
-
     /** Scroll delta for one container, or `undefined` when the pointer is not near an edge. */
     function scrollDelta(
       left: number,
@@ -138,15 +171,15 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       let dy = 0;
 
       if (pointer.y < top + edgeZone) {
-        dy = -edgeFactor(pointer.y - top) * maxSpeed * dt;
+        dy = -speed(pointer.y - top) * dt;
       } else if (pointer.y > bottom - edgeZone) {
-        dy = edgeFactor(bottom - pointer.y) * maxSpeed * dt;
+        dy = speed(bottom - pointer.y) * dt;
       }
 
       if (pointer.x < left + edgeZone) {
-        dx = -edgeFactor(pointer.x - left) * maxSpeed * dt;
+        dx = -speed(pointer.x - left) * dt;
       } else if (pointer.x > right - edgeZone) {
-        dx = edgeFactor(right - pointer.x) * maxSpeed * dt;
+        dx = speed(right - pointer.x) * dt;
       }
 
       return dx !== 0 || dy !== 0 ? { dx, dy } : undefined;
