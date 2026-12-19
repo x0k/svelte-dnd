@@ -4,27 +4,33 @@ import {
   sourceOf,
   subscribe,
   type AnyPlatform,
-  type ContainmentCapabilities,
   type Dnd,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-  type WheelEventCapabilities,
   type WheelGesture,
-  type WheelScrollCapabilities,
 } from '../core/index.ts';
 
 // Wheel events report line deltas in Firefox; convert to pixels.
 const WHEEL_LINE_HEIGHT_PX = 16;
 
 /**
- * The platform capabilities drag-scroll wheel forwarding requires: wheel
- * subscriptions, wheel hit-testing/scrolling and containment.
+ * The platform operations drag-scroll wheel forwarding requires: wheel
+ * subscriptions, hit-testing, scrollable-ancestor lookup, scrolling,
+ * scroll-offset reads, root-scroller lookup and containment.
  */
 export type DragScrollWheelPlatform<Plat extends AnyPlatform> = Plat &
-  WheelEventCapabilities<PlatformElement<Plat>> &
-  WheelScrollCapabilities<PlatformElement<Plat>> &
-  ContainmentCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'onWheel'
+    | 'elementsFromPoint'
+    | 'scrollableAncestorsOf'
+    | 'scrollBy'
+    | 'scrollOffsetOf'
+    | 'scrollingElement'
+    | 'contains'
+  >;
 
 /** Generic drag-scroll wheel plugin type (see `DndPlugin`). */
 export type DragScrollWheelPlugin = <Data, Plat extends AnyPlatform>(
@@ -91,26 +97,88 @@ export function dragScrollWheel(): DragScrollWheelPlugin {
       if (!below) {
         return;
       }
-      for (const scroller of platform.scrollableAncestorsOf(below)) {
-        let dx = gesture.deltaX;
-        let dy = gesture.deltaY;
+      let remainingX = gesture.deltaX;
+      let remainingY = gesture.deltaY;
+      let consumed = false;
+      // Scroll one axis and return the pixel distance actually consumed.
+      const scrollAxis = (scroller: El, axis: 'x' | 'y', amount: number) => {
+        if (amount === 0) {
+          return 0;
+        }
+        const before = platform.scrollOffsetOf(scroller);
+        const moved =
+          axis === 'x'
+            ? platform.scrollBy(scroller, amount, 0)
+            : platform.scrollBy(scroller, 0, amount);
+        if (!moved) {
+          return 0;
+        }
+        const after = platform.scrollOffsetOf(scroller);
+        const delta =
+          (axis === 'x' ? after.x - before.x : after.y - before.y) *
+          Math.sign(amount);
+        // Treat an unchanged or reverse movement as no consumption; otherwise
+        // consume no more than requested.
+        return delta > 0
+          ? Math.min(delta, Math.abs(amount)) * Math.sign(amount)
+          : 0;
+      };
+      const consumeScroller = (scroller: El): boolean => {
+        let scaleX = 1;
+        let scaleY = 1;
         if (gesture.deltaMode === 1) {
-          dx *= WHEEL_LINE_HEIGHT_PX;
-          dy *= WHEEL_LINE_HEIGHT_PX;
+          scaleX = scaleY = WHEEL_LINE_HEIGHT_PX;
         } else if (gesture.deltaMode === 2) {
           const rect = platform.rectOf(scroller);
-          dx = Math.sign(dx) * rect.width;
-          dy = Math.sign(dy) * rect.height;
+          scaleX = rect.width;
+          scaleY = rect.height;
         }
-        if (dx === 0 && dy === 0) {
-          continue;
+        // Scroll each axis independently so a container that can only move
+        // vertically leaves the horizontal delta for an outer scroller.
+        if (remainingX !== 0) {
+          const dx = remainingX * scaleX;
+          const moved = scrollAxis(scroller, 'x', dx);
+          if (moved !== 0) {
+            consumed = true;
+            remainingX -= moved / scaleX;
+            if (Math.abs(remainingX) < 1e-6) {
+              remainingX = 0;
+            }
+          }
         }
-        if (platform.scrollBy(scroller, dx, dy)) {
-          gesture.preventDefault();
-          return;
+        if (remainingY !== 0) {
+          const dy = remainingY * scaleY;
+          const moved = scrollAxis(scroller, 'y', dy);
+          if (moved !== 0) {
+            consumed = true;
+            remainingY -= moved / scaleY;
+            if (Math.abs(remainingY) < 1e-6) {
+              remainingY = 0;
+            }
+          }
+        }
+        return remainingX === 0 && remainingY === 0;
+      };
+      const scrollers = platform.scrollableAncestorsOf(below);
+      for (const scroller of scrollers) {
+        if (consumeScroller(scroller)) {
+          break;
         }
       }
-      // No inner container moved: let the browser handle the document.
+      // If an inner container moved but could only take part of the delta,
+      // forward what remains to the root scroller before preventDefault
+      // suppresses the browser's own chaining.
+      if (consumed && (remainingX !== 0 || remainingY !== 0)) {
+        const rootScroller = platform.scrollingElement();
+        if (rootScroller && !scrollers.includes(rootScroller)) {
+          consumeScroller(rootScroller);
+        }
+      }
+      if (consumed) {
+        gesture.preventDefault();
+        return;
+      }
+      // No container moved: let the browser handle the document.
     }
 
     function removeOperation(pointerId: PointerId) {

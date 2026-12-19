@@ -41,6 +41,7 @@
     onPointerCancel,
     onPointerMove,
     onPointerUp,
+    onScroll,
     pointerGestureOf,
     rectOf,
     releasePointerCapture,
@@ -92,6 +93,7 @@
     setStyles,
     cloneElement,
     rootElement,
+    onScroll,
     onTouchMove: () => () => {},
   };
 

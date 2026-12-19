@@ -5,17 +5,18 @@ import {
   type AnyPlatform,
   type Dnd,
   type NativeEvent,
+  type PlatformCapabilities,
+  type PlatformElement,
   type PointerId,
-  type ScrollEventCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
 
 /**
- * The platform capabilities drag-scroll retargeting requires: a global
- * scroll subscription.
+ * The platform operations drag-scroll retargeting requires: a global scroll
+ * subscription.
  */
 export type DragScrollPlatform<Plat extends AnyPlatform> = Plat &
-  ScrollEventCapabilities;
+  Pick<PlatformCapabilities<PlatformElement<Plat>>, 'onScroll'>;
 
 /** Generic drag-scroll plugin type (see `DndPlugin`). */
 export type DragScrollPlugin = <Data, Plat extends AnyPlatform>(

@@ -90,12 +90,12 @@ export interface ListenOptions {
 }
 
 /**
- * A polite live-region announcer (see `AnnouncerCapabilities`): the
- * platform owns the region element; callers announce and dispose it.
+ * A polite live-region announcer: the platform owns the region element;
+ * callers announce through it and dispose it with `Symbol.dispose`.
  */
 export interface Announcer {
   announce(message: string): void;
-  dispose(): void;
+  [Symbol.dispose](): void;
 }
 
 /**
@@ -141,11 +141,11 @@ export interface Platform<El> {
   resolveTarget: GenericResolveTarget<this>;
 }
 
-// ── Platform capability groups ──
+// ── Platform primitives ──
 //
-// Non-core capabilities as named function types grouped into interfaces.
-// Plugins extend the groups they need (with `Platform`) into their
-// platform subtype, so shared keys always agree in name and signature.
+// Atomic platform operations and normalized event types. Plugins select the
+// operations they require from `PlatformCapabilities`; core defines no
+// plugin-specific requirement groups.
 
 export type LayoutRectOf<El> = (element: El) => Rect;
 export type ElementFromPoint<El> = (point: Point) => El | null;
@@ -153,6 +153,8 @@ export type ElementsFromPoint<El> = (point: Point) => El[];
 export type ScrollableAncestorsOf<El> = (element: El) => El[];
 /** Scrolls by `(dx, dy)`; returns whether the scroll position changed. */
 export type ScrollBy<El> = (element: El, dx: number, dy: number) => boolean;
+/** Current scroll offset of an element. */
+export type ScrollOffsetOf<El> = (element: El) => Point;
 export type ViewportRect = () => Rect;
 export type ScrollingElement<El> = () => El | null;
 
@@ -238,163 +240,57 @@ export type SetStyles<El> = (
   /** Inline declarations keyed by CSS property name (`'pointer-events'`, `'--accent'`). */
   styles: Readonly<Record<string, string>>
 ) => void;
+export type CreateAnnouncer = () => Announcer;
+
 export type AppendChild<El> = (parent: El, child: El) => void;
 /** Returns the platform root element; throws if no root is available. */
 export type RootElement<El> = () => El;
 export type RemoveElement<El> = (element: El) => void;
 
-export type CreateAnnouncer = () => Announcer;
-
-/** Transform-free layout measurement (sortable). */
-export interface LayoutCapabilities<El> {
+/**
+ * The canonical complete platform contract: every optional operation a
+ * platform adapter can provide, with agreed names and signatures. Plugins
+ * select only the keys they require with `Pick<PlatformCapabilities<El>, …>`,
+ * so requirements stay local to each plugin while platform adapters implement
+ * one shared vocabulary.
+ */
+export interface PlatformCapabilities<El> {
   layoutRectOf: LayoutRectOf<El>;
-}
-
-/** Scrolling primitives (autoscroll). */
-export interface ScrollCapabilities<El> {
-  /** The topmost element at a point, or `null`. */
   elementFromPoint: ElementFromPoint<El>;
-  /** Scrollable ancestors of `element` (including itself), nearest first. */
-  scrollableAncestorsOf: ScrollableAncestorsOf<El>;
-  /** Scrolls the element by the given delta. */
-  scrollBy: ScrollBy<El>;
-  /** The viewport rect (the fallback scrolling bounds). */
-  viewportRect: ViewportRect;
-  /** The root scrolling element (the fallback scroller), or `null`. */
-  scrollingElement: ScrollingElement<El>;
-}
-
-/** Element-level pointerdown subscription. */
-export interface PointerDownCapabilities<El> {
-  onPointerDown: OnPointerDown<El>;
-}
-
-/** Global pointer move/up/cancel subscriptions. */
-export interface GlobalPointerCapabilities<El> {
-  onPointerMove: OnPointerMove<El>;
-  onPointerUp: OnPointerUp<El>;
-  onPointerCancel: OnPointerCancel<El>;
-}
-
-/** Global context-menu subscription (pointer sensor cancellation). */
-export interface ContextMenuCapabilities {
-  onContextMenu: OnContextMenu;
-}
-
-/** Global click subscription (pointer sensor click suppression). */
-export interface ClickCapabilities {
-  onClick: OnClick;
-}
-
-/** Global scroll subscription (drag-scroll retargeting). */
-export interface ScrollEventCapabilities {
-  onScroll: OnScroll;
-}
-
-/** Global non-passive touchmove subscription (touch pointer strategy). */
-export interface TouchMoveCapabilities {
-  onTouchMove: OnTouchMove;
-}
-
-/** Global wheel subscription (drag-scroll wheel forwarding). */
-export interface WheelEventCapabilities<El> {
-  onWheel: OnWheel<El>;
-}
-
-/** Wheel hit-testing and scrolling primitives (drag-scroll wheel forwarding). */
-export interface WheelScrollCapabilities<El> {
   elementsFromPoint: ElementsFromPoint<El>;
   scrollableAncestorsOf: ScrollableAncestorsOf<El>;
   scrollBy: ScrollBy<El>;
-}
-
-/** Selector matching helper for interactive-filtering predicates. */
-export interface SelectorCapabilities<El> {
+  scrollOffsetOf: ScrollOffsetOf<El>;
+  viewportRect: ViewportRect;
+  scrollingElement: ScrollingElement<El>;
+  onPointerDown: OnPointerDown<El>;
+  onPointerMove: OnPointerMove<El>;
+  onPointerUp: OnPointerUp<El>;
+  onPointerCancel: OnPointerCancel<El>;
+  onContextMenu: OnContextMenu;
+  onClick: OnClick;
+  onScroll: OnScroll;
+  onTouchMove: OnTouchMove;
+  onWheel: OnWheel<El>;
+  onKeyDown: OnKeyDown<El>;
+  onKeyUp: OnKeyUp<El>;
   closest: Closest<El>;
-}
-
-/** Tree containment check. */
-export interface ContainmentCapabilities<El> {
   contains: Contains<El>;
-}
-
-/** Pointer capture primitives. */
-export interface PointerCaptureCapabilities<El> {
   capturePointer: CapturePointer<El>;
   releasePointerCapture: ReleasePointerCapture<El>;
-}
-
-/** User-select style accessors (selection lock strategy). */
-export interface UserSelectCapabilities<El> {
   userSelectOf: UserSelectOf<El>;
   setUserSelect: SetUserSelect<El>;
-}
-
-/** Key-down subscriptions on an element or globally. */
-export interface KeyDownCapabilities<El> {
-  onKeyDown: OnKeyDown<El>;
-}
-
-/** Key-up subscriptions on an element or globally. */
-export interface KeyUpCapabilities<El> {
-  onKeyUp: OnKeyUp<El>;
-}
-
-/** Attribute read primitive. */
-export interface AttributeReadCapabilities<El> {
   attributeOf: AttributeOf<El>;
-}
-
-/** Attribute write primitives. */
-export interface AttributeWriteCapabilities<El> {
   setAttribute: SetAttribute<El>;
   removeAttribute: RemoveAttribute<El>;
-}
-
-/** Text content read. */
-export interface TextContentCapabilities<El> {
   textContentOf: TextContentOf<El>;
-}
-
-/** Keyboard focus. */
-export interface FocusCapabilities<El> {
   focusElement: FocusElement<El>;
-}
-
-/** Cloning an element subtree. */
-export interface CloneCapabilities<El> {
   cloneElement: CloneElement<El>;
-}
-
-/** Platform root element lookup. */
-export interface RootElementCapabilities<El> {
-  /** The platform root element. Throws when no root is available. */
-  rootElement: RootElement<El>;
-}
-
-/** Descendant traversal by attribute. */
-export interface AttributeTraversalCapabilities<El> {
-  /** Descendants of `element` carrying attribute `name` (excluding itself). */
   descendantsWithAttribute: DescendantsWithAttribute<El>;
-}
-
-/** Class mutation helpers. */
-export interface ClassCapabilities<El> {
   addClasses: AddClasses<El>;
-}
-
-/** Inline style mutation helpers. */
-export interface StyleCapabilities<El> {
   setStyles: SetStyles<El>;
-}
-
-/** Tree insertion and removal. */
-export interface TreeMutationCapabilities<El> {
   appendChild: AppendChild<El>;
+  rootElement: RootElement<El>;
   removeElement: RemoveElement<El>;
-}
-
-/** Screen-reader announcements through a polite live region. */
-export interface AnnouncerCapabilities {
   createAnnouncer: CreateAnnouncer;
 }

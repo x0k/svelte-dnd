@@ -561,6 +561,171 @@ describe('sortable keyboard navigation', () => {
     document.body.replaceChildren();
   });
 
+  it('orders measured lists spatially and appends unmeasured lists after them', () => {
+    let lists: Record<string, Item[]> = {
+      middle: [{ id: 'm' }],
+      hidden: [{ id: 'h' }],
+      first: [{ id: 'f' }],
+    };
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [keyboardSensor({ navigation: keyboard })],
+    });
+    const sortable = createSortableLists(dnd, {
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+      },
+      keyboard,
+    });
+    const cleanups: (() => void)[] = [];
+    const elements: Record<string, HTMLElement> = {};
+    for (const [listId, left] of [
+      ['middle', 200],
+      ['first', 0],
+    ] as const) {
+      const { el: container, detach: detachContainer } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      cleanups.push(detachContainer);
+      cleanups.push(drop(sortable.list(listId))(container) as () => void);
+      lists[listId]!.forEach((item, i) => {
+        const { el, detach } = box(
+          container,
+          `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+        );
+        elements[item.id] = el;
+        cleanups.push(detach);
+        const entities = sortable.item(item);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    }
+    // `hidden` has no bound list element, so it is unmeasured. Declaration
+    // order puts it between the two measured lists; spatial order must skip
+    // it and move from `first` (x=0) to `middle` (x=200).
+    fireKey(elements['f']!, ' ');
+    fireKey(elements['f']!, 'ArrowRight');
+    expect(ids(lists['first'] ?? [])).toEqual([]);
+    expect(ids(lists['middle'] ?? [])).toEqual(['f', 'm']);
+    expect(ids(lists['hidden'] ?? [])).toEqual(['h']);
+    fireKey(elements['f']!, 'Escape');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('restores focus to a remounted source after cross-list moves and cancel', async () => {
+    let lists: Record<string, Item[]> = {
+      left: [{ id: 'a' }, { id: 'b' }],
+      right: [{ id: 'c' }],
+    };
+    const keyboard = sortableKeyboard();
+    const dnd = createDnd({
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
+      ],
+    });
+    const sortable = createSortableLists(dnd, {
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+        scheduleRender();
+      },
+      keyboard,
+    });
+    const containers: Record<string, HTMLElement> = {};
+    const containerCleanups: (() => void)[] = [];
+    for (const [listId, left] of [
+      ['left', 0],
+      ['right', 200],
+    ] as const) {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      containers[listId] = el;
+      containerCleanups.push(detach);
+      containerCleanups.push(drop(sortable.list(listId))(el) as () => void);
+    }
+    let elements: Record<string, HTMLElement> = {};
+    let itemCleanups: (() => void)[] = [];
+    let renderScheduled = false;
+    function renderItems() {
+      for (const cleanup of itemCleanups) {
+        cleanup();
+      }
+      itemCleanups = [];
+      for (const el of Object.values(elements)) {
+        el.remove();
+      }
+      elements = {};
+      for (const [listId, listItems] of Object.entries(lists)) {
+        const container = containers[listId]!;
+        listItems.forEach((item, i) => {
+          const { el, detach } = box(
+            container,
+            `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+          );
+          el.setAttribute('aria-label', item.id.toUpperCase());
+          elements[item.id] = el;
+          itemCleanups.push(detach);
+          const entities = sortable.item(item);
+          itemCleanups.push(drag(entities.draggable)(el) as () => void);
+          itemCleanups.push(drop(entities.droppable)(el) as () => void);
+        });
+      }
+    }
+    function scheduleRender() {
+      if (renderScheduled) {
+        return;
+      }
+      renderScheduled = true;
+      queueMicrotask(() => {
+        renderScheduled = false;
+        renderItems();
+      });
+    }
+    renderItems();
+
+    const firstA = elements['a']!;
+    firstA.focus();
+    fireKey(firstA, ' ');
+    expect(status(dnd)).toBe('dragging');
+    fireKey(firstA, 'ArrowRight');
+    expect(ids(lists['left'] ?? [])).toEqual(['b']);
+    expect(ids(lists['right'] ?? [])).toEqual(['a', 'c']);
+
+    // The keyed render remounts `a` in the new list asynchronously; focus
+    // follows the freshly bound source.
+    await Promise.resolve();
+    expect(elements['a']).not.toBe(firstA);
+    expect(containers['right']!.contains(elements['a']!)).toBe(true);
+    expect(document.activeElement).toBe(elements['a']);
+
+    fireKey(elements['a']!, 'Escape');
+    expect(status(dnd)).toBe('idle');
+    expect(ids(lists['left'] ?? [])).toEqual(['a', 'b']);
+    expect(ids(lists['right'] ?? [])).toEqual(['c']);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(containers['left']!.contains(elements['a']!)).toBe(true);
+    expect(document.activeElement).toBe(elements['a']);
+
+    for (const cleanup of itemCleanups) cleanup();
+    for (const cleanup of containerCleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('keeps the ghost aligned with the dragged item after keyboard moves', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);

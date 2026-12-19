@@ -14,22 +14,15 @@ import {
   targetOf,
   withDraggableBindings,
   type AnyPlatform,
-  type AttributeReadCapabilities,
-  type AttributeWriteCapabilities,
-  type ContainmentCapabilities,
   type CreateAnnouncer,
   type Dnd,
   type Draggable,
   type Droppable,
-  type FocusCapabilities,
-  type KeyDownCapabilities,
   type KeyGesture,
-  type KeyUpCapabilities,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
-  type SelectorCapabilities,
   type StopReason,
-  type TextContentCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
 import type { Point } from '../helpers/collision.ts';
@@ -107,10 +100,11 @@ export interface KeyboardNavigationSource {
   navigationOf(draggable: Identified<string>): KeyboardNavigation | undefined;
 }
 
-/** Platform capabilities available to a roving focus strategy. */
-export type RovingFocusPlatform<El> = AttributeReadCapabilities<El> &
-  AttributeWriteCapabilities<El> &
-  FocusCapabilities<El>;
+/** Platform operations available to a roving focus strategy. */
+export type RovingFocusPlatform<El> = Pick<
+  PlatformCapabilities<El>,
+  'attributeOf' | 'setAttribute' | 'removeAttribute' | 'focusElement'
+>;
 
 /** A draggable bound to a sensor using a roving focus strategy. */
 export interface RovingFocusItemContext<El> {
@@ -335,7 +329,7 @@ export function keyboardAnnouncements(
           announcer.announce(message);
         },
         [Symbol.dispose]() {
-          announcer.dispose();
+          announcer[Symbol.dispose]();
         },
       };
     },
@@ -347,9 +341,11 @@ export interface PointerNavigationOptions {
   step?: number;
 }
 
-/** Platform capabilities available to `interactiveElements()`. */
-export type InteractiveElementsPlatform<El> = SelectorCapabilities<El> &
-  ContainmentCapabilities<El>;
+/** Platform operations available to `interactiveElements()`. */
+export type InteractiveElementsPlatform<El> = Pick<
+  PlatformCapabilities<El>,
+  'closest' | 'contains'
+>;
 
 /** Context passed when an interactive elements strategy is created. */
 export interface InteractiveElementsContext<El> {
@@ -378,8 +374,8 @@ export interface InteractiveElementsStrategy {
 }
 
 /**
- * Builds an `isInteractive` strategy from the sensor's selector and
- * containment capabilities (`create({ platform })`). Usually omitted
+ * Builds an `isInteractive` strategy from the sensor's `closest`/`contains`
+ * operations (`create({ platform })`). Usually omitted
  * selectors cover buttons, inputs, links, labels and editable regions;
  * pass `selectors: []` to disable filtering.
  */
@@ -458,39 +454,42 @@ function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
 }
 
 /**
- * The platform capabilities the keyboard sensor requires: key
- * subscriptions, attribute access and focus. `TextContentCapabilities` are
- * required only when an `announce` strategy is passed; selector and
- * containment capabilities are required only when an `isInteractive`
- * strategy is passed. The announcer belongs to the announcement strategy.
+ * The platform operations the keyboard sensor requires: key subscriptions,
+ * attribute access and focus. `textContentOf` is required only when an
+ * `announce` strategy is passed; `closest` and `contains` are required only
+ * when an `isInteractive` strategy is passed. The announcer belongs to the
+ * announcement strategy.
  */
 export type KeyboardSensorPlatform<
   Plat extends AnyPlatform,
   O extends KeyboardSensorOptions,
 > = Plat &
-  KeyDownCapabilities<PlatformElement<Plat>> &
-  KeyUpCapabilities<PlatformElement<Plat>> &
-  AttributeReadCapabilities<PlatformElement<Plat>> &
-  AttributeWriteCapabilities<PlatformElement<Plat>> &
-  FocusCapabilities<PlatformElement<Plat>> &
-  (O extends { announce: KeyboardAnnouncementStrategy }
-    ? TextContentCapabilities<PlatformElement<Plat>>
-    : Record<never, never>) &
-  (O extends { isInteractive: InteractiveElementsStrategy }
-    ? SelectorCapabilities<PlatformElement<Plat>> &
-        ContainmentCapabilities<PlatformElement<Plat>>
-    : Record<never, never>);
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'onKeyDown'
+    | 'onKeyUp'
+    | 'attributeOf'
+    | 'setAttribute'
+    | 'removeAttribute'
+    | 'focusElement'
+    | ('announce' extends keyof O ? 'textContentOf' : never)
+    | ('isInteractive' extends keyof O ? 'closest' | 'contains' : never)
+  >;
 
-/** Internal view of the capabilities present at runtime (strategy-gated ones are only accessed through the passed strategy). */
+/** Internal view of the operations present at runtime (strategy-gated ones are only accessed through the passed strategy). */
 type KeyboardSensorRuntimePlatform<Plat extends AnyPlatform> = Plat &
-  KeyDownCapabilities<PlatformElement<Plat>> &
-  KeyUpCapabilities<PlatformElement<Plat>> &
-  AttributeReadCapabilities<PlatformElement<Plat>> &
-  AttributeWriteCapabilities<PlatformElement<Plat>> &
-  FocusCapabilities<PlatformElement<Plat>> &
-  TextContentCapabilities<PlatformElement<Plat>> &
-  SelectorCapabilities<PlatformElement<Plat>> &
-  ContainmentCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'onKeyDown'
+    | 'onKeyUp'
+    | 'attributeOf'
+    | 'setAttribute'
+    | 'removeAttribute'
+    | 'focusElement'
+    | 'textContentOf'
+    | 'closest'
+    | 'contains'
+  >;
 
 /** Generic keyboard sensor plugin type (see `DndPlugin`). */
 export type KeyboardSensorPlugin<O extends KeyboardSensorOptions> = <
@@ -843,6 +842,44 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
     let activeOffs: Unsubscribe[] = [];
     let lastAnnouncement: string | undefined;
     let disposing = false;
+    let focusRestoreId: string | undefined;
+    let focusRestoreTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function focusSourceById(id: string): void {
+      const source = draggables(dnd).get(id);
+      const el = source && elementOf(source);
+      if (el && platform.isAttached(el)) {
+        platform.focusElement(el);
+      }
+    }
+
+    function clearFocusRestore(): void {
+      focusRestoreId = undefined;
+      if (focusRestoreTimer !== undefined) {
+        clearTimeout(focusRestoreTimer);
+        focusRestoreTimer = undefined;
+      }
+    }
+
+    function scheduleFocusRestore(id: string): void {
+      if (disposing) {
+        return;
+      }
+      clearFocusRestore();
+      focusRestoreId = id;
+      // Focus immediately when the source is still mounted, then verify
+      // once after pending consumer DOM updates have flushed (a remount
+      // during cancel may replace the focused element).
+      focusSourceById(id);
+      focusRestoreTimer = setTimeout(() => {
+        focusRestoreTimer = undefined;
+        if (disposing || focusRestoreId !== id) {
+          return;
+        }
+        focusSourceById(id);
+        focusRestoreId = undefined;
+      }, 0);
+    }
 
     function announce(message: string) {
       // Avoid re-announcing an unchanged live-region text (screen readers
@@ -1025,16 +1062,11 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
       }
       handle?.onFinish?.(reason);
       // Restore focus to the dragged element (it may have been lost to a
-      // live reorder/unmount during the drag).
+      // live reorder/unmount during the drag). Retry after the consumer's
+      // DOM updates have settled and a remounted source element is bound.
       if (wasActive) {
-        const source = draggables(dnd).get(op.sourceId);
-        const el = source && elementOf(source);
-        if (el && platform.isAttached(el)) {
-          platform.focusElement(el);
-        }
         roving?.remember({ id: op.sourceId });
-        // The deferred refresh queued above runs after other finish handlers
-        // (e.g. sortable's cancel restore) and sees this remembered item.
+        scheduleFocusRestore(op.sourceId);
       }
     });
 
@@ -1055,10 +1087,15 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
         });
         return;
       }
-      if (isTriggerKey(key, trigger) && !e.repeat) {
+      if (isTriggerKey(key, trigger)) {
+        // Keep preventing default for repeats too, so holding a trigger key
+        // cannot scroll or activate the focused control mid-drag; only the
+        // initial press releases the drag.
         e.preventDefault();
         e.stopPropagation();
-        stopDrag(dnd, pointerId, { event: e.nativeEvent });
+        if (!e.repeat) {
+          stopDrag(dnd, pointerId, { event: e.nativeEvent });
+        }
         return;
       }
       if (activeHandle) {
@@ -1185,6 +1222,7 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
         };
         activeId = draggable.id;
         activeHandle = undefined;
+        clearFocusRestore();
         roving?.remember({ id: draggable.id });
         const op = startDrag(dnd, {
           pointerId,
@@ -1218,6 +1256,14 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
       };
 
       const offKeyDown = platform.onKeyDown(onKeyDown, { element: el });
+      // A live reorder can remount the dragged source mid-drag (or while
+      // focus is being restored): focus the freshly bound element.
+      if (focusRestoreId === draggable.id) {
+        platform.focusElement(el);
+        clearFocusRestore();
+      } else if (activeId === draggable.id) {
+        platform.focusElement(el);
+      }
       return () => {
         offKeyDown();
         if (rovingManaged && roving && rovingItem) {
@@ -1237,6 +1283,7 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
 
     return () => {
       disposing = true;
+      clearFocusRestore();
       offStart();
       offOver();
       offFinish();

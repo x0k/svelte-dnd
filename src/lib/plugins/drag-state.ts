@@ -8,9 +8,8 @@ import {
   subscribe,
   targetOf,
   type AnyPlatform,
-  type AttributeReadCapabilities,
-  type AttributeWriteCapabilities,
   type Dnd,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
@@ -32,12 +31,14 @@ export interface DragStateOptions {
 }
 
 /**
- * The platform capabilities drag state requires: attribute read (to restore
- * any app-owned value) and write.
+ * The platform operations drag state requires: reading an existing attribute
+ * to restore it and writing/removing the state attributes.
  */
 export type DragStatePlatform<Plat extends AnyPlatform> = Plat &
-  AttributeReadCapabilities<PlatformElement<Plat>> &
-  AttributeWriteCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    'attributeOf' | 'setAttribute' | 'removeAttribute'
+  >;
 
 /** Generic drag-state plugin type (see `DndPlugin`). */
 export type DragStatePlugin = <Data, Plat extends AnyPlatform>(

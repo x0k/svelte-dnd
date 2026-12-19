@@ -1,3 +1,6 @@
+import { DEV } from 'esm-env';
+
+import { PACKAGE_NAME } from '../constants.ts';
 import {
   currentPointOf,
   operations,
@@ -6,9 +9,9 @@ import {
   subscribe,
   type AnyPlatform,
   type Dnd,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
-  type ScrollCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
 import type { Point, Rect } from '../helpers/collision.ts';
@@ -40,6 +43,14 @@ const DEFAULT_EDGE_ZONE = 40;
 const DEFAULT_MAX_SPEED = 600;
 const MIN_EDGE_FACTOR = 0.15;
 
+function assertEdgeZone(edgeZone: number): void {
+  if (!Number.isFinite(edgeZone) || edgeZone <= 0) {
+    throw new Error(
+      `${PACKAGE_NAME}: autoscroll edgeZone must be a positive finite number`
+    );
+  }
+}
+
 /**
  * Creates the built-in linear autoscroll speed profile: maximum speed at
  * the edge, tapering to 15% of `maxSpeed` at the edge-zone boundary.
@@ -48,6 +59,9 @@ export function autoscrollSpeed(
   options: AutoscrollSpeedOptions = {}
 ): AutoscrollSpeed {
   const edgeZone = options.edgeZone ?? DEFAULT_EDGE_ZONE;
+  if (DEV) {
+    assertEdgeZone(edgeZone);
+  }
   const maxSpeed = options.maxSpeed ?? DEFAULT_MAX_SPEED;
   return (distanceToEdge) =>
     Math.max(MIN_EDGE_FACTOR, 1 - Math.max(0, distanceToEdge) / edgeZone) *
@@ -55,11 +69,18 @@ export function autoscrollSpeed(
 }
 
 /**
- * The platform capabilities autoscroll requires: the core `Platform` plus
- * `ScrollCapabilities`.
+ * The platform operations autoscroll requires: hit-testing, finding
+ * scrollable ancestors, scrolling, viewport bounds and root-scroller lookup.
  */
 export type AutoscrollPlatform<Plat extends AnyPlatform> = Plat &
-  ScrollCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'elementFromPoint'
+    | 'scrollableAncestorsOf'
+    | 'scrollBy'
+    | 'viewportRect'
+    | 'scrollingElement'
+  >;
 
 /** Generic autoscroll plugin type (see `DndPlugin`). */
 export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
@@ -80,6 +101,9 @@ export function autoscroll({
   maxSpeed = DEFAULT_MAX_SPEED,
   speed = autoscrollSpeed({ edgeZone, maxSpeed }),
 }: AutoscrollOptions = {}): AutoscrollPlugin {
+  if (DEV) {
+    assertEdgeZone(edgeZone);
+  }
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, AutoscrollPlatform<Plat>>
   ): Unsubscribe => {

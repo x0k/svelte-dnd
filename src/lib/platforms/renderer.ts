@@ -4,7 +4,7 @@
 // Svelte's `Renderer` contract covers the node tree, attributes and
 // per-element listeners, but not geometry, global input, focus, scrolling
 // or selectors. Compose the platform from the core port and only the
-// capability builders your plugins need:
+// operation builders your plugins need:
 //
 //   const platform = {
 //     ...rendererCore(renderer, {
@@ -21,7 +21,7 @@
 // `onPointerDown` is derived from the renderer's `addEventListener` when
 // `pointerGestureOf` normalizes raw payloads, or supplied directly; supply
 // neither and the core platform has no `onPointerDown` (failing the pointer
-// sensor capability check at compile time).
+// sensor's platform requirement check at compile time).
 //
 // `svelte/renderer` is imported with `import type` only, so it adds no
 // runtime dependency.
@@ -32,26 +32,19 @@ import type {
   AddClasses,
   AppendChild,
   AttributeOf,
-  AttributeReadCapabilities,
-  AttributeTraversalCapabilities,
-  AttributeWriteCapabilities,
-  ClassCapabilities,
-  ContainmentCapabilities,
   Contains,
   DescendantsWithAttribute,
   GenericResolveTarget,
   IsAttached,
   OnPointerDown,
   Platform,
-  PointerDownCapabilities,
+  PlatformCapabilities,
   PointerGesture,
   RectOf,
   RemoveAttribute,
   RemoveElement,
   SetAttribute,
-  TextContentCapabilities,
   TextContentOf,
-  TreeMutationCapabilities,
 } from '../core/index.ts';
 
 /** Converts a raw renderer event into a pointer gesture; `null` ignores it. */
@@ -120,7 +113,7 @@ export type RendererNodesOf<R> =
 /**
  * Builds the core `Platform` port for a Svelte custom renderer: `rectOf`,
  * `isAttached` and the required `resolveTarget`, plus `onPointerDown` when
- * `pointerGestureOf` or `onPointerDown` is supplied. Add only the capability
+ * `pointerGestureOf` or `onPointerDown` is supplied. Add only the operation
  * builders your plugins need.
  */
 export function rendererCore<
@@ -132,7 +125,8 @@ export function rendererCore<
   const { rectOf, isAttached, resolveTarget, pointerGestureOf, onPointerDown } =
     options;
 
-  const platform: Platform<El> & Partial<PointerDownCapabilities<El>> = {
+  const platform: Platform<El> &
+    Partial<Pick<PlatformCapabilities<El>, 'onPointerDown'>> = {
     rectOf,
     isAttached: isAttached ?? (() => true),
     resolveTarget,
@@ -161,11 +155,13 @@ export function rendererCore<
   return platform as RendererCorePlatform<El, O>;
 }
 
-/** Attribute read/write capabilities derived from the renderer API. */
+/** Attribute read/write operations derived from the renderer API. */
 export function rendererAttributes<N extends RendererNodes>(
   renderer: Renderer<N>
-): AttributeReadCapabilities<N['element']> &
-  AttributeWriteCapabilities<N['element']> {
+): Pick<
+  PlatformCapabilities<N['element']>,
+  'attributeOf' | 'setAttribute' | 'removeAttribute'
+> {
   type El = N['element'];
   const nodes = renderer;
   const attributeOf: AttributeOf<El> = (element, name) =>
@@ -182,7 +178,7 @@ export function rendererAttributes<N extends RendererNodes>(
 /** `textContentOf` derived from the renderer tree API. */
 export function rendererText<N extends RendererNodes>(
   renderer: Renderer<N>
-): TextContentCapabilities<N['element']> {
+): Pick<PlatformCapabilities<N['element']>, 'textContentOf'> {
   type El = N['element'];
   type AnyNode = N[keyof RendererNodes];
   const nodes = renderer;
@@ -235,8 +231,10 @@ export function rendererText<N extends RendererNodes>(
 /** Containment and descendant traversal derived from the renderer tree API. */
 export function rendererTraversal<N extends RendererNodes>(
   renderer: Renderer<N>
-): ContainmentCapabilities<N['element']> &
-  AttributeTraversalCapabilities<N['element']> {
+): Pick<
+  PlatformCapabilities<N['element']>,
+  'contains' | 'descendantsWithAttribute'
+> {
   type El = N['element'];
   type AnyNode = N[keyof RendererNodes];
   const nodes = renderer;
@@ -294,7 +292,7 @@ export function rendererTraversal<N extends RendererNodes>(
 /** `addClasses` derived from the renderer attribute API. */
 export function rendererClasses<N extends RendererNodes>(
   renderer: Renderer<N>
-): ClassCapabilities<N['element']> {
+): Pick<PlatformCapabilities<N['element']>, 'addClasses'> {
   type El = N['element'];
   const nodes = renderer;
   const addClasses: AddClasses<El> = (element, classes) => {
@@ -316,7 +314,7 @@ export function rendererClasses<N extends RendererNodes>(
 /** Tree edits (`appendChild` / `removeElement`) derived from the renderer API. */
 export function rendererTree<N extends RendererNodes>(
   renderer: Renderer<N>
-): TreeMutationCapabilities<N['element']> {
+): Pick<PlatformCapabilities<N['element']>, 'appendChild' | 'removeElement'> {
   type El = N['element'];
   const nodes = renderer;
   const appendChild: AppendChild<El> = (parent, child) => {

@@ -911,6 +911,12 @@ export function onClick(
   return subscribeActivation('click', handler, options);
 }
 
+export function onScroll(
+  handler: (gesture: ActivationGesture) => void
+): Unsubscribe {
+  return subscribeActivation('scroll', handler, { capture: true });
+}
+
 export function onKeyDown(
   handler: (gesture: KeyGesture<CanvasElement>) => void,
   options?: ListenOptions

@@ -18,10 +18,9 @@ import {
   type DragOperation,
   type Draggable,
   type Droppable,
-  type LayoutCapabilities,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
-  type ScrollEventCapabilities,
   type StopReason,
   type Unsubscribe,
 } from './core/index.ts';
@@ -74,11 +73,21 @@ export interface SortableMultiOptions<Lists extends SortableListsRecord> {
 }
 
 /**
- * The platform capabilities sortable requires: the core `Platform` plus
- * transform-free layout measurement (`LayoutCapabilities`).
+ * The platform operations sortable requires: the core `Platform` plus
+ * transform-free layout measurement. A global scroll subscription is used
+ * when the platform provides one to clear cached layout rects during drags.
  */
 export type LayoutPlatform<Plat extends AnyPlatform> = Plat &
-  LayoutCapabilities<PlatformElement<Plat>>;
+  Pick<PlatformCapabilities<PlatformElement<Plat>>, 'layoutRectOf'>;
+
+type SortableScrollPlatform<Plat extends AnyPlatform> = LayoutPlatform<Plat> &
+  Pick<PlatformCapabilities<PlatformElement<Plat>>, 'onScroll'>;
+
+function hasOnScroll<Plat extends AnyPlatform>(
+  platform: LayoutPlatform<Plat>
+): platform is SortableScrollPlatform<Plat> {
+  return 'onScroll' in platform && typeof platform.onScroll === 'function';
+}
 
 /** Descriptor for a sortable item or list target passed to a strategy. */
 export interface SortableStrategyTarget<
@@ -152,10 +161,12 @@ export interface SortableStrategyHost<
   isKeyboardPointer(pointerId: PointerId): boolean;
   hasOrigin(pointerId: PointerId): boolean;
   /**
-   * Whether any normal droppable detector hits at `op`, probed with this
-   * sortable's fallback strategies disabled.
+   * Runs a collision probe with this sortable's fallback strategies
+   * disabled, returning `false` for reentrant probes. Fallback strategies
+   * call this around core `collisions()` so the default sortable path does
+   * not pull collision resolution into the bundle.
    */
-  hasRealTarget(op: DragOperation<Item, Plat>): boolean;
+  probeRealTargets(probe: () => boolean): boolean;
 }
 
 /**
@@ -655,10 +666,9 @@ function createSortableCore<
   const offLayoutChange = subscribe(dnd, 'layoutChange', invalidateLayout);
   let activeOperationCount = 0;
   let offScroll: Unsubscribe | undefined;
-  const scrollPlatform = platform as Partial<ScrollEventCapabilities>;
   function startScrollWatch(): void {
-    if (!offScroll && scrollPlatform.onScroll) {
-      offScroll = scrollPlatform.onScroll.call(platform, invalidateLayout);
+    if (!offScroll && hasOnScroll(platform)) {
+      offScroll = platform.onScroll.call(platform, invalidateLayout);
     }
   }
   function stopScrollWatch(): void {
@@ -667,13 +677,13 @@ function createSortableCore<
   }
 
   let probingRealTargets = false;
-  function hasRealTarget(op: DragOperation<Item, Plat>): boolean {
+  function probeRealTargets(probe: () => boolean): boolean {
     if (probingRealTargets) {
       return false;
     }
     probingRealTargets = true;
     try {
-      return collisions(dnd, op).length > 0;
+      return probe();
     } finally {
       probingRealTargets = false;
     }
@@ -692,7 +702,7 @@ function createSortableCore<
       listDroppable: (listId) => listDroppables.get(listId),
       isKeyboardPointer: (pointerId) => keyboardPointers.has(pointerId),
       hasOrigin: (pointerId) => tracks.get(pointerId)?.origin !== undefined,
-      hasRealTarget,
+      probeRealTargets,
     };
     // dropOut wraps sticky so drop-out removal takes precedence and suppresses
     // sticky fallback outside list bounds.
@@ -942,6 +952,16 @@ function createSortableCore<
 
 const FALLBACK_SCORE = Number.MAX_SAFE_INTEGER;
 
+function hasRealTarget<
+  Item extends Identified<string>,
+  Plat extends AnyPlatform,
+>(
+  host: SortableStrategyHost<Item, Plat>,
+  op: DragOperation<Item, Plat>
+): boolean {
+  return host.probeRealTargets(() => collisions(host.dnd, op).length > 0);
+}
+
 function operationAt<Item extends Identified<string>, Plat extends AnyPlatform>(
   host: SortableStrategyHost<Item, Plat>,
   point: Point
@@ -990,7 +1010,7 @@ export function stickyTargets(): StickyStrategy {
           !host.hasOrigin(op.pointerId) ||
           track?.target !== target ||
           !target.exists() ||
-          host.hasRealTarget(op)
+          hasRealTarget(host, op)
         ) {
           return;
         }
@@ -1145,7 +1165,7 @@ export function removeOnDropOut(): DropOutStrategy {
         if (!op || !isDropOut(op)) {
           return;
         }
-        if (target.itemId === op.sourceId && !host.hasRealTarget(op)) {
+        if (target.itemId === op.sourceId && !hasRealTarget(host, op)) {
           return FALLBACK_SCORE;
         }
         // Suppress later fallback strategies while drop-out is active.
@@ -1195,23 +1215,32 @@ function createSortableKeyboard<Item extends Identified<string>>(
   function orderedListIds(): string[] {
     const ids = Object.keys(host.readLists());
     const axis = host.axis;
-    const byId = new Map<string, { index: number; position: number }>();
+    const measured: { id: string; index: number; position: number }[] = [];
+    const unmeasured: string[] = [];
     for (let index = 0; index < ids.length; index++) {
       const listId = ids[index];
       const rect = host.listRect(listId);
       if (rect === undefined) {
-        return ids;
+        // Unmounted/unmeasured lists have no spatial position: keep them
+        // deterministic in declaration order after the measured lists.
+        unmeasured.push(listId);
+      } else {
+        measured.push({
+          id: listId,
+          index,
+          position: axis === 'y' ? rect.left : rect.top,
+        });
       }
-      byId.set(listId, {
-        index,
-        position: axis === 'y' ? rect.left : rect.top,
-      });
     }
-    return ids.sort((a, b) => {
-      const entryA = byId.get(a)!;
-      const entryB = byId.get(b)!;
-      return entryA.position - entryB.position || entryA.index - entryB.index;
-    });
+    measured.sort((a, b) => a.position - b.position || a.index - b.index);
+    let write = 0;
+    for (const entry of measured) {
+      ids[write++] = entry.id;
+    }
+    for (const id of unmeasured) {
+      ids[write++] = id;
+    }
+    return ids;
   }
 
   function syncKeyboardTarget(

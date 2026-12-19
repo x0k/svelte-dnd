@@ -32,6 +32,7 @@ import {
   ghost,
   prepareGhostClone,
   type GhostClonePreparer,
+  type GhostPluginOptions,
 } from './plugins/ghost.ts';
 import {
   interactiveElements,
@@ -42,6 +43,7 @@ import {
   type InteractiveElementsStrategy,
   type KeyboardAnnouncementStrategy,
   type KeyboardNavigationSource,
+  type KeyboardSensorOptions,
   type RovingFocusStrategy,
 } from './plugins/keyboard-sensor.ts';
 import {
@@ -51,6 +53,7 @@ import {
   selectionLock,
   touchPointer,
   type InteractiveElementsStrategy as PointerInteractiveElementsStrategy,
+  type PointerSensorOptions,
 } from './plugins/pointer-sensor.ts';
 import {
   createSortableList,
@@ -437,7 +440,7 @@ test('createDnd type inference', () => {
   createDnd({
     platform: keyboardPlatform,
     plugins: [
-      // @ts-expect-error interactiveElements requires SelectorCapabilities and ContainmentCapabilities
+      // @ts-expect-error interactiveElements requires closest and contains
       keyboardSensor({
         navigation: pointerNavigation(),
         roving: rovingFocus(),
@@ -462,7 +465,7 @@ test('createDnd type inference', () => {
   createDnd({
     platform: keyboardPlatform,
     plugins: [
-      // @ts-expect-error announcing needs TextContentCapabilities for labels
+      // @ts-expect-error announcing needs textContentOf for labels
       keyboardSensor({
         navigation: pointerNavigation(),
         announce: keyboardAnnouncements({
@@ -485,8 +488,9 @@ test('createDnd type inference', () => {
       }),
     ],
   });
-  // Ghost base capabilities are clone, root, style and tree mutation;
-  // prepareClone additionally requires attribute traversal/write and class.
+  // Ghost base capabilities are clone, root, style, tree mutation and scroll
+  // tracking; prepareClone additionally requires attribute traversal/write
+  // and class.
   const ghostPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
@@ -496,12 +500,18 @@ test('createDnd type inference', () => {
     setStyles: platform.setStyles,
     appendChild: platform.appendChild,
     removeElement: platform.removeElement,
+    onScroll: platform.onScroll,
   };
   expectTypeOf(prepareGhostClone()).toEqualTypeOf<GhostClonePreparer>();
   expectTypeOf(
     prepareGhostClone({ class: ['ghost'], zIndex: 10 })
   ).toEqualTypeOf<GhostClonePreparer>();
   createDnd({ platform: ghostPlatform, plugins: [ghost()] });
+  createDnd({
+    platform: { ...ghostPlatform, onScroll: undefined },
+    // @ts-expect-error ghost requires onScroll
+    plugins: [ghost()],
+  });
   createDnd({
     platform: ghostPlatform,
     // @ts-expect-error prepareGhostClone requires attribute/class capabilities
@@ -540,7 +550,7 @@ test('createDnd type inference', () => {
   });
   // @ts-expect-error dragState requires attribute read/write capabilities
   createDnd({ platform: minimalPlatform, plugins: [dragState()] });
-  // @ts-expect-error autoscroll requires ScrollCapabilities
+  // @ts-expect-error autoscroll requires scroll operations
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
   expectTypeOf(autoscrollSpeed()).toEqualTypeOf<AutoscrollSpeed>();
   expectTypeOf(
@@ -586,7 +596,7 @@ test('createDnd type inference', () => {
   createDnd({ platform: pointerPlatform, plugins: [pointerSensor()] });
   createDnd({
     platform: pointerPlatform,
-    // @ts-expect-error interactiveElements requires SelectorCapabilities (closest)
+    // @ts-expect-error interactiveElements requires closest
     plugins: [pointerSensor({ isInteractive: pointerInteractiveElements() })],
   });
   createDnd({
@@ -595,7 +605,7 @@ test('createDnd type inference', () => {
   });
   createDnd({
     platform: pointerPlatform,
-    // @ts-expect-error clickSuppression requires ClickCapabilities (onClick)
+    // @ts-expect-error clickSuppression requires onClick
     plugins: [pointerSensor({ clickSuppression: clickSuppression() })],
   });
   createDnd({
@@ -604,7 +614,7 @@ test('createDnd type inference', () => {
   });
   createDnd({
     platform: pointerPlatform,
-    // @ts-expect-error touch requires TouchMoveCapabilities
+    // @ts-expect-error touch requires onTouchMove
     plugins: [pointerSensor({ touch: touchPointer() })],
   });
   createDnd({
@@ -613,7 +623,7 @@ test('createDnd type inference', () => {
   });
   createDnd({
     platform: pointerPlatform,
-    // @ts-expect-error lockSelection requires UserSelectCapabilities
+    // @ts-expect-error lockSelection requires userSelectOf/setUserSelect
     plugins: [pointerSensor({ lockSelection: selectionLock() })],
   });
   createDnd({
@@ -626,8 +636,64 @@ test('createDnd type inference', () => {
   });
   createDnd({
     platform: { ...pointerPlatform, contains: undefined },
-    // @ts-expect-error handles still require ContainmentCapabilities
+    // @ts-expect-error handles still require contains
     plugins: [pointerSensor()],
+  });
+
+  // A typed options variable still requires the capabilities its optional
+  // strategies may use instead of falling back to the no-strategy platform.
+  const typedKeyboardOptions: KeyboardSensorOptions = {
+    navigation: pointer,
+    announce: keyboardAnnouncements({
+      createAnnouncer: platform.createAnnouncer,
+    }),
+  };
+  createDnd({
+    platform: keyboardPlatform,
+    // @ts-expect-error typed announce requires textContentOf
+    plugins: [keyboardSensor(typedKeyboardOptions)],
+  });
+  createDnd({
+    platform,
+    plugins: [keyboardSensor(typedKeyboardOptions)],
+  });
+
+  const typedPointerOptions: PointerSensorOptions = {
+    clickSuppression: clickSuppression(),
+  };
+  createDnd({
+    platform: pointerPlatform,
+    // @ts-expect-error typed clickSuppression requires onClick
+    plugins: [pointerSensor(typedPointerOptions)],
+  });
+  createDnd({
+    platform,
+    plugins: [pointerSensor(typedPointerOptions)],
+  });
+
+  const ghostBasePlatform = {
+    rectOf: platform.rectOf,
+    isAttached: platform.isAttached,
+    resolveTarget: platform.resolveTarget,
+    cloneElement: platform.cloneElement,
+    rootElement: platform.rootElement,
+    setStyles: platform.setStyles,
+    appendChild: platform.appendChild,
+    removeElement: platform.removeElement,
+    onScroll: platform.onScroll,
+  };
+  createDnd({ platform: ghostBasePlatform, plugins: [ghost()] });
+  const typedGhostOptions: GhostPluginOptions = {
+    prepareClone: prepareGhostClone(),
+  };
+  createDnd({
+    platform: ghostBasePlatform,
+    // @ts-expect-error typed prepareClone requires clone attribute/class capabilities
+    plugins: [ghost(typedGhostOptions)],
+  });
+  createDnd({
+    platform,
+    plugins: [ghost(typedGhostOptions)],
   });
 
   // scroll/wheel groups belong to the separate drag-scroll plugins.
@@ -649,12 +715,12 @@ test('createDnd type inference', () => {
     platform: platformWithoutScroll,
     plugins: [dragScrollWheel()],
   });
-  // @ts-expect-error dragScroll requires ScrollEventCapabilities
+  // @ts-expect-error dragScroll requires onScroll
   createDnd({ platform: platformWithoutScroll, plugins: [dragScroll()] });
   const platformWithoutWheel = { ...platform, onWheel: undefined };
   createDnd({
     platform: platformWithoutWheel,
-    // @ts-expect-error dragScrollWheel requires WheelEventCapabilities
+    // @ts-expect-error dragScrollWheel requires onWheel
     plugins: [dragScrollWheel()],
   });
   const platformWithoutWheelScroll = {
@@ -663,7 +729,25 @@ test('createDnd type inference', () => {
   };
   createDnd({
     platform: platformWithoutWheelScroll,
-    // @ts-expect-error dragScrollWheel requires WheelScrollCapabilities
+    // @ts-expect-error dragScrollWheel requires element/scroll operations
+    plugins: [dragScrollWheel()],
+  });
+  const platformWithoutScrollOffset = {
+    ...platform,
+    scrollOffsetOf: undefined,
+  };
+  createDnd({
+    platform: platformWithoutScrollOffset,
+    // @ts-expect-error dragScrollWheel requires scrollOffsetOf
+    plugins: [dragScrollWheel()],
+  });
+  const platformWithoutScrollingElement = {
+    ...platform,
+    scrollingElement: undefined,
+  };
+  createDnd({
+    platform: platformWithoutScrollingElement,
+    // @ts-expect-error dragScrollWheel requires scrollingElement
     plugins: [dragScrollWheel()],
   });
   createDnd({

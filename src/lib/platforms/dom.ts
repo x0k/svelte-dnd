@@ -1,12 +1,12 @@
-// The DOM platform adapter: one capability function per export, named after
-// the platform-capability property it implements (see the capability groups
-// in `core/platform.ts`). There is no pre-bundled platform object — compose
-// one from the functions your plugins require:
+// The DOM platform adapter: one operation per export, named after the
+// `PlatformCapabilities` key it implements (see `core/platform.ts`). There is
+// no pre-bundled platform object — compose one from the operations your
+// plugins require:
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom';
 //   createDnd({ platform, … });
 //
-// or cherry-pick the functions for the groups you use. Override
+// or cherry-pick the operations you use. Override
 // `resolveTarget` to customize targeting (wrap `platform.resolveTarget` or
 // use the generic `resolveTarget` from `@x0k/svelte-dnd`).
 
@@ -50,6 +50,7 @@ import {
   type ScrollableAncestorsOf,
   type ScrollBy,
   type ScrollingElement,
+  type ScrollOffsetOf,
   type SetAttribute,
   type SetStyles,
   type SetUserSelect,
@@ -110,6 +111,9 @@ function layoutBoxOf(el: HTMLElement): DOMRect {
   let top = 0;
   let left = 0;
   let hasOffsetParent = false;
+  // A positioned body's own viewport rect already includes the window
+  // scroll offset; subtracting the html scroller again would double it.
+  let bodyRectIncludesWindowScroll = false;
   for (let node: HTMLElement | null = el; node;) {
     top += node.offsetTop;
     left += node.offsetLeft;
@@ -123,6 +127,7 @@ function layoutBoxOf(el: HTMLElement): DOMRect {
         const body = parent.getBoundingClientRect();
         left += body.left;
         top += body.top;
+        bodyRectIncludesWindowScroll = true;
       } else {
         left += html.offsetLeft;
         top += html.offsetTop;
@@ -144,10 +149,11 @@ function layoutBoxOf(el: HTMLElement): DOMRect {
       ancestor;
       ancestor = ancestor.parentElement
     ) {
-      if (
-        ancestor === scroller ||
-        (ancestor !== html && ancestor !== document.body)
-      ) {
+      const subtractScroll =
+        ancestor === scroller
+          ? !(bodyRectIncludesWindowScroll && ancestor === html)
+          : ancestor !== html && ancestor !== document.body;
+      if (subtractScroll) {
         left -= ancestor.scrollLeft;
         top -= ancestor.scrollTop;
       }
@@ -313,6 +319,12 @@ export const scrollBy: ScrollBy<HTMLElement> = (element, dx, dy) => {
   element.scrollTop = top + dy;
   return element.scrollLeft !== left || element.scrollTop !== top;
 };
+
+/** Current scroll offset of an element (wheel forwarding operation). */
+export const scrollOffsetOf: ScrollOffsetOf<HTMLElement> = (element) => ({
+  x: element.scrollLeft,
+  y: element.scrollTop,
+});
 
 /** The viewport rect (autoscroll fallback bounds). */
 export const viewportRect: ViewportRect = () => ({
@@ -615,9 +627,9 @@ export const removeElement: RemoveElement<HTMLElement> = (element) => {
 };
 
 /**
- * Creates a polite live-region announcer (announcer capability): the
- * visually-hidden region is created lazily on first use and removed
- * on `dispose`. No-ops outside a DOM environment.
+ * Creates a polite live-region announcer: the visually-hidden region is
+ * created lazily on first use and removed on `Symbol.dispose`. No-ops
+ * outside a DOM environment.
  */
 export const createAnnouncer: CreateAnnouncer = (): Announcer => {
   let region: HTMLElement | undefined;
@@ -637,7 +649,7 @@ export const createAnnouncer: CreateAnnouncer = (): Announcer => {
       })();
       region.textContent = message;
     },
-    dispose() {
+    [Symbol.dispose]() {
       region?.remove();
       region = undefined;
     },

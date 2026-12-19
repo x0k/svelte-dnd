@@ -125,9 +125,11 @@ Add the builders your plugins require:
 
 ## Capability requirements
 
-Plugins require only the platform functions they call, grouped into named
-capability interfaces in the core types. The table lists what each feature
-adds.
+Plugins require only the platform operations they call, selected with
+`Pick<PlatformCapabilities<El>, …>` from the canonical `PlatformCapabilities`
+contract in the core types. Platform adapters implement the subset they
+support using the same operation names. The table lists what each feature
+requires.
 
 | Feature | Required platform functions |
 | --- | --- |
@@ -137,10 +139,10 @@ adds.
 | `lockSelection: selectionLock()` | Adds `userSelectOf`, `setUserSelect` |
 | `isInteractive: interactiveElements()` | Adds `closest`; `keyboardSensor` also adds `contains` (pointer sensor already needs it) |
 | `dragScroll()` | `onScroll` |
-| `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `contains` |
+| `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `scrollOffsetOf`, `scrollingElement`, `contains` |
 | `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `attributeOf`, `setAttribute`, `removeAttribute`, `focusElement` |
 | `announce: keyboardAnnouncements(...)` | Adds `textContentOf` |
-| `ghost()` base | `cloneElement`, `rootElement`, `appendChild`, `removeElement`, `setStyles` |
+| `ghost()` base | `cloneElement`, `rootElement`, `appendChild`, `removeElement`, `setStyles`, `onScroll` |
 | `ghost({ prepareClone })` | Adds `descendantsWithAttribute`, `setAttribute`, `removeAttribute`, `addClasses` |
 | `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
 | `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement` |
@@ -153,9 +155,9 @@ list changes, registry changes, and scroll events when the platform provides
 
 ## Writing a custom platform
 
-Implement the core port and each group your plugins need. The DOM adapter in
-`@x0k/svelte-dnd/platforms/dom` is a complete reference; its exports are
-named after the capability keys they implement.
+Implement the core port and the extra operations your plugins need. The DOM
+adapter in `@x0k/svelte-dnd/platforms/dom` is a complete reference; its
+exports are named after the platform operations they implement.
 
 ```ts
 import { createDnd, resolveTarget, type Platform } from '@x0k/svelte-dnd';

@@ -7,26 +7,24 @@ import {
   sourceOf,
   subscribe,
   type AnyPlatform,
-  type AttributeTraversalCapabilities,
-  type AttributeWriteCapabilities,
-  type ClassCapabilities,
-  type CloneCapabilities,
   type Dnd,
+  type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
-  type RootElementCapabilities,
-  type StyleCapabilities,
-  type TreeMutationCapabilities,
   type Unsubscribe,
 } from '../core/index.ts';
 import type { Rect, Shape } from '../helpers/collision.ts';
 
-/** Platform capabilities available to clone preparation. */
+/** Platform operations available to clone preparation. */
 export type GhostClonePlatform<Plat extends AnyPlatform> = Plat &
-  AttributeTraversalCapabilities<PlatformElement<Plat>> &
-  AttributeWriteCapabilities<PlatformElement<Plat>> &
-  ClassCapabilities<PlatformElement<Plat>> &
-  StyleCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'descendantsWithAttribute'
+    | 'setAttribute'
+    | 'removeAttribute'
+    | 'addClasses'
+    | 'setStyles'
+  >;
 
 /** Context passed to a `prepareClone` strategy for each spawned clone. */
 export interface GhostCloneContext<Plat extends AnyPlatform> {
@@ -106,30 +104,45 @@ export interface GhostPluginOptions {
 
 /**
  * The platform capabilities ghost requires: cloning, root lookup, style
- * mutation (for pointer-following) and tree mutation. Clones are appended to
- * the platform's `rootElement()`; override it to use a custom portal.
- * Passing `prepareClone` additionally requires attribute traversal/write and
- * class capabilities for the strategy.
+ * mutation (for pointer-following), tree mutation and scroll subscriptions
+ * (to keep the clone anchored while containing blocks scroll). Clones are
+ * appended to the platform's `rootElement()`; override it to use a custom
+ * portal. Passing `prepareClone` additionally requires attribute
+ * traversal/write and class capabilities for the strategy.
  */
 export type GhostPlatform<
   Plat extends AnyPlatform,
-  O extends GhostPluginOptions = GhostPluginOptions,
+  O extends GhostPluginOptions = Record<never, never>,
 > = Plat &
-  CloneCapabilities<PlatformElement<Plat>> &
-  RootElementCapabilities<PlatformElement<Plat>> &
-  TreeMutationCapabilities<PlatformElement<Plat>> &
-  (O extends { prepareClone: GhostClonePreparer }
-    ? GhostClonePlatform<Plat>
-    : StyleCapabilities<PlatformElement<Plat>>);
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'cloneElement'
+    | 'rootElement'
+    | 'appendChild'
+    | 'removeElement'
+    | 'onScroll'
+    | 'setStyles'
+    | ('prepareClone' extends keyof O
+        ? | 'descendantsWithAttribute'
+          | 'setAttribute'
+          | 'removeAttribute'
+          | 'addClasses'
+        : never)
+  >;
 
-/** Internal view of the capabilities present at runtime (strategy-gated ones are only accessed through the passed strategy). */
+/** Internal view of the operations present at runtime (strategy-gated ones are only used through the strategy). */
 type GhostRuntimePlatform<Plat extends AnyPlatform> = GhostClonePlatform<Plat> &
-  CloneCapabilities<PlatformElement<Plat>> &
-  RootElementCapabilities<PlatformElement<Plat>> &
-  TreeMutationCapabilities<PlatformElement<Plat>>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    | 'cloneElement'
+    | 'rootElement'
+    | 'appendChild'
+    | 'removeElement'
+    | 'onScroll'
+  >;
 
 /** Generic ghost plugin type (see `DndPlugin`). */
-export type GhostPlugin<O extends GhostPluginOptions = GhostPluginOptions> = <
+export type GhostPlugin<O extends GhostPluginOptions = Record<never, never>> = <
   Data,
   Plat extends AnyPlatform,
 >(
@@ -144,11 +157,15 @@ export type GhostPlugin<O extends GhostPluginOptions = GhostPluginOptions> = <
  * the clone's origin defaults to `platform.rectOf(clone)`. The original is
  * untouched — hide or fade it via `isDragged` if desired.
  */
+export function ghost(): GhostPlugin<Record<never, never>>;
 export function ghost<const O extends GhostPluginOptions>(
-  options?: O &
+  options: O &
     GhostPluginOptions &
     Record<Exclude<keyof O, keyof GhostPluginOptions>, never>
-): GhostPlugin<O> {
+): GhostPlugin<O>;
+export function ghost(
+  options: GhostPluginOptions = {}
+): GhostPlugin<GhostPluginOptions> {
   const prepareClone =
     options?.prepareClone ??
     (<Plat extends AnyPlatform>(
@@ -156,11 +173,43 @@ export function ghost<const O extends GhostPluginOptions>(
       { platform }: GhostCloneContext<Plat>
     ) => platform.rectOf(clone));
   return <Data, Plat extends AnyPlatform>(
-    dnd: Dnd<Data, GhostPlatform<Plat, O>>
+    dnd: Dnd<Data, GhostPlatform<Plat, GhostPluginOptions>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
     const platform = platformOf(dnd) as unknown as GhostRuntimePlatform<Plat>;
-    const clones = new Map<PointerId, { clone: El; offMove: Unsubscribe }>();
+    const clones = new Map<
+      PointerId,
+      { clone: El; offMove: Unsubscribe; applyPosition: () => void }
+    >();
+    let offLayout: Unsubscribe | undefined;
+    let offScroll: Unsubscribe | undefined;
+
+    function reapplyAll(): void {
+      for (const entry of clones.values()) {
+        entry.applyPosition();
+      }
+    }
+
+    function startWatching(): void {
+      if (!offLayout) {
+        offLayout = subscribe(dnd, 'layoutChange', (event) => {
+          clones.get(event.op.pointerId)?.applyPosition();
+        });
+      }
+      if (!offScroll) {
+        offScroll = platform.onScroll(reapplyAll);
+      }
+    }
+
+    function stopWatching(): void {
+      if (clones.size > 0) {
+        return;
+      }
+      offLayout?.();
+      offLayout = undefined;
+      offScroll?.();
+      offScroll = undefined;
+    }
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
       const source = sourceOf(op);
@@ -177,23 +226,44 @@ export function ghost<const O extends GhostPluginOptions>(
       // Fixed positioning is relative to the viewport, unless an ancestor
       // of the portal (or the portal itself) establishes a containing
       // block (transform, filter, contain, …). Measure the clone's origin
-      // after appending and preparing it so it still tracks viewport pointer
-      // coords; without a strategy the platform measurement is the default.
-      let origin: Rect;
+      // after appending and preparing it; on every update re-measure the
+      // clone's untransformed origin so scrolling the containing block does
+      // not make the ghost drift away from the pointer.
+      let initialOrigin: Rect;
+      let baseRect: Rect;
       try {
-        origin = prepareClone(clone, { platform, shape: opShape });
+        initialOrigin = prepareClone(clone, { platform, shape: opShape });
+        baseRect = platform.rectOf(clone);
       } catch (error) {
         platform.removeElement(clone);
         throw error;
       }
+      // Preserve any custom offset returned by the prepare strategy while
+      // tracking later layout/scroll movement of the clone's base position.
+      const originOffsetX = initialOrigin.left - baseRect.left;
+      const originOffsetY = initialOrigin.top - baseRect.top;
 
       // Keep the point where the element was grabbed under the pointer.
       const grabX = pos.initial.x - opShape.left;
       const grabY = pos.initial.y - opShape.top;
+      let appliedX = 0;
+      let appliedY = 0;
+      let hasApplied = false;
       const applyPosition = () => {
         const current = currentPointOf(op);
+        const rect = platform.rectOf(clone);
+        const originLeft = rect.left - appliedX + originOffsetX;
+        const originTop = rect.top - appliedY + originOffsetY;
+        const nextX = current.x - grabX - originLeft;
+        const nextY = current.y - grabY - originTop;
+        if (hasApplied && nextX === appliedX && nextY === appliedY) {
+          return;
+        }
+        hasApplied = true;
+        appliedX = nextX;
+        appliedY = nextY;
         platform.setStyles(clone, {
-          transform: `translate3d(${current.x - grabX - origin.left}px, ${current.y - grabY - origin.top}px, 0)`,
+          transform: `translate3d(${nextX}px, ${nextY}px, 0)`,
         });
       };
       applyPosition();
@@ -203,7 +273,8 @@ export function ghost<const O extends GhostPluginOptions>(
           applyPosition();
         }
       });
-      clones.set(op.pointerId, { clone, offMove });
+      clones.set(op.pointerId, { clone, offMove, applyPosition });
+      startWatching();
     });
 
     const offFinish = subscribe(dnd, 'finish', ({ op }) => {
@@ -214,6 +285,7 @@ export function ghost<const O extends GhostPluginOptions>(
       clones.delete(op.pointerId);
       entry.offMove();
       platform.removeElement(entry.clone);
+      stopWatching();
     });
 
     return () => {
@@ -224,6 +296,7 @@ export function ghost<const O extends GhostPluginOptions>(
         platform.removeElement(entry.clone);
       }
       clones.clear();
+      stopWatching();
     };
   };
 }

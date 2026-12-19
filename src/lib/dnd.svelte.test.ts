@@ -447,6 +447,34 @@ describe('dnd', () => {
     second.dispose();
   });
 
+  it('should suppress overlapping post-drop clicks independently', async () => {
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+    const fireClick = () =>
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const { sourceEl, dispose } = setup([
+      pointerSensor({ clickSuppression: clickSuppression() }),
+    ]);
+    const dropOnce = async () => {
+      fire(sourceEl, 'pointerdown', 10, 10);
+      await moveWindow(80, 80);
+      fire(window, 'pointerup', 80, 80);
+    };
+
+    // Two drops within the suppression window each own a pending click.
+    await dropOnce();
+    await dropOnce();
+    fireClick();
+    fireClick();
+    expect(clicks).toEqual([]);
+    fireClick();
+    expect(clicks).toEqual(['click']);
+
+    document.body.removeEventListener('click', onClick);
+    dispose();
+  });
+
   it('should not suppress clicks or require click capabilities without a strategy', async () => {
     const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
     const clicks: string[] = [];
@@ -628,6 +656,7 @@ describe('dnd', () => {
       setStyles: platform.setStyles,
       appendChild: platform.appendChild,
       removeElement: platform.removeElement,
+      onScroll: platform.onScroll,
     };
     const dnd = createDnd({ platform: barePlatform, plugins: [ghost()] });
     const sourceEl = document.createElement('div');
@@ -754,6 +783,44 @@ describe('dnd', () => {
     fire(window, 'pointerup', 60, 60);
     dnd[Symbol.dispose]();
     sourceEl.remove();
+    portal.remove();
+  });
+
+  it('should keep the ghost anchored when its portal containing block scrolls', async () => {
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'height:2000px;';
+    const portal = document.createElement('div');
+    portal.style.cssText = 'transform:translateZ(0);';
+    document.body.append(spacer, portal);
+    const dnd = createDnd({
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
+    });
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.append(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(60, 60);
+    const clone = portal.firstElementChild as HTMLElement;
+    expect(clone).toBeDefined();
+    const before = clone.getBoundingClientRect();
+
+    window.scrollTo(0, 100);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+    expect(clone.getBoundingClientRect().top).toBeCloseTo(before.top, 0);
+    expect(clone.getBoundingClientRect().left).toBeCloseTo(before.left, 0);
+
+    fire(window, 'pointerup', 60, 60);
+    dnd[Symbol.dispose]();
+    window.scrollTo(0, 0);
+    sourceEl.remove();
+    spacer.remove();
     portal.remove();
   });
 
@@ -2395,6 +2462,31 @@ describe('dnd', () => {
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
     dispose();
+  });
+
+  it('should activate a touch move once the hold delay elapsed before its timer fired', async () => {
+    const now = vi.spyOn(performance, 'now');
+    let time = 0;
+    now.mockImplementation(() => time);
+    try {
+      const { dnd, sourceEl, dispose } = setup([
+        pointerSensor({ touch: touchPointer({ delay: 100 }) }),
+      ]);
+      fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+      expect(status(dnd)).toBe('idle');
+
+      // Simulate the main thread being busy past the hold delay: the move
+      // arrives before the delay timer callback, but elapsed >= delay.
+      time = 100;
+      await moveWindow(80, 80, 1, 'touch');
+      expect(status(dnd)).toBe('dragging');
+
+      fire(window, 'pointerup', 80, 80, 1, 'touch');
+      expect(status(dnd)).toBe('idle');
+      dispose();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('should cancel a pending touch drag when the finger moves before its delay', async () => {
@@ -4058,6 +4150,31 @@ describe('dnd', () => {
     expect(mismatches).toEqual([]);
   });
 
+  it('should not double-subtract window scroll with a positioned body', () => {
+    const previousBodyStyle = document.body.style.cssText;
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    const target = document.createElement('div');
+    target.style.cssText =
+      'position:absolute;left:13px;top:17px;width:50px;height:40px;';
+    document.body.append(spacer, target);
+    document.body.style.position = 'relative';
+    try {
+      window.scrollTo(0, 100);
+      const viewport = target.getBoundingClientRect();
+      const layout = layoutRectOf(target);
+      expect(layout.left).toBeCloseTo(viewport.left, 0);
+      expect(layout.top).toBeCloseTo(viewport.top, 0);
+      expect(layout.width).toBe(50);
+      expect(layout.height).toBe(40);
+    } finally {
+      window.scrollTo(0, 0);
+      document.body.style.cssText = previousBodyStyle;
+      spacer.remove();
+      target.remove();
+    }
+  });
+
   // ── Ported from dnd-kit's pointer/keyboard sensor suites,
   //    pragmatic-drag-and-drop's drag-handle/event-ordering suites, and
   //    @hello-pangea/dnd's mouse/keyboard sensor integration suites.
@@ -4284,6 +4401,204 @@ describe('dnd', () => {
     sourceEl.remove();
     targetEl.remove();
     window.scrollTo(0, 0);
+  });
+
+  it('should forward diagonal wheel axes independently across nested scrollers', () => {
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:100px;top:0;width:200px;height:200px;overflow:auto;';
+    const wide = document.createElement('div');
+    wide.style.cssText =
+      'position:absolute;left:0;top:0;width:600px;height:200px;';
+    const inner = document.createElement('div');
+    inner.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;' +
+      'overflow-x:hidden;overflow-y:auto;';
+    const innerContent = document.createElement('div');
+    innerContent.style.cssText = 'width:100px;height:1000px;';
+    inner.appendChild(innerContent);
+    outer.append(wide, inner);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:100px;top:0;width:200px;height:200px;z-index:10;';
+    document.body.append(outer, sourceEl);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [dragScrollWheel()],
+    });
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 150, y: 50 },
+      shape: { left: 100, top: 0, width: 200, height: 200 },
+    });
+
+    const wheel = new WheelEvent('wheel', {
+      deltaX: 40,
+      deltaY: 60,
+      clientX: 150,
+      clientY: 50,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(inner.scrollTop).toBe(60);
+    expect(inner.scrollLeft).toBe(0);
+    expect(outer.scrollLeft).toBe(40);
+    expect(outer.scrollTop).toBe(0);
+
+    dnd[Symbol.dispose]();
+    outer.remove();
+    sourceEl.remove();
+  });
+
+  it('should forward leftover wheel delta when an inner scroller hits its limit', () => {
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:100px;top:0;width:200px;height:200px;overflow:auto;';
+    const outerContent = document.createElement('div');
+    outerContent.style.cssText = 'width:200px;height:1000px;';
+    const inner = document.createElement('div');
+    inner.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;overflow:auto;';
+    const innerContent = document.createElement('div');
+    innerContent.style.cssText = 'width:100px;height:150px;';
+    inner.appendChild(innerContent);
+    outer.append(outerContent, inner);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:100px;top:0;width:200px;height:200px;z-index:10;';
+    document.body.append(outer, sourceEl);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [dragScrollWheel()],
+    });
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 150, y: 50 },
+      shape: { left: 100, top: 0, width: 200, height: 200 },
+    });
+
+    const wheel = new WheelEvent('wheel', {
+      deltaY: 100,
+      clientX: 150,
+      clientY: 50,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    // Inner scroll range is 50px; the remaining 50px chains to the outer.
+    expect(inner.scrollTop).toBe(50);
+    expect(outer.scrollTop).toBe(50);
+
+    dnd[Symbol.dispose]();
+    outer.remove();
+    sourceEl.remove();
+  });
+
+  it('should forward leftover wheel delta to the root scroller after a partial inner scroll', () => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    const inner = document.createElement('div');
+    inner.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;overflow:auto;';
+    const innerContent = document.createElement('div');
+    innerContent.style.cssText = 'width:100px;height:150px;';
+    inner.appendChild(innerContent);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;z-index:10;';
+    document.body.append(spacer, inner, sourceEl);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [dragScrollWheel()],
+    });
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 50, y: 50 },
+      shape: { left: 0, top: 0, width: 100, height: 100 },
+    });
+
+    const wheel = new WheelEvent('wheel', {
+      deltaY: 100,
+      clientX: 50,
+      clientY: 50,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(inner.scrollTop).toBe(50);
+    expect(window.scrollY).toBe(50);
+
+    dnd[Symbol.dispose]();
+    window.scrollTo(0, 0);
+    spacer.remove();
+    inner.remove();
+    sourceEl.remove();
+  });
+
+  it('should scale page-mode wheel deltas by their magnitude', () => {
+    const scroller = document.createElement('div');
+    scroller.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.cssText = 'width:100px;height:1000px;';
+    scroller.appendChild(content);
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:100px;height:100px;z-index:10;';
+    document.body.append(scroller, sourceEl);
+
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [dragScrollWheel()],
+    });
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 50, y: 50 },
+      shape: { left: 0, top: 0, width: 100, height: 100 },
+    });
+
+    const wheel = new WheelEvent('wheel', {
+      deltaY: 1.5,
+      deltaMode: 2,
+      clientX: 50,
+      clientY: 50,
+      bubbles: true,
+      cancelable: true,
+    });
+    sourceEl.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(scroller.scrollTop).toBe(150);
+
+    dnd[Symbol.dispose]();
+    scroller.remove();
+    sourceEl.remove();
   });
 
   it('should cancel a drag on contextmenu and prevent its default', async () => {
@@ -4764,6 +5079,37 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should preventDefault repeated trigger keys during a keyboard drag without dropping', () => {
+    const { dnd, sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation() }),
+    ]);
+    const key = (value: string, repeat = false) => {
+      const event = new KeyboardEvent('keydown', {
+        key: value,
+        bubbles: true,
+        cancelable: true,
+        repeat,
+      });
+      sourceEl.dispatchEvent(event);
+      return event;
+    };
+
+    expect(key(' ').defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('dragging');
+
+    // Holding the trigger key emits repeats; they must still suppress the
+    // browser default but must not drop the drag.
+    expect(key(' ', true).defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('dragging');
+    expect(key('Enter', true).defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('dragging');
+
+    expect(key(' ').defaultPrevented).toBe(true);
+    expect(status(dnd)).toBe('idle');
+
+    dispose();
+  });
+
   it('should announce pickup, over, no-target and drop through a polite live region', () => {
     const { dnd, sourceEl, dispose } = setup([
       keyboardSensor({
@@ -4837,7 +5183,7 @@ describe('dnd', () => {
         announce: keyboardAnnouncements({
           createAnnouncer: () => ({
             announce: (message: string) => messages.push(message),
-            dispose: () => {},
+            [Symbol.dispose]: () => {},
           }),
         }),
       }),
@@ -4928,7 +5274,7 @@ describe('dnd', () => {
         announce: keyboardAnnouncements({
           createAnnouncer: () => ({
             announce: (message: string) => messages.push(message),
-            dispose: () => {},
+            [Symbol.dispose]: () => {},
           }),
         }),
       }),
@@ -5053,7 +5399,7 @@ describe('dnd', () => {
               announce: (message: string) => {
                 region.textContent = message;
               },
-              dispose: () => region.remove(),
+              [Symbol.dispose]: () => region.remove(),
             }),
             messages: {
               pickUp: ({ itemLabel, trigger }) =>
@@ -5621,6 +5967,15 @@ describe('dnd', () => {
     expect(container.scrollTop).toBeLessThan(300);
 
     cleanup();
+  });
+
+  it('should reject non-positive and non-finite autoscroll edge zones in development', () => {
+    for (const edgeZone of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => autoscrollSpeed({ edgeZone })).toThrow(/edgeZone/);
+      expect(() => autoscroll({ edgeZone, speed: () => 100 })).toThrow(
+        /edgeZone/
+      );
+    }
   });
 
   it('should build the default linear autoscroll speed profile', () => {

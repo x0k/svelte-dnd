@@ -44,7 +44,7 @@ priority than their items and still places by pointer position.
 
 ## Custom targeting
 
-The platform owns targeting through its `resolveTarget` capability. Returning
+The platform owns targeting through its `resolveTarget` operation. Returning
 `undefined` means no target. The default strategy is exported from
 `@x0k/svelte-dnd` as `resolveTarget`; the DOM adapter exports the same
 strategy specialized for `HTMLElement`. It is measured with the platform's

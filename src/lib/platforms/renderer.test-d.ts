@@ -5,29 +5,12 @@ import {
   createDnd,
   createDraggable,
   drag,
-  type AttributeReadCapabilities,
-  type AttributeTraversalCapabilities,
-  type AttributeWriteCapabilities,
-  type ClassCapabilities,
-  type ClickCapabilities,
-  type ContainmentCapabilities,
-  type ContextMenuCapabilities,
   type EntityAttachment,
-  type GlobalPointerCapabilities,
   type OnPointerDown,
   type Platform,
-  type PointerCaptureCapabilities,
-  type PointerDownCapabilities,
+  type PlatformCapabilities,
   type PointerGesture,
-  type ScrollEventCapabilities,
-  type SelectorCapabilities,
-  type TextContentCapabilities,
   type TextContentOf,
-  type TouchMoveCapabilities,
-  type TreeMutationCapabilities,
-  type UserSelectCapabilities,
-  type WheelEventCapabilities,
-  type WheelScrollCapabilities,
 } from '../core/index.ts';
 import { resolveTarget } from '../core/index.ts';
 import type { Rect } from '../helpers/collision.ts';
@@ -90,45 +73,50 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
   } satisfies PointerGesture<ElementNode>;
 };
 
-type PointerCapabilities = PointerDownCapabilities<ElementNode> &
-  GlobalPointerCapabilities<ElementNode> &
-  ClickCapabilities &
-  ContextMenuCapabilities &
-  ScrollEventCapabilities &
-  TouchMoveCapabilities &
-  WheelEventCapabilities<ElementNode> &
-  WheelScrollCapabilities<ElementNode> &
-  SelectorCapabilities<ElementNode> &
-  ContainmentCapabilities<ElementNode> &
-  PointerCaptureCapabilities<ElementNode> &
-  UserSelectCapabilities<ElementNode>;
+type PointerCapabilities = Pick<
+  PlatformCapabilities<ElementNode>,
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onContextMenu'
+  | 'onClick'
+  | 'onScroll'
+  | 'onTouchMove'
+  | 'onWheel'
+  | 'elementsFromPoint'
+  | 'scrollableAncestorsOf'
+  | 'scrollBy'
+  | 'scrollOffsetOf'
+  | 'scrollingElement'
+  | 'closest'
+  | 'contains'
+  | 'capturePointer'
+  | 'releasePointerCapture'
+  | 'userSelectOf'
+  | 'setUserSelect'
+>;
 
+type Operation = PlatformCapabilities<ElementNode>;
 const onPointerDown: OnPointerDown<ElementNode> = () => () => {};
-const onPointerMove: GlobalPointerCapabilities<ElementNode>['onPointerMove'] =
-  () => () => {};
-const onPointerUp: GlobalPointerCapabilities<ElementNode>['onPointerUp'] =
-  () => () => {};
-const onPointerCancel: GlobalPointerCapabilities<ElementNode>['onPointerCancel'] =
-  () => () => {};
-const onContextMenu: ContextMenuCapabilities['onContextMenu'] = () => () => {};
-const onClick: ClickCapabilities['onClick'] = () => () => {};
-const onScroll: ScrollEventCapabilities['onScroll'] = () => () => {};
-const onTouchMove: TouchMoveCapabilities['onTouchMove'] = () => () => {};
-const onWheel: WheelEventCapabilities<ElementNode>['onWheel'] = () => () => {};
-const elementsFromPoint: WheelScrollCapabilities<ElementNode>['elementsFromPoint'] =
-  () => [];
-const scrollableAncestorsOf: WheelScrollCapabilities<ElementNode>['scrollableAncestorsOf'] =
-  () => [];
-const scrollBy: WheelScrollCapabilities<ElementNode>['scrollBy'] = () => false;
-const closest: SelectorCapabilities<ElementNode>['closest'] = () => null;
-const capturePointer: PointerCaptureCapabilities<ElementNode>['capturePointer'] =
-  () => {};
-const releasePointerCapture: PointerCaptureCapabilities<ElementNode>['releasePointerCapture'] =
-  () => {};
-const userSelectOf: UserSelectCapabilities<ElementNode>['userSelectOf'] = () =>
-  '';
-const setUserSelect: UserSelectCapabilities<ElementNode>['setUserSelect'] =
-  () => {};
+const onPointerMove: Operation['onPointerMove'] = () => () => {};
+const onPointerUp: Operation['onPointerUp'] = () => () => {};
+const onPointerCancel: Operation['onPointerCancel'] = () => () => {};
+const onContextMenu: Operation['onContextMenu'] = () => () => {};
+const onClick: Operation['onClick'] = () => () => {};
+const onScroll: Operation['onScroll'] = () => () => {};
+const onTouchMove: Operation['onTouchMove'] = () => () => {};
+const onWheel: Operation['onWheel'] = () => () => {};
+const elementsFromPoint: Operation['elementsFromPoint'] = () => [];
+const scrollableAncestorsOf: Operation['scrollableAncestorsOf'] = () => [];
+const scrollBy: Operation['scrollBy'] = () => false;
+const scrollOffsetOf: Operation['scrollOffsetOf'] = () => ({ x: 0, y: 0 });
+const scrollingElement: Operation['scrollingElement'] = () => null;
+const closest: Operation['closest'] = () => null;
+const capturePointer: Operation['capturePointer'] = () => {};
+const releasePointerCapture: Operation['releasePointerCapture'] = () => {};
+const userSelectOf: Operation['userSelectOf'] = () => '';
+const setUserSelect: Operation['setUserSelect'] = () => {};
 
 test('rendererCore builds the core port with required targeting', () => {
   const platform = rendererCore(renderer, { rectOf, resolveTarget });
@@ -149,21 +137,31 @@ test('rendererCore builds the core port with required targeting', () => {
 test('derived capability builders compose only what is needed', () => {
   const attributes = rendererAttributes(renderer);
   expectTypeOf(attributes).toEqualTypeOf<
-    AttributeReadCapabilities<ElementNode> &
-      AttributeWriteCapabilities<ElementNode>
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      'attributeOf' | 'setAttribute' | 'removeAttribute'
+    >
   >();
   const text = rendererText(renderer);
-  expectTypeOf(text).toEqualTypeOf<TextContentCapabilities<ElementNode>>();
+  expectTypeOf(text).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'textContentOf'>
+  >();
   expectTypeOf(text.textContentOf).toEqualTypeOf<TextContentOf<ElementNode>>();
   const traversal = rendererTraversal(renderer);
   expectTypeOf(traversal).toEqualTypeOf<
-    ContainmentCapabilities<ElementNode> &
-      AttributeTraversalCapabilities<ElementNode>
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      'contains' | 'descendantsWithAttribute'
+    >
   >();
   const classes = rendererClasses(renderer);
-  expectTypeOf(classes).toEqualTypeOf<ClassCapabilities<ElementNode>>();
+  expectTypeOf(classes).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'addClasses'>
+  >();
   const tree = rendererTree(renderer);
-  expectTypeOf(tree).toEqualTypeOf<TreeMutationCapabilities<ElementNode>>();
+  expectTypeOf(tree).toEqualTypeOf<
+    Pick<PlatformCapabilities<ElementNode>, 'appendChild' | 'removeElement'>
+  >();
 
   const platform = {
     ...rendererCore(renderer, { rectOf, resolveTarget }),
@@ -231,6 +229,8 @@ test('onPointerDown is conditionally required', () => {
     elementsFromPoint,
     scrollableAncestorsOf,
     scrollBy,
+    scrollOffsetOf,
+    scrollingElement,
     closest,
     capturePointer,
     releasePointerCapture,
@@ -239,10 +239,17 @@ test('onPointerDown is conditionally required', () => {
   };
   expectTypeOf(full).toExtend<PointerCapabilities>();
   expectTypeOf(full).toExtend<
-    ScrollEventCapabilities &
-      TouchMoveCapabilities &
-      WheelEventCapabilities<ElementNode> &
-      WheelScrollCapabilities<ElementNode>
+    Pick<
+      PlatformCapabilities<ElementNode>,
+      | 'onScroll'
+      | 'onTouchMove'
+      | 'onWheel'
+      | 'elementsFromPoint'
+      | 'scrollableAncestorsOf'
+      | 'scrollBy'
+      | 'scrollOffsetOf'
+      | 'scrollingElement'
+    >
   >();
 });
 
