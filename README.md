@@ -1,10 +1,11 @@
 # @x0k/svelte-dnd
 
-A small, headless drag-and-drop engine for Svelte 5. No classes, no
-public state: every record is opaque, and its internals are reachable
-only through free functions. Behavior is composed from tree-shakeable
-plugins and subpath entry points, so you bundle only the sensor,
-collision and targeting code you use.
+Headless drag and drop for Svelte 5.
+
+The core is a small set of functions: create a context, describe draggable and
+droppable items, and attach them to elements. Input sensors, ghost previews,
+autoscroll, scrolling helpers, and list sorting live in separate
+tree-shakeable modules, so you only ship the features you use.
 
 - [Documentation](https://x0k.github.io/svelte-dnd/)
 - [Discord](https://discord.gg/hVxFWk7dRn)
@@ -15,10 +16,16 @@ collision and targeting code you use.
 npm install @x0k/svelte-dnd
 ```
 
-Requires Svelte 5:
+Requires Svelte 5.
+
+## Quick start
+
+A sortable list with pointer dragging and a ghost preview:
 
 ```svelte
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+
   import { createDnd, drag, drop, isDragged, itemType } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
@@ -47,13 +54,18 @@ Requires Svelte 5:
       items = next;
     },
   });
+
+  onDestroy(() => {
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+  });
 </script>
 
 <div>
   {#each items as item (item.id)}
-    {const entities = $derived(sortable.item(item))}
+    {@const entities = sortable.item(item)}
     <div
-      class:dragged={isDragged(entities.draggable)}
+      class={{ dragged: isDragged(entities.draggable) }}
       {@attach drag(entities.draggable)}
       {@attach drop(entities.droppable)}
     >
@@ -62,6 +74,20 @@ Requires Svelte 5:
   {/each}
 </div>
 ```
+
+- `createDnd` creates the drag context and installs its plugins.
+- `createSortableList` updates your items array as the list is reordered.
+- `drag` and `drop` are attachments: they register an element while it is
+  mounted and clean it up when it is removed.
+- `isDragged` is reactive, so it can drive classes and other UI directly.
+- Dispose the sortable before its context. `using` works too.
+
+## Documentation
+
+- [Core concepts](https://x0k.github.io/svelte-dnd/concepts)
+- [Plugins and modifiers](https://x0k.github.io/svelte-dnd/plugins)
+- [Sortable preset](https://x0k.github.io/svelte-dnd/sortable)
+- [API reference](https://x0k.github.io/svelte-dnd/api)
 
 ## License
 

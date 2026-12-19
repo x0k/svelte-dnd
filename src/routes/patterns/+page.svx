@@ -1,10 +1,14 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+</script>
+
 # Patterns
 
-Component-style usage, consumer patterns, and behavior notes.
+Practical ways to wire the core into Svelte components.
 
-## Component-style usage
+## Per-item components
 
-The function API composes into components without any library-provided components: a per-item component is the idiomatic shape, since the component instance _is_ the entity lifetime. For `SortableRow.svelte`:
+For a sortable row:
 
 ```svelte
 <script lang="ts">
@@ -21,6 +25,7 @@ The function API composes into components without any library-provided component
 
   let { sortable, item }: { sortable: SortableList<Item, AnyPlatform>; item: Item } =
     $props();
+
   const entities = $derived(
     sortable.item(item, {
       locked: () => item.locked ?? false,
@@ -32,9 +37,11 @@ The function API composes into components without any library-provided component
 </script>
 
 <div
-  class:dragged={isDragged(entities.draggable)}
-  class:locked={dragDisabled && !dropDisabled}
-  class:disabled={dropDisabled}
+  class={{
+    dragged: isDragged(entities.draggable),
+    locked: dragDisabled && !dropDisabled,
+    disabled: dropDisabled,
+  }}
   aria-disabled={dragDisabled ? 'true' : undefined}
   {@attach drag(entities.draggable)}
   {@attach drop(entities.droppable)}
@@ -43,16 +50,22 @@ The function API composes into components without any library-provided component
 </div>
 ```
 
-Parents render `<SortableRow {sortable} {item} />` per item in a keyed `{#each}`. Pass `locked` and `disabled` as lazy readers so state changes take effect without recreating descriptors; `isDisabled` reads them lazily for styling and `aria-disabled`. A locked item cannot be dragged but remains a valid drop target; a disabled item neither drags nor receives drops. Keep one element per item and avoid `out:` transitions, so removed items detach promptly and stop being measured or targeted.
+Render one row per item in a keyed `{#each}`. Pass lazy readers for `locked`
+and `disabled` so state changes take effect without recreating descriptors.
+A locked item cannot be dragged but can still receive drops; a disabled item
+neither drags nor receives drops.
 
-Monitors are plain subscriptions — inline one as an attachment, or scope it with `$effect`:
+## Subscriptions in Svelte
+
+Subscriptions are plain functions that return an unsubscribe function. Use
+them inline as an attachment, or scope them with `$effect`:
 
 ```svelte
 <script lang="ts">
   import { subscribe } from '@x0k/svelte-dnd';
 </script>
 
-<!-- Attachment form: subscribes on mount, unsubscribes on unmount -->
+<!-- Subscribes on mount, unsubscribes on unmount. -->
 <div
   {@attach () =>
     subscribe(dnd, 'move', ({ op }) => {
@@ -63,82 +76,172 @@ Monitors are plain subscriptions — inline one as an attachment, or scope it wi
 </div>
 ```
 
-## Consumer patterns
+## Continuous drag without a drop
 
-These mirror the motivating consumers (a tiling UI and a form-schema builder previously built on a class-based DnD core and on dnd-kit):
+For resizers and sliders, use a draggable with `onStart` and `onMove` and no
+droppable. A context without the ghost plugin clones nothing:
 
-- **Continuous drags without a drop** (split-pane resizers): a draggable with `onStart` / `onMove` hooks and no droppable (and no `data` needed when its payload type includes `undefined`, as in an untyped context); read `deltaOf(op)` or `positionOf(op)` in `onMove`. Use a context without the `ghost` plugin so nothing is cloned.
+```ts
+import { createDraggable, deltaOf } from '@x0k/svelte-dnd';
 
-  ```ts
-  import { createDraggable, deltaOf } from '@x0k/svelte-dnd';
+let startWidth = 0;
 
-  let startWidth = 0;
+const resizer = createDraggable(dnd, {
+  id: 'resizer',
+  onStart() {
+    startWidth = paneWidth;
+  },
+  onMove({ op }) {
+    paneWidth = clamp(startWidth + deltaOf(op).x);
+  },
+});
+```
 
-  const resizer = createDraggable(dnd, {
-    id: 'resizer',
-    onStart() {
-      startWidth = paneWidth;
-    },
-    onMove({ op }) {
-      paneWidth = clamp(startWidth + deltaOf(op).x);
-    },
-  });
-  ```
+If the context's payload type includes `undefined`, `data` can be omitted for
+drag-only sources.
 
-- **Move semantics** (tabs, tree nodes): unmount/removal happens in the draggable's `onBeforeDrop`, after `beforeDrop` prevention and before the target's `onDrop`. Snapshot payloads in `onStart` and return them from `data: () => snapshot`.
-- **Segmented drop targets** (edge-aware insertion): compute the segment in the droppable's `onEnter`/`onMove` from `positionOf(op).current` and `elementOf(target)`, and store it keyed by `op` in `$state`; branch on that captured value in `onDrop`. Prefer this over recomputing from DOM rects in `onDrop` — the layout may have changed (for example if you flush `onBeforeDrop` updates with `flushSync()` before `onDrop`). Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
-- **Thin drop indicators**: many small droppables (2px bars between list items) work with `rectContains`; the consumer decides the drop index in `onDrop`.
-- **Type-filtered drops**: write the narrowing as an `accepts` type-guard predicate (narrowing to `Draggable<Accepted, …>`) — the predicate carries the narrower payload type into `onDrop`'s `data` (no type arguments needed); `accepts(droppable, draggable)` exposes the same eligibility check for `isReady`-style UI.
-- **Sortable bounds and drop-out recipes:** clamp the dragged shape inside a board with the `restrictToBounds` modifier, keep the last target/preview with `sticky: stickyTargets()`, and remove on release outside every list with `dropOut: removeOnDropOut()`. With both strategies, drop-out wins outside bounds; a real target hit still wins; explicit Escape/`canceled: true` restores; keyboard drags use list navigation and never trigger these pointer fallbacks.
+## Drop recipes
 
-  ```ts
-  import { createDnd, itemType } from '@x0k/svelte-dnd';
-  import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
-  import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-  import {
-    createSortableList,
-    removeOnDropOut,
-    stickyTargets,
-  } from '@x0k/svelte-dnd/sortable';
+**Type-filtered drops.** Write `accepts` as a type guard. The narrowed payload
+type flows into `onDrop` without extra type arguments. `Draggable` is generic
+over payload, context payload, and platform:
 
-  const dnd = createDnd({
-    platform,
-    itemType: itemType<Item>(),
-    plugins: [pointerSensor()],
-    modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
-  });
-  const sortable = createSortableList(dnd, {
-    items: () => items,
-    onItemsChange: (next) => {
-      items = next;
-    },
-    sticky: stickyTargets(),
-    dropOut: removeOnDropOut(),
-  });
-  ```
+```ts
+import {
+  createDnd,
+  createDroppable,
+  itemType,
+  payloadOf,
+  type Draggable,
+} from '@x0k/svelte-dnd';
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-- **CSS drag-state styling:** `dragState()` from `@x0k/svelte-dnd/plugins/drag-state` writes opt-in attributes on consumer elements: `data-drag-state` (`dragging`, then `dropping` or `canceling` while delivered) on the active source and `data-drop-state="over"` on the current drop target. Attribute and value names are configurable; prior values are restored on finish/disposal, consumer changes made while active are left alone, and shared elements are refcounted across concurrent drags.
+interface Note {
+  id: string;
+  kind: 'note';
+  text: string;
+}
 
-  ```ts
-  import { createDnd, itemType } from '@x0k/svelte-dnd';
-  import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
-  import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+interface Card {
+  id: string;
+  kind: 'card';
+  title: string;
+}
 
-  const dnd = createDnd({
-    platform,
-    itemType: itemType<Item>(),
-    plugins: [pointerSensor(), dragState()],
-  });
-  ```
+type Item = Note | Card;
+type CardDraggable = Draggable<Card, Item, typeof platform>;
 
-  Style with `[data-drag-state="dragging"]`, `[data-drag-state="dropping"]`, `[data-drag-state="canceling"]` and `[data-drop-state="over"]`.
+const dnd = createDnd({ platform, itemType: itemType<Item>(), plugins: [] });
+const cards: Card[] = [];
 
-## Behavior notes
+const cardZone = createDroppable(dnd, {
+  id: 'cards',
+  accepts: (draggable): draggable is CardDraggable =>
+    payloadOf(draggable)?.kind === 'card',
+  onDrop({ data }) {
+    // data is narrowed to Card.
+    cards.push(data);
+  },
+});
+```
 
-- Escape and contextmenu cancel **all** concurrent drags.
-- Drops are delivered synchronously (same call stack), without an implicit Svelte flush before target `onDrop`; call `flushSync()` yourself if you need post-mutation DOM there. `data` is the live value returned by `data()` (passed by reference, identity preserved, not cloned or frozen) — snapshot it yourself with `$state.snapshot` if you need a detached copy. It is statically non-optional for concrete payload types, and includes `undefined` only when the payload type does.
-- Target `onMove` also fires on the entering move (after `onEnter`), so segment computations in `onMove` are never stale at drop time.
-- **Drop-time layout:** during a drop, source `onBeforeDrop` runs, then target `onDrop` runs in the same call stack. State mutations from `onBeforeDrop` (e.g. source removal) are visible to `onDrop`, but the DOM still reflects the pre-mutation layout until Svelte's normal flush. If drop-zone calculations read DOM rects, measure and store them earlier (`onEnter`/`onMove`, keyed by `op`) and reuse them in `onDrop`; alternatively, call `flushSync()` from `svelte` in `onBeforeDrop` (or at the top of `onDrop`) if you explicitly want post-removal/reflowed geometry.
-- Registration is owned by attachments: `createDraggable`/`createDroppable` only create pure descriptors, `drag`/`drop` bind a descriptor to an element and register it under its id, and detaching that attachment unregisters it and frees the node. Each node carries at most one live attachment per kind (`drag`, `drop`, `dragHandle`; drag and drop may coexist) — attaching a second one throws. Binding the same id on another node replaces the current registration without the old cleanup unregistering it; handles (`dragHandle`) survive descriptor replacement, and active operations resolve entities by id so detaching and rebinding updates options mid-drag. There is no entity-level disposal — detach the attachment when an item/component goes away, and scope contexts to surfaces when ids are short-lived.
-- Operations are keyed by `pointerId` (`PointerId`: a number, string or symbol); starting a drag for a pointer (or source) that already has one cancels the previous operation — one active drag per pointer and per source.
-- The `move` monitor and move hooks carry a pointer `event` only for pointer-driven moves; keyboard/programmatic moves carry none (read `currentPointOf(op)`). `drop` / `cancel` / `finish` payloads carry the stopping event when the sensor supplied one.
+Use `accepts(droppable, draggable)` when you need the same eligibility check
+for UI state, such as showing a "ready to drop" hint.
+
+**Segmented targets.** For edge-aware insertion, compute the segment in
+`onEnter` or `onMove` from `positionOf(op).current` and `elementOf(target)`,
+store it keyed by `op`, and reuse it in `onDrop`. Target `onMove` also runs
+on the entering move after `onEnter`, so the stored segment is current.
+
+**Thin drop indicators.** Many small droppables between list items work with
+the default `rectContains`. Decide the insertion index in `onDrop`.
+
+**Drop-time geometry.** `onBeforeDrop` and `onDrop` run in the same call
+stack. State changes from `onBeforeDrop` are visible to `onDrop`, but the DOM
+still has the pre-update layout until Svelte flushes. Measure and store
+geometry in `onEnter`/`onMove` if `onDrop` needs it, or call `flushSync()`
+from `svelte` before measuring. See [API reference]({resolve('/api')}) for the
+full hook order.
+
+## Sortable bounds and fallbacks
+
+Clamp a dragged item inside a board, keep a preview when the pointer leaves
+the list, and remove it when released outside. With both `stickyTargets()`
+and `removeOnDropOut()`, drop-out wins outside list bounds, a real target hit
+wins over both, and Escape still restores the item.
+
+```ts
+import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
+import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
+import {
+  createSortableList,
+  removeOnDropOut,
+  stickyTargets,
+} from '@x0k/svelte-dnd/sortable';
+
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
+  plugins: [pointerSensor()],
+  modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
+});
+
+const sortable = createSortableList(dnd, {
+  items: () => items,
+  onItemsChange: (next) => {
+    items = next;
+  },
+  sticky: stickyTargets(),
+  dropOut: removeOnDropOut(),
+});
+```
+
+## CSS drag state
+
+Use `dragState()` when you want attribute selectors for drag styling instead
+of template conditionals:
+
+```ts
+import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
+
+const dnd = createDnd({
+  platform,
+  itemType: itemType<Item>(),
+  plugins: [pointerSensor(), dragState()],
+});
+```
+
+```css
+[data-drag-state='dragging'] {
+  opacity: 0.4;
+}
+
+[data-drag-state='dropping'] {
+  opacity: 0.8;
+}
+
+[data-drop-state='over'] {
+  outline: 2px solid currentColor;
+}
+```
+
+Attribute and value names are configurable; see
+[Plugins and modifiers]({resolve('/plugins')}) for options and restoration
+rules.
+
+## Good to know
+
+- Escape cancels active pointer drags and the active keyboard drag. The
+  pointer sensor's `contextmenu` handler cancels active pointer gestures only;
+  keyboard drags are unaffected by `contextmenu`.
+- Operations are keyed by `PointerId`. Starting a drag for a pointer or source
+  that is already active cancels the previous operation: one active drag per
+  pointer and per source.
+- `data` is passed by reference, not cloned or frozen. Snapshot it with
+  `$state.snapshot` if you need a detached copy.
+- The `event` field is present when a sensor forwarded a native event. Pointer
+  moves and stops usually carry the triggering event (an Escape cancel from
+  the pointer sensor carries none); keyboard drop and cancel stops carry the
+  key event, while keyboard navigation moves carry none. Read
+  `currentPointOf(op)` for position.

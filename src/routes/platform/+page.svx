@@ -4,37 +4,55 @@
 
 # Platform
 
-A *platform* is the object passed to `createDnd({ platform })`: how to measure elements in the target environment, and the targeting strategy. The core has no built-in default — the DOM adapter is an opt-in subpath, so contexts with a custom renderer (or a custom resolver) never bundle DOM code they don't use.
+A platform is the object passed to `createDnd({ platform })`. It tells the
+core how to measure elements and how to pick a drop target. Plugins declare
+the extra capabilities they need, such as pointer subscriptions or scrolling.
 
-Types carry the platform, not a separate element type: a context is `Dnd<Data, Plat>`, and its element type is derived from the platform (`PlatformElement<Plat>`, via `rectOf`'s parameter). Plugins read the platform back with `platformOf(dnd)`.
+DOM apps pass the adapter from `@x0k/svelte-dnd/platforms/dom`. Apps
+using a Svelte custom renderer can compose a platform from builders, or write
+their own object.
 
 ## Core port
 
-Every platform provides these three capabilities:
+Every platform provides three functions:
 
-| Capability | Description |
+| Function | Purpose |
 | --- | --- |
-| `rectOf(element)` | The element's rect, for collision detection, sensor activation shapes and plugin geometry. |
-| `isAttached(element)` | Whether the element is currently in the measured tree, so its rect is meaningful. Targeting eligibility requires it (a detached DOM element measures as a zero rect at the origin). A platform with no detached state returns `true`. |
-| `resolveTarget(dnd, op)` | The targeting strategy; returning `undefined` means "no target". The default (priority, then detector score) is `resolveTarget` from `@x0k/svelte-dnd`, measured with this platform's `rectOf`, so it always agrees with `collisions()` and `accepts()`. |
+| `rectOf(element)` | Measure an element for collision detection, activation shapes, and plugin geometry. |
+| `isAttached(element)` | Say whether the element is still in the measured tree. Detached elements are not eligible targets. For environments without detached state, return `true`. |
+| `resolveTarget(dnd, op)` | Choose the current droppable, or return `undefined` for no target. |
 
-To customize targeting, override `resolveTarget` on the platform object you pass; to change the measurement itself, patch `rectOf` before passing it (see [Collision & targeting]({resolve('/collision-targeting')}) for the details). Capabilities are called as methods on the platform object, so method-style platforms keep their `this`.
+The default targeting strategy is `resolveTarget` from `@x0k/svelte-dnd`.
+Wrap or replace it to customize targeting. See
+[Collision and targeting]({resolve('/collision-targeting')}).
 
 ## DOM platform
 
-Star-import the adapter as the whole platform object — it implements every capability group:
+For most apps, import the whole DOM adapter:
 
 ```ts
 import { createDnd } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
-const dnd = createDnd({ platform, plugins: [] /* … */ });
+const dnd = createDnd({
+  platform,
+  plugins: [/* … */],
+});
 ```
 
-Or cherry-pick only the functions your extensions require — e.g. a context with no plugins that uses the sortable preset needs just the core port plus `layoutRectOf`:
+That satisfies every built-in plugin and preset.
+
+For smaller bundles, import only what your plugins need. A sortable-only
+context with no plugins, for example, needs just the core port plus
+`layoutRectOf`:
 
 ```ts
-import { rectOf, isAttached, resolveTarget, layoutRectOf } from '@x0k/svelte-dnd/platforms/dom';
+import {
+  isAttached,
+  layoutRectOf,
+  rectOf,
+  resolveTarget,
+} from '@x0k/svelte-dnd/platforms/dom';
 
 const dnd = createDnd({
   platform: { rectOf, isAttached, resolveTarget, layoutRectOf },
@@ -42,15 +60,25 @@ const dnd = createDnd({
 });
 ```
 
-`layoutRectOf` is the DOM-only transform-free layout measurement; the sortable preset consumes it as the `layoutRectOf` capability. It ignores in-flight CSS transforms, subtracts ancestor scrolling and intersects the box with clipping ancestors' padding boxes (`overflow` other than `visible`), collapsing fully clipped boxes to zero size. Fixed elements escape ancestor clips unless a transformed/filtered/contained ancestor establishes their containing block; absolutely positioned elements are clipped only from their containing block outward.
+Named exports let bundlers drop unused DOM helpers; a namespace import can
+keep unused exports in the bundle. Missing capabilities are compile-time type
+errors from `createDnd`, not runtime surprises.
 
-Prefer named imports over `import * as platform`: a namespace object can prevent property-level tree-shaking, pulling in unused heavy exports such as `layoutRectOf`, `createAnnouncer`, and the DOM-specialized `resolveTarget`. Cherry-pick only the capabilities your plugins and presets require so unused ones can be dropped. `createDnd` checks the capability groups at compile time, so a missing function is a type error rather than a runtime surprise.
+### Layout measurement
 
-The sortable preset caches measured layout rects for the duration of a drag. It clears that cache on `refreshDrag`, list mutations, registry attachment changes, and — when the platform provides the optional `ScrollEventCapabilities` `onScroll` — scroll events.
+`layoutRectOf` measures an element's layout box without in-flight CSS
+transforms. It subtracts ancestor scrolling and clips the box to overflow
+ancestors' padding boxes, so scrolled-away or clipped parts do not count as
+targets. Fully clipped boxes collapse to zero size.
+
+Use it instead of `getBoundingClientRect()` when measuring for hit tests
+during FLIP animations.
 
 ## Custom renderer platform
 
-For Svelte custom renderers, compose the platform from `@x0k/svelte-dnd/platforms/renderer` builders and include only the tree capabilities your plugins need:
+Svelte custom renderers expose tree, attribute, and event primitives, but not
+geometry or global input. Build a platform by spreading only the helpers you
+need from `@x0k/svelte-dnd/platforms/renderer`:
 
 ```ts
 import { resolveTarget } from '@x0k/svelte-dnd';
@@ -75,45 +103,81 @@ const platform = {
   ...rendererTraversal(renderer),
   ...rendererClasses(renderer),
   ...rendererTree(renderer),
-  // plus target-specific capabilities such as closest, onPointerMove, etc.
+  // Add target-specific capabilities such as closest or onPointerMove.
 };
 ```
 
-`rendererCore` builds only the core port (`rectOf`, `isAttached`, required `resolveTarget`) plus the conditional `pointerdown` bridge. Spread `rendererAttributes` for attribute read/write, `rendererText` for `textContentOf`, `rendererTraversal` for `contains` and `descendantsWithAttribute`, `rendererClasses` for `addClasses`, and `rendererTree` for `appendChild`/`removeElement` as required by your plugins. `resolveTarget` has no renderer default: pass the generic strategy from `@x0k/svelte-dnd` or your own platform targeting strategy.
+`rendererCore` builds the core port. Pass `isAttached` if your renderer can
+detach elements; otherwise it defaults to `() => true`. Pass either
+`pointerGestureOf` (converts raw renderer events to `PointerGesture`) or
+`onPointerDown` (an explicit subscription) to expose pointerdown handling.
+`resolveTarget` is required: pass the generic core strategy or your own.
 
-## Capability groups
+Add the builders your plugins require:
 
-Beyond the core port, platform capabilities are small capability groups in the core platform types. Core defines primitive operations; each plugin composes exactly the requirement it needs as its platform type intersected with those groups for that platform's element type, and `createDnd` checks the supplied platform against the plugins you pass at compile time:
-
-| Requirement | Used by |
+| Builder | Adds |
 | --- | --- |
-| `PointerDownCapabilities` + `GlobalPointerCapabilities` + `ContextMenuCapabilities` + `ContainmentCapabilities` + `PointerCaptureCapabilities` + `KeyDownCapabilities` | `pointerSensor` (adds `ClickCapabilities` only with `clickSuppression`, `TouchMoveCapabilities` only with `touch`, `UserSelectCapabilities` only with `lockSelection`, and `SelectorCapabilities` only with `interactiveElements()`) |
-| `ScrollEventCapabilities` | `dragScroll` |
-| `WheelEventCapabilities` + `WheelScrollCapabilities` + `ContainmentCapabilities` | `dragScrollWheel` |
-| `KeyDownCapabilities` + `KeyUpCapabilities` + `AttributeReadCapabilities` + `AttributeWriteCapabilities` + `FocusCapabilities` (plus `TextContentCapabilities` only when `announce` is passed, and `SelectorCapabilities` + `ContainmentCapabilities` only when `interactiveElements()` is passed) | `keyboardSensor` |
-| `CloneCapabilities` + `RootElementCapabilities` + `StyleCapabilities` + `TreeMutationCapabilities` (adds `AttributeTraversalCapabilities` + `ClassCapabilities` + `AttributeWriteCapabilities` when a `prepareClone` strategy is passed, e.g. `prepareGhostClone()`) | `ghost` |
-| `AttributeReadCapabilities` (for restoring prior values) + `AttributeWriteCapabilities` | `dragState` |
-| `ScrollCapabilities` | `autoscroll` |
-| `LayoutCapabilities` (`layoutRectOf`) | the sortable preset |
+| `rendererAttributes(renderer)` | `attributeOf`, `setAttribute`, `removeAttribute` |
+| `rendererText(renderer)` | `textContentOf` |
+| `rendererTraversal(renderer)` | `contains`, `descendantsWithAttribute` |
+| `rendererClasses(renderer)` | `addClasses` |
+| `rendererTree(renderer)` | `appendChild`, `removeElement` |
 
-So a cherry-picked platform must carry every group its plugins require; star-importing `platforms/dom` satisfies all of them. `pointerSensor` composes its capability requirement from the strategies passed: `ClickCapabilities`, `TouchMoveCapabilities`, `UserSelectCapabilities` and `SelectorCapabilities` are only required with `clickSuppression`, `touch`, `lockSelection` and `isInteractive`, respectively (the built-in `interactiveElements()` strategy uses the platform's selector and containment helpers). `ActivationCapabilities` is split into `ContextMenuCapabilities` (`onContextMenu`, always needed by the pointer sensor for cancellation) and `ClickCapabilities` (`onClick`, only needed for click suppression). A platform's `rootElement()` capability must return its root element; if the platform is queried outside a valid root lifecycle it should throw rather than return `null`, since callers treat a missing root as a lifecycle error. The built-in plugins are generic functions over the context's payload and platform, so instances can be created and stored before any context exists (`const sensor = pointerSensor()`) and shared across contexts.
+## Capability requirements
 
-Sensors never touch the environment directly: they subscribe through the platform and receive normalized gestures (`PointerGesture`, `KeyGesture`, activation and wheel gestures), and forward the platform's native event opaquely as the `event` of move/drop payloads (`NativeEvent`) — the library itself never inspects it. DOM code that knows it runs on the DOM platform can cast it back to `PointerEvent`/`KeyboardEvent`/`WheelEvent`. The pointer sensor uses `PointerGesture.pointerType` to distinguish touch from mouse and pen pointers only when a touch strategy is supplied; without one it ignores touch pointers and keeps touch code and `TouchMoveCapabilities` out of the bundle. `KeyGesture.target` is the platform element the keyboard event targeted (or `null` for global/renderer events without one), letting the keyboard sensor apply a caller-supplied interactive filter such as `interactiveElements()` to nested controls.
+Plugins require only the platform functions they call, grouped into named
+capability interfaces in the core types. The table lists what each feature
+adds.
+
+| Feature | Required platform functions |
+| --- | --- |
+| `pointerSensor` (base) | `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel`, `onContextMenu`, `contains`, `capturePointer`, `releasePointerCapture`, `onKeyDown` |
+| `clickSuppression: clickSuppression()` | Adds `onClick` |
+| `touch: touchPointer()` | Adds `onTouchMove` (pointer capture is already required) |
+| `lockSelection: selectionLock()` | Adds `userSelectOf`, `setUserSelect` |
+| `isInteractive: interactiveElements()` | Adds `closest`; `keyboardSensor` also adds `contains` (pointer sensor already needs it) |
+| `dragScroll()` | `onScroll` |
+| `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `contains` |
+| `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `attributeOf`, `setAttribute`, `removeAttribute`, `focusElement` |
+| `announce: keyboardAnnouncements(...)` | Adds `textContentOf` |
+| `ghost()` base | `cloneElement`, `rootElement`, `appendChild`, `removeElement`, `setStyles` |
+| `ghost({ prepareClone })` | Adds `descendantsWithAttribute`, `setAttribute`, `removeAttribute`, `addClasses` |
+| `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
+| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement` |
+| Sortable presets | `layoutRectOf`; optional `onScroll` clears its layout cache during drags |
+
+Conditional entries apply only when that strategy is configured. The sortable
+preset caches measured layout rects and clears the cache on `refreshDrag`,
+list changes, registry changes, and scroll events when the platform provides
+`onScroll`.
 
 ## Writing a custom platform
 
-Implement the core port for your renderer, plus the groups your extensions need (`platforms/dom` is the reference implementation — every export is named after the capability key it implements):
+Implement the core port and each group your plugins need. The DOM adapter in
+`@x0k/svelte-dnd/platforms/dom` is a complete reference; its exports are
+named after the capability keys they implement.
 
 ```ts
 import { createDnd, resolveTarget, type Platform } from '@x0k/svelte-dnd';
 
 const myPlatform: Platform<MyElement> = {
-  rectOf: (el) => measure(el),
-  isAttached: () => true, // this renderer has no detached state
-  resolveTarget, // the default strategy, measured with this rectOf
+  rectOf: (element) => measure(element),
+  isAttached: () => true,
+  resolveTarget,
 };
 
 const dnd = createDnd({ platform: myPlatform, plugins: [] });
 ```
 
-The platform object is injected configuration, not state — it is stored as-is and handed to plugins via `platformOf(dnd)`, so one platform object can back several contexts.
+Keep these platform rules in mind:
+
+- Call capability functions as methods on the platform object, not detached
+  copies. The core preserves `this`, so method-style platforms work.
+- `rootElement()` (used by `ghost`) must return a root element. If no root
+  exists at that point, throw.
+- Sensors receive normalized `PointerGesture`, `KeyGesture`, and
+  `WheelGesture` values from the platform. When a sensor forwards the
+  gesture's `nativeEvent` on a move or stop, the library passes it through
+  unchanged as `event`; it never inspects it. DOM code can cast it back to
+  `PointerEvent`, `KeyboardEvent`, or `Event`.
+- One platform object can back several contexts.

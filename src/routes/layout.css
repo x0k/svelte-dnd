@@ -56,3 +56,8 @@
 .dark .prose a {
   color: var(--color-neutral-200);
 }
+
+/* Keep anchor jumps clear of the sticky header. */
+.prose :where(h2, h3, h4) {
+  scroll-margin-top: 5rem;
+}

@@ -9,7 +9,7 @@ export function GET() {
     return `- [${title}](${href})${summary ? `: ${summary}` : ''}`;
   });
   return new Response(
-    `# @x0k/svelte-dnd\n\n> A small, headless drag-and-drop engine for Svelte 5: opaque records, free functions, and tree-shakeable plugins and subpath entry points, so you bundle only the sensor, collision and targeting code you use.\n\n## Documentation\n\n${links.join('\n')}\n`,
+    `# @x0k/svelte-dnd\n\n> Headless drag and drop for Svelte 5. Contexts, entities, and drag operations are opaque records driven by plain functions; input sensors, feedback, scrolling, and sorting are opt-in, tree-shakeable modules.\n\n## Documentation\n\n${links.join('\n')}\n`,
     { headers: { 'content-type': 'text/plain; charset=utf-8' } }
   );
 }
