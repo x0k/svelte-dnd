@@ -15,7 +15,7 @@
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
   import { dragScroll } from '#lib/plugins/drag-scroll.js';
-  import { ghost } from '#lib/plugins/ghost.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
   import {
     interactiveElements,
     keyboardAnnouncements,
@@ -64,7 +64,7 @@
         }),
         isInteractive: interactiveElements(),
       }),
-      ghost(),
+      ghost({ prepareClone: prepareGhostClone() }),
       autoscroll(),
     ],
   });

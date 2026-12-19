@@ -21,7 +21,7 @@ Requires Svelte 5:
 <script lang="ts">
   import { createDnd, drag, drop, isDragged, itemType } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-  import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
+  import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList } from '@x0k/svelte-dnd/sortable';
   import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
@@ -33,7 +33,7 @@ Requires Svelte 5:
   const dnd = createDnd({
     platform,
     itemType: itemType<Item>(),
-    plugins: [pointerSensor(), ghost()],
+    plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
   });
 
   let items = $state<Item[]>([

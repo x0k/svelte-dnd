@@ -23,7 +23,7 @@ import {
 } from './core/index.ts';
 import { restrictToBounds } from './helpers/modifiers.ts';
 import * as platform from './platforms/dom.ts';
-import { ghost } from './plugins/ghost.ts';
+import { ghost, prepareGhostClone } from './plugins/ghost.ts';
 import {
   interactiveElements,
   keyboardAnnouncements,
@@ -571,7 +571,7 @@ describe('sortable keyboard navigation', () => {
       itemType: itemType<Item>(),
       plugins: [
         keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
-        ghost(),
+        ghost({ prepareClone: prepareGhostClone() }),
       ],
     });
     const sortable = createSortableList(dnd, {
@@ -637,7 +637,7 @@ describe('sortable keyboard navigation', () => {
       itemType: itemType<Item>(),
       plugins: [
         keyboardSensor({ navigation: keyboard, roving: rovingFocus() }),
-        ghost(),
+        ghost({ prepareClone: prepareGhostClone() }),
       ],
     });
     let render = () => {};

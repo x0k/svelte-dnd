@@ -24,7 +24,11 @@ import { autoscroll } from './plugins/autoscroll.ts';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
-import { ghost } from './plugins/ghost.ts';
+import {
+  ghost,
+  prepareGhostClone,
+  type GhostClonePreparer,
+} from './plugins/ghost.ts';
 import {
   interactiveElements,
   keyboardAnnouncements,
@@ -186,6 +190,9 @@ test('createDnd type inference', () => {
   const storedDragScrollWheel = dragScrollWheel();
   const storedKeyboard = keyboardSensor({ navigation: pointerNavigation() });
   const storedGhost = ghost();
+  const storedPreparedGhost = ghost({
+    prepareClone: prepareGhostClone(),
+  });
   const storedAutoscroll = autoscroll();
   const storedPlugins = createDnd({
     platform,
@@ -196,6 +203,7 @@ test('createDnd type inference', () => {
       storedDragScrollWheel,
       storedKeyboard,
       storedGhost,
+      storedPreparedGhost,
       storedAutoscroll,
     ],
   });
@@ -474,8 +482,52 @@ test('createDnd type inference', () => {
       }),
     ],
   });
-  // @ts-expect-error ghost requires its feedback/attribute capability groups
-  createDnd({ platform: minimalPlatform, plugins: [ghost()] });
+  // Ghost base capabilities are clone, root, style and tree mutation;
+  // prepareClone additionally requires attribute traversal/write and class.
+  const ghostPlatform = {
+    rectOf: platform.rectOf,
+    isAttached: platform.isAttached,
+    resolveTarget: platform.resolveTarget,
+    cloneElement: platform.cloneElement,
+    rootElement: platform.rootElement,
+    setStyles: platform.setStyles,
+    appendChild: platform.appendChild,
+    removeElement: platform.removeElement,
+  };
+  expectTypeOf(prepareGhostClone()).toEqualTypeOf<GhostClonePreparer>();
+  expectTypeOf(
+    prepareGhostClone({ class: ['ghost'], zIndex: 10 })
+  ).toEqualTypeOf<GhostClonePreparer>();
+  createDnd({ platform: ghostPlatform, plugins: [ghost()] });
+  createDnd({
+    platform: ghostPlatform,
+    // @ts-expect-error prepareGhostClone requires attribute/class capabilities
+    plugins: [ghost({ prepareClone: prepareGhostClone() })],
+  });
+  createDnd({
+    platform: {
+      ...ghostPlatform,
+      descendantsWithAttribute: platform.descendantsWithAttribute,
+      setAttribute: platform.setAttribute,
+      removeAttribute: platform.removeAttribute,
+      addClasses: platform.addClasses,
+    },
+    plugins: [ghost({ prepareClone: prepareGhostClone({ class: ['ghost'] }) })],
+  });
+  ghost({
+    prepareClone: (clone, { platform: clonePlatform, shape }) => {
+      clonePlatform.setStyles(clone, { height: `${shape.height}px` });
+      return clonePlatform.rectOf(clone);
+    },
+  });
+  // @ts-expect-error prepareClone must return the clone origin
+  ghost({ prepareClone: () => {} });
+  // @ts-expect-error class moved to prepareGhostClone({ class })
+  ghost({ class: ['ghost'] });
+  // @ts-expect-error zIndex moved to prepareGhostClone({ zIndex })
+  ghost({ zIndex: 10 });
+  // @ts-expect-error prepareClone must be a strategy function
+  ghost({ prepareClone: true });
   // Drag-state plugin requires attribute read/write capabilities and
   // accepts custom attribute and value names.
   createDnd({

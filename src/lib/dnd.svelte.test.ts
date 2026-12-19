@@ -63,7 +63,7 @@ import { autoscroll } from './plugins/autoscroll.ts';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.ts';
 import { dragScroll } from './plugins/drag-scroll.ts';
 import { dragState } from './plugins/drag-state.ts';
-import { ghost } from './plugins/ghost.ts';
+import { ghost, prepareGhostClone } from './plugins/ghost.ts';
 import {
   interactiveElements,
   keyboardAnnouncements,
@@ -583,7 +583,12 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const { sourceEl, dispose } = setup(
-      [pointerSensor(), ghost({ class: ['ghost-clone', 'extra'] })],
+      [
+        pointerSensor(),
+        ghost({
+          prepareClone: prepareGhostClone({ class: ['ghost-clone', 'extra'] }),
+        }),
+      ],
       {},
       { ...platform, rootElement: () => portal }
     );
@@ -610,12 +615,119 @@ describe('dnd', () => {
     portal.remove();
   });
 
+  it('should clone, move and remove a ghost without a prepare strategy', () => {
+    const portal = document.createElement('div');
+    portal.style.cssText = 'position:fixed;left:0;top:0;';
+    document.body.appendChild(portal);
+    const barePlatform = {
+      rectOf: platform.rectOf,
+      isAttached: platform.isAttached,
+      resolveTarget: platform.resolveTarget,
+      cloneElement: platform.cloneElement,
+      rootElement: () => portal,
+      setStyles: platform.setStyles,
+      appendChild: platform.appendChild,
+      removeElement: platform.removeElement,
+    };
+    const dnd = createDnd({ platform: barePlatform, plugins: [ghost()] });
+    const sourceEl = document.createElement('div');
+    sourceEl.id = 'bare-source';
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    document.body.appendChild(sourceEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(portal.children).toHaveLength(1);
+    const clone = portal.children[0] as HTMLElement;
+    // Bare ghost leaves source attributes untouched and only translates
+    // the clone to follow the pointer.
+    expect(clone.id).toBe('bare-source');
+    expect(clone.getAttribute('aria-hidden')).toBeNull();
+    expect(clone.style.position).toBe('absolute');
+    expect(clone.style.pointerEvents).toBe('');
+    expect(clone.style.transform).toBe('translate3d(0px, 0px, 0px)');
+
+    moveDrag(dnd, 1, { x: 60, y: 70 });
+    expect(clone.style.transform).toBe('translate3d(50px, 60px, 0px)');
+
+    stopDrag(dnd, 1, { canceled: true });
+    expect(portal.children).toHaveLength(0);
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    portal.remove();
+  });
+
+  it('should pass the platform and shape to a custom prepareClone strategy', () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    let attachedDuringPreparation = false;
+    const dnd = createDnd({
+      platform: { ...platform, rootElement: () => portal },
+      plugins: [
+        ghost({
+          prepareClone: (clone, { platform: clonePlatform, shape }) => {
+            attachedDuringPreparation = clone.isConnected;
+            clonePlatform.setAttribute(
+              clone,
+              'data-shape',
+              `${shape.left},${shape.top},${shape.width},${shape.height}`
+            );
+            return {
+              left: 0,
+              top: 0,
+              width: 30,
+              height: 40,
+              right: 30,
+              bottom: 40,
+            };
+          },
+        }),
+      ],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    drag(draggable)(sourceEl);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 15, y: 26 },
+      shape: { left: 5, top: 6, width: 30, height: 40 },
+    });
+    const clone = portal.children[0] as HTMLElement;
+    // Preparation runs after the clone is appended so it can be measured.
+    expect(attachedDuringPreparation).toBe(true);
+    expect(clone.getAttribute('data-shape')).toBe('5,6,30,40');
+    // The origin returned by the strategy drives the initial translation.
+    expect(clone.style.transform).toBe('translate3d(5px, 6px, 0px)');
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    portal.remove();
+  });
+
   it('should size the ghost clone to the source rect under content-box', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
       platform: { ...platform, rootElement: () => portal },
-      plugins: [pointerSensor(), ghost()],
+      plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
     });
     const sourceEl = document.createElement('div');
     // No CSS reset in this env: padding/border fall outside the px size
@@ -5104,7 +5216,7 @@ describe('dnd', () => {
   it('should append the ghost to the platform root element and position it at the grab offset', async () => {
     const { sourceEl, dispose } = setup([
       pointerSensor(),
-      ghost({ zIndex: 1234 }),
+      ghost({ prepareClone: prepareGhostClone({ zIndex: 1234 }) }),
     ]);
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -5141,7 +5253,7 @@ describe('dnd', () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),
       platform: { ...platform, rootElement: () => portal },
-      plugins: [ghost()],
+      plugins: [ghost({ prepareClone: prepareGhostClone() })],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -5184,7 +5296,7 @@ describe('dnd', () => {
           throw new Error('root unavailable');
         },
       },
-      plugins: [ghost()],
+      plugins: [ghost({ prepareClone: prepareGhostClone() })],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -5212,7 +5324,7 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const { sourceEl, dispose } = setup(
-      [pointerSensor(), ghost()],
+      [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
       {},
       { ...platform, rootElement: () => portal }
     );
@@ -5237,7 +5349,7 @@ describe('dnd', () => {
     document.body.appendChild(secondEl);
 
     const { dnd, sourceEl, dispose } = setup(
-      [pointerSensor(), ghost()],
+      [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
       {},
       { ...platform, rootElement: () => portal }
     );
@@ -5267,7 +5379,7 @@ describe('dnd', () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),
       platform: { ...platform, rootElement: () => portal },
-      plugins: [ghost()],
+      plugins: [ghost({ prepareClone: prepareGhostClone() })],
     });
     // Created but never attached: there is nothing to clone.
     createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) });

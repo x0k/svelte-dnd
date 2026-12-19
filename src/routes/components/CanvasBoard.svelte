@@ -20,7 +20,7 @@
     rendererTraversal,
     rendererTree,
   } from '#lib/platforms/renderer.js';
-  import { ghost } from '#lib/plugins/ghost.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
   import {
     clickSuppression,
     interactiveElements as pointerInteractiveElements,
@@ -109,7 +109,7 @@
         lockSelection: selectionLock(),
         isInteractive: pointerInteractiveElements(),
       }),
-      ghost(),
+      ghost({ prepareClone: prepareGhostClone() }),
     ],
   });
 

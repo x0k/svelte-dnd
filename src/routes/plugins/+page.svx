@@ -8,7 +8,10 @@ import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 import { dragScroll } from '@x0k/svelte-dnd/plugins/drag-scroll';
 import { dragScrollWheel } from '@x0k/svelte-dnd/plugins/drag-scroll-wheel';
 import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
-import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
+import {
+  ghost,
+  prepareGhostClone,
+} from '@x0k/svelte-dnd/plugins/ghost';
 import {
   interactiveElements,
   keyboardAnnouncements,
@@ -46,7 +49,12 @@ const dnd = createDnd({
       }),
       isInteractive: interactiveElements(),
     }),
-    ghost({ class: ['dragging'], zIndex: 9999 }),
+    ghost({
+      prepareClone: prepareGhostClone({
+        class: ['dragging'],
+        zIndex: 9999,
+      }),
+    }),
     dragState(),
     autoscroll({ edgeZone: 40, maxSpeed: 600 }),
   ],
@@ -58,7 +66,7 @@ const dnd = createDnd({
 - **`dragScrollWheel()`** — wheel forwarding: while any drag is active, wheel deltas over a covering dragged element are forwarded to the scrollable container below; pinch zoom and wheel events not targeting a dragged element are left to the browser. Independent of `dragScroll()`, so wheel forwarding can be omitted; use both for wheel scrolling plus retargeting.
 - **`keyboardSensor({ navigation, announce?, trigger = 'space_or_enter', roving?, isInteractive? })`** — keyboard dragging with a configurable pickup/drop trigger (`'space'`, `'enter'` or `'space_or_enter'`); the trigger drops, and Escape cancels. `navigation` is required and decides which draggables are keyboard-navigable: pass `pointerNavigation({ step? })` (arrow keys move a virtual pointer by `step` pixels, default 24, Shift = ×4), or a user-space strategy instance such as `sortableKeyboard()` to delegate draggables it manages to a structured navigation adapter: along-axis arrows reorder by item index, cross-axis arrows move between lists, and Home/End jump to the first/last position. `pointerNavigation()` lives in the keyboard sensor module and is tree-shaken unless imported and passed. Focus moves to the item on pickup and is restored on finish. Announcements are opt-in: pass `announce: keyboardAnnouncements({ createAnnouncer })` (for example with `createAnnouncer` from `@x0k/svelte-dnd/platforms/dom`) to speak pickup instructions, the target/position (via the source/target's `aria-label` or text content, falling back to the id), and the drop/cancel result through a strategy-owned polite live region; attempting to pick up a disabled draggable announces that it is disabled. Every message is translatable through `keyboardAnnouncements({ createAnnouncer, messages })` (`pickUp`, `overTarget`, `noTarget`, `movedToPosition`, `dropped`, `cancelled`, `disabled`), as a string or formatter. `roving: rovingFocus()` adds roving tabindex for structured navigation groups (one `tabindex="0"` per list, arrows/Home/End move focus while idle); omit it to keep roving code out of the bundle. `isInteractive: interactiveElements({ selectors? })` keeps key presses inside nested controls (buttons, inputs, links, editable regions, …) theirs at pickup and idle roving navigation; the strategy's `create({ platform })` receives the sensor platform and uses its `closest`/`contains`, so those capabilities are required only when the strategy is passed; omit `isInteractive` for no filtering, or pass `interactiveElements({ selectors: [] })` to disable the helper's checks.
 - **Sortable keyboard navigation** — not a plugin: create a strategy with `sortableKeyboard()` from `@x0k/svelte-dnd/sortable`, pass the same instance as the sensor's required navigation source (`keyboardSensor({ navigation: keyboard })`) and as the `keyboard` option of `createSortableList`/`createSortableLists`. It supplies the item-index navigation adapter that `keyboardSensor` delegates to; `keyboard` is only acted on when `keyboardSensor()` is installed (the sensor owns key handling; pass `roving: rovingFocus()` to add roving tabindex for the strategy's groups). `sortableKeyboard({ disabled? })` disables keyboard pickup for selected lists (drops into them still work). It has no top-level side effects, so apps that do not import or pass it can tree-shake keyboard navigation out of the bundle.
-- **`ghost({ class?, zIndex? })`** — fixed-position clone following the pointer, preserving the grab offset. Clones are appended to the platform's `rootElement()` (`document.body` in the DOM platform); override `rootElement` on the platform object to choose a custom portal. The clone's fixed-position origin is measured before translating it, so it still tracks the pointer when the portal sits inside a transformed/filtered containing block. `rootElement()` must return an element and throws if no root is available.
+- **`ghost({ prepareClone? })`** — clone feedback following the pointer, preserving the grab offset. The plugin clones the source on drag start, appends the clone to the platform's `rootElement()` (`document.body` in the DOM platform; override `rootElement` on the platform object to choose a custom portal), moves it, and removes it on finish. `rootElement()` must return an element and throws if no root is available. Clone preparation is an optional tree-shakeable strategy: it receives `(clone, { platform, shape })` after appending, configures the clone and returns its initial origin (when omitted, the origin defaults to `platform.rectOf(clone)`). Pass `prepareClone: prepareGhostClone({ class?, zIndex? })` for the built-in fixed-position clone (strips duplicated ids, sets `aria-hidden`, fixes sizing/position/z-index, adds optional classes and returns `platform.rectOf(clone)`); the measured origin lets the clone still track the pointer when the portal sits inside a transformed/filtered containing block. `platform` exposes rect measurement plus attribute traversal/write, class and style capabilities, so passing a custom `prepareClone` adds those non-core capability requirements while omitting it keeps preparation code and requirements out of the bundle.
 - **`dragState({ sourceAttribute?, targetAttribute?, dragging?, dropping?, canceling?, over? })`** — opt-in CSS state attributes. The active source carries `data-drag-state="dragging"`, switching to `dropping` while a drop or `canceling` while a cancel is delivered; the current target carries `data-drop-state="over"`. Attribute names and values are configurable. The plugin records and restores prior attribute values when each operation ends (or on disposal), leaves consumer changes made while active alone, and refcounts shared elements across concurrent drags, so concurrent drags cannot clear each other's state.
 - **`autoscroll({ edgeZone = 40, maxSpeed = 600 })`** — edge-zone scrolling of scrollable ancestors (falling back to the document); after scrolling, active drags are refreshed under the stationary pointer.
 
