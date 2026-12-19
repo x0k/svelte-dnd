@@ -399,7 +399,7 @@ describe('sortable keyboard navigation', () => {
         keyboardSensor({
           navigation: keyboard,
           roving: rovingFocus(),
-          isInteractive: interactiveElements(platform),
+          isInteractive: interactiveElements(),
         }),
       ],
     });

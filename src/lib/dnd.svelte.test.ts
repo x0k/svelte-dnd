@@ -71,7 +71,16 @@ import {
   pointerNavigation,
   type KeyboardAnnouncementStrategy,
 } from './plugins/keyboard-sensor.ts';
-import { pointerSensor } from './plugins/pointer-sensor.ts';
+import {
+  clickSuppression,
+  interactiveElements as pointerInteractiveElements,
+  pointerSensor,
+  selectionLock,
+  touchPointer,
+  type ClickSuppressionStrategy,
+  type SelectionLockStrategy,
+  type TouchPointerStrategy,
+} from './plugins/pointer-sensor.ts';
 
 interface Item {
   value: number;
@@ -245,7 +254,11 @@ describe('dnd', () => {
   });
 
   it('should support handles and ignore interactive elements', async () => {
-    const { dnd, draggable, sourceEl, dispose } = setup([pointerSensor()]);
+    const { dnd, draggable, sourceEl, dispose } = setup([
+      pointerSensor({
+        isInteractive: pointerInteractiveElements(),
+      }),
+    ]);
     const handleEl = document.createElement('span');
     sourceEl.appendChild(handleEl);
     dragHandle(draggable)(handleEl);
@@ -363,7 +376,9 @@ describe('dnd', () => {
   });
 
   it('should suppress only the click following a completed drop', async () => {
-    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ clickSuppression: clickSuppression() }),
+    ]);
     const clicks: string[] = [];
     const onClick = () => clicks.push('click');
     document.body.addEventListener('click', onClick);
@@ -410,7 +425,9 @@ describe('dnd', () => {
     };
 
     // Disposal clears a pending suppression.
-    const first = setup([pointerSensor()]);
+    const first = setup([
+      pointerSensor({ clickSuppression: clickSuppression() }),
+    ]);
     await dropViaPointer(first.sourceEl);
     first.dispose();
     fireClick();
@@ -418,7 +435,9 @@ describe('dnd', () => {
 
     // A pending suppression expires after its bounded window if no click
     // followed, so a later unrelated click passes through.
-    const second = setup([pointerSensor()]);
+    const second = setup([
+      pointerSensor({ clickSuppression: clickSuppression() }),
+    ]);
     await dropViaPointer(second.sourceEl);
     await new Promise((resolve) => setTimeout(resolve, 150));
     fireClick();
@@ -426,6 +445,59 @@ describe('dnd', () => {
 
     document.body.removeEventListener('click', onClick);
     second.dispose();
+  });
+
+  it('should not suppress clicks or require click capabilities without a strategy', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    expect(status(dnd)).toBe('idle');
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(clicks).toEqual(['click']);
+
+    document.body.removeEventListener('click', onClick);
+    dispose();
+  });
+
+  it('should delegate click suppression to a custom strategy and dispose it', async () => {
+    const suppressed: symbol[] = [];
+    const disposeStrategy = vi.fn();
+    let createScope: symbol | undefined;
+    const strategy: ClickSuppressionStrategy = {
+      create(scope) {
+        createScope = scope;
+        return {
+          suppress: () => {
+            suppressed.push(scope);
+          },
+          [Symbol.dispose]: disposeStrategy,
+        };
+      },
+    };
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ clickSuppression: strategy }),
+    ]);
+
+    expect(typeof createScope).toBe('symbol');
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    fire(window, 'pointerup', 80, 80);
+    expect(suppressed).toEqual([createScope]);
+    // A canceled drag does not invoke click suppression.
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(status(dnd)).toBe('idle');
+    expect(suppressed).toHaveLength(1);
+
+    dispose();
+    expect(disposeStrategy).toHaveBeenCalledTimes(1);
   });
 
   it('should support beforeDrop prevention', async () => {
@@ -2184,9 +2256,9 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should activate a touch drag after touchDelay while held still', async () => {
+  it('should activate a touch drag after its delay while held still', async () => {
     const { dnd, sourceEl, dispose } = setup([
-      pointerSensor({ touchDelay: 40 }),
+      pointerSensor({ touch: touchPointer({ delay: 40 }) }),
     ]);
     fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
     expect(status(dnd)).toBe('idle');
@@ -2213,10 +2285,10 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should cancel a pending touch drag when the finger moves before touchDelay', async () => {
+  it('should cancel a pending touch drag when the finger moves before its delay', async () => {
     let starts = 0;
     const { dnd, sourceEl, dispose } = setup([
-      pointerSensor({ touchDelay: 80 }),
+      pointerSensor({ touch: touchPointer({ delay: 80 }) }),
     ]);
     subscribe(dnd, 'start', () => starts++);
 
@@ -2240,7 +2312,9 @@ describe('dnd', () => {
   });
 
   it('should suppress touch scrolling only once a drag activates', async () => {
-    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ touch: touchPointer() }),
+    ]);
     fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
 
     // Below the threshold the browser still owns touch scrolling.
@@ -2256,6 +2330,73 @@ describe('dnd', () => {
 
     fire(window, 'pointerup', 60, 60, 1, 'touch');
     expect(status(dnd)).toBe('idle');
+    dispose();
+  });
+
+  it('should ignore touch pointers without a touch strategy', async () => {
+    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+    await moveWindow(80, 80, 1, 'touch');
+    expect(status(dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80, 1, 'touch');
+    dispose();
+  });
+
+  it('should allow native touch scrolling when suppressScroll is disabled', async () => {
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ touch: touchPointer({ suppressScroll: false }) }),
+    ]);
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+    await moveWindow(80, 80, 1, 'touch');
+    expect(status(dnd)).toBe('dragging');
+
+    const move = new Event('touchmove', { bubbles: true, cancelable: true });
+    window.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+
+    fire(window, 'pointerup', 80, 80, 1, 'touch');
+    dispose();
+  });
+
+  it('should delegate touch handling to a custom strategy', async () => {
+    let activates = 0;
+    let disposes = 0;
+    let moves = 0;
+    let receivedEl: unknown;
+    const strategy: TouchPointerStrategy = {
+      start: (context) => {
+        receivedEl = context.element;
+        return {
+          delay: 0,
+          activatesOnHold: false,
+          onMove: () => {
+            moves++;
+            return 'continue';
+          },
+          onActivate: () => {
+            activates++;
+          },
+          [Symbol.dispose]: () => {
+            disposes++;
+          },
+        };
+      },
+    };
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({ touch: strategy }),
+    ]);
+
+    fire(sourceEl, 'pointerdown', 10, 10, 1, 'touch');
+    await moveWindow(80, 80, 1, 'touch');
+    expect(receivedEl).toBe(sourceEl);
+    expect(status(dnd)).toBe('dragging');
+    expect(activates).toBe(1);
+    expect(moves).toBeGreaterThan(0);
+    expect(disposes).toBe(0);
+
+    fire(window, 'pointerup', 80, 80, 1, 'touch');
+    expect(disposes).toBe(1);
+    expect(activates).toBe(1);
     dispose();
   });
 
@@ -4166,30 +4307,46 @@ describe('dnd', () => {
     expect(starts).toBe(0);
   });
 
-  it('should honor custom interactive selectors', async () => {
+  it('should only filter interactive elements when a predicate is supplied', async () => {
     const makeButton = () => {
       const button = document.createElement('button');
       button.textContent = 'inside';
       return button;
     };
 
-    // Empty list: even buttons may start a drag.
-    const open = setup([pointerSensor({ interactive: [] })]);
+    // No predicate: even buttons and inputs may start a drag.
+    const open = setup([pointerSensor()]);
     const openButton = makeButton();
-    open.sourceEl.appendChild(openButton);
+    const openInput = document.createElement('input');
+    open.sourceEl.append(openButton, openInput);
     fire(openButton, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(open.dnd)).toBe('dragging');
+    fire(window, 'pointerup', 80, 80);
+    fire(openInput, 'pointerdown', 10, 10);
     await moveWindow(80, 80);
     expect(status(open.dnd)).toBe('dragging');
     fire(window, 'pointerup', 80, 80);
     open.dispose();
     openButton.remove();
+    openInput.remove();
 
-    // Custom selector: only `.no-drag` is exempt; buttons drag again.
-    const custom = setup([pointerSensor({ interactive: ['.no-drag'] })]);
+    // Custom selectors: inputs stay blocked, `.no-drag` is blocked and
+    // buttons drag again.
+    const custom = setup([
+      pointerSensor({
+        isInteractive: pointerInteractiveElements({ selectors: ['.no-drag'] }),
+      }),
+    ]);
     const blocked = document.createElement('span');
     blocked.className = 'no-drag';
-    custom.sourceEl.appendChild(blocked);
+    const input = document.createElement('input');
+    custom.sourceEl.append(blocked, input);
     fire(blocked, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(custom.dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+    fire(input, 'pointerdown', 10, 10);
     await moveWindow(80, 80);
     expect(status(custom.dnd)).toBe('idle');
     fire(window, 'pointerup', 80, 80);
@@ -4202,14 +4359,40 @@ describe('dnd', () => {
     fire(window, 'pointerup', 80, 80);
     custom.dispose();
     blocked.remove();
+    input.remove();
     button.remove();
+
+    // A custom strategy can ignore the platform context.
+    const customStrategy = {
+      create<El>() {
+        return (target: El, el: El) =>
+          target !== el && (target as Element).hasAttribute('data-no-drag');
+      },
+    };
+    const customInteractive = setup([
+      pointerSensor({ isInteractive: customStrategy }),
+    ]);
+    const marked = document.createElement('span');
+    marked.setAttribute('data-no-drag', '');
+    customInteractive.sourceEl.appendChild(marked);
+    fire(marked, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    expect(status(customInteractive.dnd)).toBe('idle');
+    fire(window, 'pointerup', 80, 80);
+    customInteractive.dispose();
+    marked.remove();
   });
 
   it('should start from an interactive handle and block presses nested in interactive elements', async () => {
-    const { dnd, draggable, sourceEl, dispose } = setup([pointerSensor()]);
+    const { dnd, draggable, sourceEl, dispose } = setup([
+      pointerSensor({
+        isInteractive: pointerInteractiveElements(),
+      }),
+    ]);
 
     // A <button> used as the drag handle drags despite being interactive:
-    // the interactive check only applies when no handle exists.
+    // the matched handle is the boundary, so it matches itself rather than
+    // counting as a nested interactive control.
     const handleButton = document.createElement('button');
     sourceEl.appendChild(handleButton);
     dragHandle(draggable)(handleButton);
@@ -4234,7 +4417,11 @@ describe('dnd', () => {
   });
 
   it('should block inputs and editable content, but allow contenteditable="false" and SVG children', async () => {
-    const { dnd, sourceEl, dispose } = setup([pointerSensor()]);
+    const { dnd, sourceEl, dispose } = setup([
+      pointerSensor({
+        isInteractive: pointerInteractiveElements(),
+      }),
+    ]);
     const attempt = async (target: Element) => {
       fire(target, 'pointerdown', 10, 10);
       await moveWindow(80, 80);
@@ -4330,7 +4517,7 @@ describe('dnd', () => {
 
   it('should suppress text selection on draggables and handles, restoring only unchanged values', () => {
     const { draggable, sourceEl, detachSource, dispose } = setup([
-      pointerSensor(),
+      pointerSensor({ lockSelection: selectionLock() }),
     ]);
     expect(sourceEl.style.userSelect).toBe('none');
     // The original empty value is restored when detached unchanged.
@@ -4372,6 +4559,46 @@ describe('dnd', () => {
     expect(handleEl.style.userSelect).toBe('auto');
 
     detachForHandle();
+    handleEl.remove();
+    dispose();
+  });
+
+  it('should only lock selection when a lockSelection strategy is passed', () => {
+    const { sourceEl, detachSource, dispose } = setup([pointerSensor()]);
+    expect(sourceEl.style.userSelect).toBe('');
+    detachSource();
+    expect(sourceEl.style.userSelect).toBe('');
+    dispose();
+  });
+
+  it('should delegate selection locking to a custom strategy', () => {
+    let locks = 0;
+    let unlocks = 0;
+    let locked: unknown;
+    const strategy: SelectionLockStrategy = {
+      lock: ({ element }) => {
+        locks++;
+        locked = element;
+        return () => {
+          unlocks++;
+        };
+      },
+    };
+    const handleEl = document.createElement('span');
+    document.body.appendChild(handleEl);
+    const { draggable, sourceEl, detachSource, dispose } = setup([
+      pointerSensor({ lockSelection: strategy }),
+    ]);
+    expect(locks).toBe(1);
+    expect(locked).toBe(sourceEl);
+
+    // Binding changes rebind the draggable and relock both elements.
+    const detachHandle = dragHandle(draggable)(handleEl) as () => void;
+    expect(locks).toBe(2);
+    expect(unlocks).toBe(1);
+    detachSource();
+    expect(unlocks).toBe(2);
+    detachHandle();
     handleEl.remove();
     dispose();
   });
@@ -4776,7 +5003,7 @@ describe('dnd', () => {
     const { dnd, sourceEl, dispose } = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        isInteractive: interactiveElements(platform),
+        isInteractive: interactiveElements(),
       }),
     ]);
     const input = document.createElement('input');
@@ -4795,7 +5022,7 @@ describe('dnd', () => {
     const optedOut = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        isInteractive: interactiveElements({ ...platform, selectors: [] }),
+        isInteractive: interactiveElements({ selectors: [] }),
       }),
     ]);
     const button = document.createElement('button');
@@ -4810,7 +5037,7 @@ describe('dnd', () => {
     const ownButtonSetup = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        isInteractive: interactiveElements(platform),
+        isInteractive: interactiveElements(),
       }),
     ]);
     const ownButton = document.createElement('button');
@@ -4831,7 +5058,7 @@ describe('dnd', () => {
     const wrapped = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        isInteractive: interactiveElements(platform),
+        isInteractive: interactiveElements(),
       }),
     ]);
     const anchor = document.createElement('a');
@@ -4846,12 +5073,18 @@ describe('dnd', () => {
     wrapped.dispose();
   });
 
-  it('should use a custom isInteractive predicate without platform selectors', () => {
+  it('should use a custom isInteractive strategy', () => {
+    const customStrategy = {
+      create<El>() {
+        return (target: El, el: El) =>
+          target !== el &&
+          (target as Element).hasAttribute('data-keyboard-ignore');
+      },
+    };
     const { dnd, sourceEl, dispose } = setup([
       keyboardSensor({
         navigation: pointerNavigation(),
-        isInteractive: (target: Element, el: Element) =>
-          target !== el && target.hasAttribute('data-keyboard-ignore'),
+        isInteractive: customStrategy,
       }),
     ]);
     const ignored = document.createElement('span');

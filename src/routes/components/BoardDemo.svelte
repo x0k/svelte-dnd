@@ -22,7 +22,13 @@
     keyboardSensor,
     rovingFocus,
   } from '#lib/plugins/keyboard-sensor.js';
-  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import {
+    clickSuppression,
+    interactiveElements as pointerInteractiveElements,
+    pointerSensor,
+    selectionLock,
+    touchPointer,
+  } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists, sortableKeyboard } from '#lib/sortable.js';
 
   interface Item {
@@ -42,7 +48,12 @@
     itemType: itemType<Item>(),
     platform,
     plugins: [
-      pointerSensor(),
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+        isInteractive: pointerInteractiveElements(),
+      }),
       dragScroll(),
       dragScrollWheel(),
       keyboardSensor({
@@ -51,7 +62,7 @@
         announce: keyboardAnnouncements({
           createAnnouncer: platform.createAnnouncer,
         }),
-        isInteractive: interactiveElements(platform),
+        isInteractive: interactiveElements(),
       }),
       ghost(),
       autoscroll(),

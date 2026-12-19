@@ -17,16 +17,17 @@
 import type { Renderer, RendererNodes } from 'svelte/renderer';
 
 import type {
-  ActivationCapabilities,
   AddClasses,
   AnnouncerCapabilities,
   AttributeReadCapabilities,
   AttributeTraversalCapabilities,
   AttributeWriteCapabilities,
   ClassCapabilities,
+  ClickCapabilities,
   CloneCapabilities,
   ContainmentCapabilities,
   Contains,
+  ContextMenuCapabilities,
   DescendantsWithAttribute,
   FocusCapabilities,
   GenericResolveTarget,
@@ -71,7 +72,8 @@ export type PointerGestureOf<El> = (
 type RendererHostCapabilityGroups<El> = LayoutCapabilities<El> &
   ScrollCapabilities<El> &
   GlobalPointerCapabilities<El> &
-  ActivationCapabilities &
+  ClickCapabilities &
+  ContextMenuCapabilities &
   ScrollEventCapabilities &
   TouchMoveCapabilities &
   WheelEventCapabilities<El> &

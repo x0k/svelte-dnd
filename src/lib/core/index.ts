@@ -81,7 +81,6 @@ export type {
   TargetResolver,
 } from './operations.svelte.ts';
 export type {
-  ActivationCapabilities,
   ActivationGesture,
   AddClasses,
   Announcer,
@@ -94,11 +93,13 @@ export type {
   AttributeWriteCapabilities,
   CapturePointer,
   ClassCapabilities,
+  ClickCapabilities,
   CloneCapabilities,
   CloneElement,
   Closest,
   ContainmentCapabilities,
   Contains,
+  ContextMenuCapabilities,
   CreateAnnouncer,
   DescendantsWithAttribute,
   ElementFromPoint,

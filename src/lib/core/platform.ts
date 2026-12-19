@@ -279,9 +279,13 @@ export interface GlobalPointerCapabilities<El> {
   onPointerCancel: OnPointerCancel<El>;
 }
 
-/** Global activation subscriptions (pointer sensor). */
-export interface ActivationCapabilities {
+/** Global context-menu subscription (pointer sensor cancellation). */
+export interface ContextMenuCapabilities {
   onContextMenu: OnContextMenu;
+}
+
+/** Global click subscription (pointer sensor click suppression). */
+export interface ClickCapabilities {
   onClick: OnClick;
 }
 
@@ -290,7 +294,7 @@ export interface ScrollEventCapabilities {
   onScroll: OnScroll;
 }
 
-/** Global non-passive touchmove subscription (touch drag scroll suppression). */
+/** Global non-passive touchmove subscription (touch pointer strategy). */
 export interface TouchMoveCapabilities {
   onTouchMove: OnTouchMove;
 }
@@ -307,7 +311,7 @@ export interface WheelScrollCapabilities<El> {
   scrollBy: ScrollBy<El>;
 }
 
-/** Selector matching used by pointer targeting and keyboard ownership checks. */
+/** Selector matching helper for interactive-filtering predicates. */
 export interface SelectorCapabilities<El> {
   closest: Closest<El>;
 }
@@ -329,7 +333,7 @@ export interface TouchActionCapabilities<El> {
   setTouchAction: SetTouchAction<El>;
 }
 
-/** User-select style accessors. */
+/** User-select style accessors (selection lock strategy). */
 export interface UserSelectCapabilities<El> {
   userSelectOf: UserSelectOf<El>;
   setUserSelect: SetUserSelect<El>;

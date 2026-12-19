@@ -347,9 +347,17 @@ export interface PointerNavigationOptions {
   step?: number;
 }
 
+/** Platform capabilities available to `interactiveElements()`. */
+export type InteractiveElementsPlatform<El> = SelectorCapabilities<El> &
+  ContainmentCapabilities<El>;
+
+/** Context passed when an interactive elements strategy is created. */
+export interface InteractiveElementsContext<El> {
+  readonly platform: InteractiveElementsPlatform<El>;
+}
+
 /** Options for `interactiveElements()`. */
-export interface InteractiveElementsOptions<El>
-  extends SelectorCapabilities<El>, ContainmentCapabilities<El> {
+export interface InteractiveElementsOptions {
   /**
    * Selectors marking nested interactive elements.
    * @default ['button', 'input', 'textarea', 'select', 'option', 'a[href]', 'label', '[contenteditable]:not([contenteditable="false"])']
@@ -358,14 +366,26 @@ export interface InteractiveElementsOptions<El>
 }
 
 /**
- * Builds an `isInteractive` predicate from selector/containment
- * capabilities (e.g. `interactiveElements(platform)`). Usually omitted
+ * Optional interactive filtering strategy created by `interactiveElements()`.
+ * The sensor calls `create({ platform })` once per installation so the
+ * predicate can use the platform's selector and containment helpers without
+ * the caller passing a platform object from user space.
+ */
+export interface InteractiveElementsStrategy {
+  create<El>(
+    context: InteractiveElementsContext<El>
+  ): (target: El, el: El) => boolean;
+}
+
+/**
+ * Builds an `isInteractive` strategy from the sensor's selector and
+ * containment capabilities (`create({ platform })`). Usually omitted
  * selectors cover buttons, inputs, links, labels and editable regions;
  * pass `selectors: []` to disable filtering.
  */
-export function interactiveElements<El>(
-  options: InteractiveElementsOptions<El>
-): (target: El, el: El) => boolean {
+export function interactiveElements(
+  options: InteractiveElementsOptions = {}
+): InteractiveElementsStrategy {
   const selector = (
     options.selectors ?? [
       'button',
@@ -378,23 +398,27 @@ export function interactiveElements<El>(
       '[contenteditable]:not([contenteditable="false"])',
     ]
   ).join(',');
-  if (!selector) {
-    return () => false;
-  }
-  const closest = options.closest;
-  const contains = options.contains;
-  return (target, el) => {
-    const match = closest(target, selector);
-    if (match === null || match === el) {
-      return false;
-    }
-    // Only descendants belong to a nested control: a draggable that is
-    // itself interactive (or nested inside one) still handles its keys.
-    return contains(el, match);
+  return {
+    create<El>({ platform }: InteractiveElementsContext<El>) {
+      if (!selector) {
+        return () => false;
+      }
+      const closest = platform.closest;
+      const contains = platform.contains;
+      return (target: El, el: El) => {
+        const match = closest(target, selector);
+        if (match === null || match === el) {
+          return false;
+        }
+        // Only descendants belong to a nested control: a draggable that is
+        // itself interactive (or nested inside one) still handles its keys.
+        return contains(el, match);
+      };
+    },
   };
 }
 
-export interface KeyboardSensorOptions<El> {
+export interface KeyboardSensorOptions {
   /**
    * Navigation source shared from user space: `pointerNavigation()` for
    * virtual-pointer movement, or a `sortableKeyboard()` instance also passed
@@ -416,11 +440,11 @@ export interface KeyboardSensorOptions<El> {
    */
   trigger?: KeyboardTrigger;
   /**
-   * Predicate for interactive descendants whose key presses must stay theirs
-   * (consulted at pickup and roving focus navigation), e.g.
-   * `interactiveElements(platform)`. Omit for no filtering.
+   * Strategy (e.g. `interactiveElements()`) for interactive descendants
+   * whose key presses must stay theirs (consulted at pickup and roving focus
+   * navigation). Omit for no filtering.
    */
-  isInteractive?: (target: El, el: El) => boolean;
+  isInteractive?: InteractiveElementsStrategy;
 }
 
 function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
@@ -436,13 +460,13 @@ function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
 /**
  * The platform capabilities the keyboard sensor requires: key
  * subscriptions, attribute access and focus. `TextContentCapabilities` are
- * required only when an `announce` strategy is passed; interactive filtering
- * is a caller-supplied predicate (`isInteractive`) and the announcer belongs
- * to the announcement strategy.
+ * required only when an `announce` strategy is passed; selector and
+ * containment capabilities are required only when an `isInteractive`
+ * strategy is passed. The announcer belongs to the announcement strategy.
  */
 export type KeyboardSensorPlatform<
   Plat extends AnyPlatform,
-  O extends KeyboardSensorOptions<never>,
+  O extends KeyboardSensorOptions,
 > = Plat &
   KeyDownCapabilities<PlatformElement<Plat>> &
   KeyUpCapabilities<PlatformElement<Plat>> &
@@ -451,19 +475,25 @@ export type KeyboardSensorPlatform<
   FocusCapabilities<PlatformElement<Plat>> &
   (O extends { announce: KeyboardAnnouncementStrategy }
     ? TextContentCapabilities<PlatformElement<Plat>>
+    : Record<never, never>) &
+  (O extends { isInteractive: InteractiveElementsStrategy }
+    ? SelectorCapabilities<PlatformElement<Plat>> &
+        ContainmentCapabilities<PlatformElement<Plat>>
     : Record<never, never>);
 
-/** Internal view of the capabilities present at runtime (announcement-gated ones are only accessed when `announce` is supplied). */
+/** Internal view of the capabilities present at runtime (strategy-gated ones are only accessed through the passed strategy). */
 type KeyboardSensorRuntimePlatform<Plat extends AnyPlatform> = Plat &
   KeyDownCapabilities<PlatformElement<Plat>> &
   KeyUpCapabilities<PlatformElement<Plat>> &
   AttributeReadCapabilities<PlatformElement<Plat>> &
   AttributeWriteCapabilities<PlatformElement<Plat>> &
   FocusCapabilities<PlatformElement<Plat>> &
-  TextContentCapabilities<PlatformElement<Plat>>;
+  TextContentCapabilities<PlatformElement<Plat>> &
+  SelectorCapabilities<PlatformElement<Plat>> &
+  ContainmentCapabilities<PlatformElement<Plat>>;
 
 /** Generic keyboard sensor plugin type (see `DndPlugin`). */
-export type KeyboardSensorPlugin<O extends KeyboardSensorOptions<never>> = <
+export type KeyboardSensorPlugin<O extends KeyboardSensorOptions> = <
   Data,
   Plat extends AnyPlatform,
 >(
@@ -778,28 +808,23 @@ export function rovingFocus(): RovingFocusStrategy {
  * roving tabindex groups; optional `announce` (e.g.
  * `keyboardAnnouncements({ createAnnouncer })`) speaks announcements through
  * the strategy-owned announcer; `isInteractive` (e.g.
- * `interactiveElements(platform)`) keeps nested controls' keys theirs.
+ * `interactiveElements()`) keeps nested controls' keys theirs.
  *
  * During a drag, keys are captured globally so navigation/drop keep working
  * if focus moves; finish restores focus to the dragged element. The plugin
  * lives in an opt-in subpath, so keyboard code is tree-shaken unless
  * imported.
  */
-export function keyboardSensor<
-  El,
-  const O extends KeyboardSensorOptions<El> = KeyboardSensorOptions<El>,
->(
+export function keyboardSensor<const O extends KeyboardSensorOptions>(
   options: O &
-    KeyboardSensorOptions<El> &
-    Record<Exclude<keyof O, keyof KeyboardSensorOptions<El>>, never>
+    KeyboardSensorOptions &
+    Record<Exclude<keyof O, keyof KeyboardSensorOptions>, never>
 ): KeyboardSensorPlugin<O> {
   const navigationSource = options.navigation;
   const rovingStrategy = options.roving;
   const announcementStrategy = options.announce;
   const trigger = options.trigger ?? 'space_or_enter';
-  const isInteractive = options.isInteractive as
-    | ((target: unknown, el: unknown) => boolean)
-    | undefined;
+  const interactive = options.isInteractive;
 
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, KeyboardSensorPlatform<Plat, O>>
@@ -808,6 +833,7 @@ export function keyboardSensor<
     const platform = platformOf(
       dnd
     ) as unknown as KeyboardSensorRuntimePlatform<Plat>;
+    const isInteractive = interactive?.create({ platform });
     // Collision-free identity for this sensor installation: never collides
     // with numeric pointer ids or another keyboard sensor/context.
     const pointerId = Symbol('keyboard-sensor');
@@ -1201,7 +1227,7 @@ export function keyboardSensor<
           platform.attributeOf(el, 'tabindex') === writtenTabIndex
         ) {
           if (hadTabIndex) {
-            platform.setAttribute(el, 'tabindex', previousTabIndex as string);
+            platform.setAttribute(el, 'tabindex', previousTabIndex);
           } else {
             platform.removeAttribute(el, 'tabindex');
           }

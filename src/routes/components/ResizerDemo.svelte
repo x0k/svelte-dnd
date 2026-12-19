@@ -8,13 +8,24 @@
     drag,
   } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
-  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import {
+    clickSuppression,
+    pointerSensor,
+    selectionLock,
+    touchPointer,
+  } from '#lib/plugins/pointer-sensor.js';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
   // target and no ghost. Its own context, so it cannot interact with the board.
   const resizerDnd = createDnd({
     platform,
-    plugins: [pointerSensor()],
+    plugins: [
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+      }),
+    ],
   });
 
   let paneWidth = $state(320);

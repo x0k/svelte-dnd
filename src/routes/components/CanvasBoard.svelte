@@ -13,7 +13,13 @@
   } from '#lib/core/index.js';
   import { createRendererPlatform } from '#lib/platforms/renderer.js';
   import { ghost } from '#lib/plugins/ghost.js';
-  import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
+  import {
+    clickSuppression,
+    interactiveElements as pointerInteractiveElements,
+    pointerSensor,
+    selectionLock,
+    touchPointer,
+  } from '#lib/plugins/pointer-sensor.js';
   import { createSortableLists } from '#lib/sortable.js';
 
   import canvasRenderer, {
@@ -80,7 +86,15 @@
   const dnd = createDnd({
     platform: canvasPlatform,
     itemType: itemType<Item>(),
-    plugins: [pointerSensor(), ghost()],
+    plugins: [
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+        isInteractive: pointerInteractiveElements(),
+      }),
+      ghost(),
+    ],
   });
 
   let columns = $state<Record<ColumnId, Item[]>>({

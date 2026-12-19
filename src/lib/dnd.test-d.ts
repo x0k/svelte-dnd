@@ -31,11 +31,19 @@ import {
   keyboardSensor,
   pointerNavigation,
   rovingFocus,
+  type InteractiveElementsStrategy,
   type KeyboardAnnouncementStrategy,
   type KeyboardNavigationSource,
   type RovingFocusStrategy,
 } from './plugins/keyboard-sensor.ts';
-import { pointerSensor } from './plugins/pointer-sensor.ts';
+import {
+  clickSuppression,
+  interactiveElements as pointerInteractiveElements,
+  pointerSensor,
+  selectionLock,
+  touchPointer,
+  type InteractiveElementsStrategy as PointerInteractiveElementsStrategy,
+} from './plugins/pointer-sensor.ts';
 import {
   createSortableList,
   createSortableLists,
@@ -193,6 +201,37 @@ test('createDnd type inference', () => {
   });
   expectTypeOf(storedPlugins).toExtend<Dnd<Item, typeof platform>>();
 
+  // Pointer sensor strategies are typed, tree-shakeable factories and
+  // unknown options are rejected at the type level.
+  pointerSensor({
+    threshold: 4,
+    delay: 0,
+    clickSuppression: clickSuppression(),
+    touch: touchPointer({ delay: 10, suppressScroll: false }),
+    lockSelection: selectionLock(),
+    isInteractive: pointerInteractiveElements(),
+  });
+  expectTypeOf(
+    pointerInteractiveElements()
+  ).toEqualTypeOf<PointerInteractiveElementsStrategy>();
+  expectTypeOf(pointerInteractiveElements().create({ platform })).toEqualTypeOf<
+    (target: HTMLElement, el: HTMLElement) => boolean
+  >();
+  // @ts-expect-error touchDelay moved to touchPointer({ delay })
+  pointerSensor({ touchDelay: 10 });
+  // @ts-expect-error interactive was replaced by isInteractive
+  pointerSensor({ interactive: [] });
+  // @ts-expect-error touch must be a touch strategy
+  pointerSensor({ touch: true });
+  // @ts-expect-error clickSuppression must be a strategy
+  pointerSensor({ clickSuppression: true });
+  // @ts-expect-error lockSelection must be a strategy
+  pointerSensor({ lockSelection: true });
+  pointerSensor({
+    // @ts-expect-error isInteractive must be an InteractiveElementsStrategy
+    isInteractive: (target: HTMLElement, el: HTMLElement) => target !== el,
+  });
+
   // Keyboard sensor options and message formatter contexts are typed.
   // Navigation is required; pointerNavigation configures virtual-pointer
   // arrow movement.
@@ -224,9 +263,12 @@ test('createDnd type inference', () => {
   keyboardSensor({
     navigation: pointer,
     roving: rovingFocus(),
-    isInteractive: interactiveElements(platform),
+    isInteractive: interactiveElements(),
   });
-  expectTypeOf(interactiveElements(platform)).toEqualTypeOf<
+  expectTypeOf(
+    interactiveElements()
+  ).toEqualTypeOf<InteractiveElementsStrategy>();
+  expectTypeOf(interactiveElements().create({ platform })).toEqualTypeOf<
     (target: HTMLElement, el: HTMLElement) => boolean
   >();
   expectTypeOf(rovingFocus()).toEqualTypeOf<RovingFocusStrategy>();
@@ -245,6 +287,11 @@ test('createDnd type inference', () => {
   keyboardSensor({ navigation: pointer, step: 12 });
   // @ts-expect-error selectors moved to interactiveElements()
   keyboardSensor({ navigation: pointer, interactive: [] });
+  keyboardSensor({
+    navigation: pointer,
+    // @ts-expect-error isInteractive must be an InteractiveElementsStrategy
+    isInteractive: (target: HTMLElement, el: HTMLElement) => target !== el,
+  });
   expectTypeOf<
     KeyGesture<HTMLElement>['target']
   >().toEqualTypeOf<HTMLElement | null>();
@@ -357,9 +404,9 @@ test('createDnd type inference', () => {
   });
 
   // The keyboard sensor needs only key subscriptions, attribute access and
-  // focus; text content is required for announcements, while interactive
-  // filtering uses a caller-supplied predicate (which can close over any
-  // platform helpers it needs).
+  // focus; text content is required for announcements, and selector and
+  // containment capabilities are required only when an isInteractive
+  // strategy is passed.
   const keyboardPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
@@ -379,10 +426,25 @@ test('createDnd type inference', () => {
   createDnd({
     platform: keyboardPlatform,
     plugins: [
+      // @ts-expect-error interactiveElements requires SelectorCapabilities and ContainmentCapabilities
       keyboardSensor({
         navigation: pointerNavigation(),
         roving: rovingFocus(),
-        isInteractive: interactiveElements(platform),
+        isInteractive: interactiveElements(),
+      }),
+    ],
+  });
+  createDnd({
+    platform: {
+      ...keyboardPlatform,
+      closest: platform.closest,
+      contains: platform.contains,
+    },
+    plugins: [
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        roving: rovingFocus(),
+        isInteractive: interactiveElements(),
       }),
     ],
   });
@@ -426,8 +488,72 @@ test('createDnd type inference', () => {
   // @ts-expect-error autoscroll requires ScrollCapabilities
   createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
 
-  // pointerSensor keeps touch scroll suppression but does not require the
-  // scroll/wheel groups, which belong to the separate drag-scroll plugins.
+  // pointerSensor requires only pointer/context-menu/key subscriptions,
+  // containment and capture; click suppression, touch, selection lock and
+  // selector-based interactive filtering capabilities are conditional on
+  // their strategies.
+  const pointerPlatform = {
+    rectOf: platform.rectOf,
+    isAttached: platform.isAttached,
+    resolveTarget: platform.resolveTarget,
+    onPointerDown: platform.onPointerDown,
+    onPointerMove: platform.onPointerMove,
+    onPointerUp: platform.onPointerUp,
+    onPointerCancel: platform.onPointerCancel,
+    onContextMenu: platform.onContextMenu,
+    contains: platform.contains,
+    capturePointer: platform.capturePointer,
+    releasePointerCapture: platform.releasePointerCapture,
+    onKeyDown: platform.onKeyDown,
+  };
+  createDnd({ platform: pointerPlatform, plugins: [pointerSensor()] });
+  createDnd({
+    platform: pointerPlatform,
+    // @ts-expect-error interactiveElements requires SelectorCapabilities (closest)
+    plugins: [pointerSensor({ isInteractive: pointerInteractiveElements() })],
+  });
+  createDnd({
+    platform: { ...pointerPlatform, closest: platform.closest },
+    plugins: [pointerSensor({ isInteractive: pointerInteractiveElements() })],
+  });
+  createDnd({
+    platform: pointerPlatform,
+    // @ts-expect-error clickSuppression requires ClickCapabilities (onClick)
+    plugins: [pointerSensor({ clickSuppression: clickSuppression() })],
+  });
+  createDnd({
+    platform: { ...pointerPlatform, onClick: platform.onClick },
+    plugins: [pointerSensor({ clickSuppression: clickSuppression() })],
+  });
+  createDnd({
+    platform: pointerPlatform,
+    // @ts-expect-error touch requires TouchMoveCapabilities
+    plugins: [pointerSensor({ touch: touchPointer() })],
+  });
+  createDnd({
+    platform: { ...pointerPlatform, onTouchMove: platform.onTouchMove },
+    plugins: [pointerSensor({ touch: touchPointer() })],
+  });
+  createDnd({
+    platform: pointerPlatform,
+    // @ts-expect-error lockSelection requires UserSelectCapabilities
+    plugins: [pointerSensor({ lockSelection: selectionLock() })],
+  });
+  createDnd({
+    platform: {
+      ...pointerPlatform,
+      userSelectOf: platform.userSelectOf,
+      setUserSelect: platform.setUserSelect,
+    },
+    plugins: [pointerSensor({ lockSelection: selectionLock() })],
+  });
+  createDnd({
+    platform: { ...pointerPlatform, contains: undefined },
+    // @ts-expect-error handles still require ContainmentCapabilities
+    plugins: [pointerSensor()],
+  });
+
+  // scroll/wheel groups belong to the separate drag-scroll plugins.
   const platformWithoutScrollWheel = {
     ...platform,
     onScroll: undefined,

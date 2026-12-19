@@ -5,8 +5,9 @@ import {
   createDnd,
   createDraggable,
   drag,
-  type ActivationCapabilities,
+  type ClickCapabilities,
   type ContainmentCapabilities,
+  type ContextMenuCapabilities,
   type EntityAttachment,
   type GlobalPointerCapabilities,
   type OnPointerDown,
@@ -78,7 +79,8 @@ const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
 
 type PointerCapabilities = PointerDownCapabilities<ElementNode> &
   GlobalPointerCapabilities<ElementNode> &
-  ActivationCapabilities &
+  ClickCapabilities &
+  ContextMenuCapabilities &
   ScrollEventCapabilities &
   TouchMoveCapabilities &
   WheelEventCapabilities<ElementNode> &
@@ -96,8 +98,8 @@ const onPointerUp: GlobalPointerCapabilities<ElementNode>['onPointerUp'] =
   () => () => {};
 const onPointerCancel: GlobalPointerCapabilities<ElementNode>['onPointerCancel'] =
   () => () => {};
-const onContextMenu: ActivationCapabilities['onContextMenu'] = () => () => {};
-const onClick: ActivationCapabilities['onClick'] = () => () => {};
+const onContextMenu: ContextMenuCapabilities['onContextMenu'] = () => () => {};
+const onClick: ClickCapabilities['onClick'] = () => () => {};
 const onScroll: ScrollEventCapabilities['onScroll'] = () => () => {};
 const onTouchMove: TouchMoveCapabilities['onTouchMove'] = () => () => {};
 const onWheel: WheelEventCapabilities<ElementNode>['onWheel'] = () => () => {};
