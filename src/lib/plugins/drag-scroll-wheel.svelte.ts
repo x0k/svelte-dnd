@@ -49,7 +49,7 @@ export function dragScrollWheel(): DragScrollWheelPlugin {
     dnd: Dnd<Data, DragScrollWheelPlatform<Plat>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = platformOf(dnd);
+    const platform = $derived(platformOf(dnd));
     const activeSources = new Map<PointerId, El | undefined>();
     let offWheel: Unsubscribe | undefined;
 

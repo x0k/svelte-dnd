@@ -1,7 +1,5 @@
 import type { Point, Rect } from '../helpers/collision.ts';
-import type { Dnd, Unsubscribe } from './dnd.ts';
-import type { Droppable } from './entities.ts';
-import type { DragOperation } from './operations.svelte.ts';
+import type { Unsubscribe } from './dnd.ts';
 
 // ── Platform ──
 
@@ -109,16 +107,6 @@ export type PlatformElement<Plat> = Plat extends {
   : unknown;
 
 /**
- * A generic targeting strategy: `resolveTarget` from the core barrel,
- * specialized to a platform type (with payload and platform types inferred
- * at use). The element type comes from `PlatformElement<Plat>`.
- */
-export type GenericResolveTarget<Plat extends AnyPlatform> = <Data>(
-  dnd: Dnd<Data, Plat>,
-  op: DragOperation<Data, Plat>
-) => Droppable<Data, Data, Plat> | undefined;
-
-/**
  * A platform for some unspecified element type. Used as the constraint on
  * `Plat` parameters where the element type is derived from the concrete
  * platform (`PlatformElement<Plat>`) rather than spelled out; concrete
@@ -127,25 +115,23 @@ export type GenericResolveTarget<Plat extends AnyPlatform> = <Data>(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- "some element type" placeholder, see above
 export type AnyPlatform = Platform<any>;
 
+/**
+ * The core platform port: what core itself calls. Targeting is a context
+ * option (`createDnd({ resolveTarget })`), not a platform member. Optional
+ * operations (subscriptions, geometry helpers, attributes, …) are declared
+ * in `PlatformCapabilities` and required by plugins individually.
+ */
 export interface Platform<El> {
   rectOf: RectOf<El>;
-  /** See {@linkcode IsAttached}. Required, like `rectOf`. */
+  /** See {@linkcode IsAttached}. */
   isAttached: IsAttached<El>;
-  /**
-   * The platform's targeting strategy (generic `resolveTarget` specialized
-   * to this platform type), measured with this platform's `rectOf` so it
-   * agrees with `collisions()`/`accepts()`. Wrap or replace it to customize
-   * targeting. The `this` type preserves the concrete platform type through
-   * a generic `Plat extends AnyPlatform`.
-   */
-  resolveTarget: GenericResolveTarget<this>;
 }
 
 // ── Platform primitives ──
 //
 // Atomic platform operations and normalized event types. Plugins select the
-// operations they require from `PlatformCapabilities`; core defines no
-// plugin-specific requirement groups.
+// operations they require from `PlatformCapabilities`, the shared vocabulary
+// of optional operations; core runtime never calls these.
 
 export type LayoutRectOf<El> = (element: El) => Rect;
 export type ElementFromPoint<El> = (point: Point) => El | null;
@@ -182,6 +168,18 @@ export type OnClick = (
 export type OnScroll = (
   handler: (gesture: ActivationGesture) => void
 ) => Unsubscribe;
+
+/** Resize or DOM-mutation notification from a layout observer. */
+export interface LayoutChangeGesture {
+  kind: 'resize' | 'mutation';
+  /** Underlying notification (e.g. a resize entry, record list, or event). */
+  nativeEvent: NativeEvent;
+}
+
+/** Global layout-change subscription (resize or DOM mutation). */
+export type OnLayoutChange = (
+  handler: (gesture: LayoutChangeGesture) => void
+) => Unsubscribe;
 /** Global non-passive touchmove subscription (cancelable). */
 export type OnTouchMove = (
   handler: (gesture: ActivationGesture) => void
@@ -211,9 +209,12 @@ export type OnKeyUp<El> = (
   options?: KeySubscriptionOptions<El>
 ) => Unsubscribe;
 
-/** The nearest ancestor-or-self of `element` matching `selector`, or `null`. */
-export type Closest<El> = (element: El, selector: string) => El | null;
 export type Contains<El> = (ancestor: El, element: El) => boolean;
+/**
+ * Whether `target` is inside an interactive descendant of `boundary`.
+ * The boundary itself is never reported as nested.
+ */
+export type IsInteractive<El> = (target: El, boundary: El) => boolean;
 export type CapturePointer<El> = (element: El, pointerId: number) => void;
 export type ReleasePointerCapture<El> = (
   element: El,
@@ -270,12 +271,13 @@ export interface PlatformCapabilities<El> {
   onContextMenu: OnContextMenu;
   onClick: OnClick;
   onScroll: OnScroll;
+  onLayoutChange: OnLayoutChange;
   onTouchMove: OnTouchMove;
   onWheel: OnWheel<El>;
   onKeyDown: OnKeyDown<El>;
   onKeyUp: OnKeyUp<El>;
-  closest: Closest<El>;
   contains: Contains<El>;
+  isInteractive: IsInteractive<El>;
   capturePointer: CapturePointer<El>;
   releasePointerCapture: ReleasePointerCapture<El>;
   userSelectOf: UserSelectOf<El>;

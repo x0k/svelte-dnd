@@ -5,6 +5,7 @@ import {
   createDnd,
   createDraggable,
   drag,
+  resolveTarget,
   type EntityAttachment,
   type OnPointerDown,
   type Platform,
@@ -12,7 +13,6 @@ import {
   type PointerGesture,
   type TextContentOf,
 } from '../core/index.ts';
-import { resolveTarget } from '../core/index.ts';
 import type { Rect } from '../helpers/collision.ts';
 import {
   rendererAttributes,
@@ -55,6 +55,11 @@ const rectOf = (element: ElementNode): Rect => {
   return { left: 0, top: 0, right: 1, bottom: 1, width: 1, height: 1 };
 };
 
+const isAttached = (element: ElementNode): boolean => {
+  void element;
+  return true;
+};
+
 const pointerGestureOf: PointerGestureOf<ElementNode> = (raw, element) => {
   if (!raw || typeof raw !== 'object') {
     return null;
@@ -89,7 +94,7 @@ type PointerCapabilities = Pick<
   | 'scrollBy'
   | 'scrollOffsetOf'
   | 'scrollingElement'
-  | 'closest'
+  | 'isInteractive'
   | 'contains'
   | 'capturePointer'
   | 'releasePointerCapture'
@@ -112,14 +117,14 @@ const scrollableAncestorsOf: Operation['scrollableAncestorsOf'] = () => [];
 const scrollBy: Operation['scrollBy'] = () => false;
 const scrollOffsetOf: Operation['scrollOffsetOf'] = () => ({ x: 0, y: 0 });
 const scrollingElement: Operation['scrollingElement'] = () => null;
-const closest: Operation['closest'] = () => null;
+const isInteractive: Operation['isInteractive'] = () => false;
 const capturePointer: Operation['capturePointer'] = () => {};
 const releasePointerCapture: Operation['releasePointerCapture'] = () => {};
 const userSelectOf: Operation['userSelectOf'] = () => '';
 const setUserSelect: Operation['setUserSelect'] = () => {};
 
-test('rendererCore builds the core port with required targeting', () => {
-  const platform = rendererCore(renderer, { rectOf, resolveTarget });
+test('rendererCore builds the core port', () => {
+  const platform = rendererCore(renderer, { rectOf, isAttached });
   expectTypeOf(platform.rectOf).toEqualTypeOf<(element: ElementNode) => Rect>();
   expectTypeOf(platform.isAttached).toEqualTypeOf<
     (element: ElementNode) => boolean
@@ -128,10 +133,10 @@ test('rendererCore builds the core port with required targeting', () => {
   void platform.textContentOf;
   // @ts-expect-error derived capabilities are not part of rendererCore
   void platform.attributeOf;
-  // @ts-expect-error resolveTarget is required
+  // @ts-expect-error isAttached is required
   rendererCore(renderer, { rectOf });
   // @ts-expect-error rectOf is required
-  rendererCore(renderer, { resolveTarget });
+  rendererCore(renderer, { isAttached });
 });
 
 test('derived capability builders compose only what is needed', () => {
@@ -164,7 +169,7 @@ test('derived capability builders compose only what is needed', () => {
   >();
 
   const platform = {
-    ...rendererCore(renderer, { rectOf, resolveTarget }),
+    ...rendererCore(renderer, { rectOf, isAttached }),
     ...attributes,
     ...text,
     ...traversal,
@@ -183,7 +188,7 @@ test('derived capability builders compose only what is needed', () => {
 test('onPointerDown is conditionally required', () => {
   const fromNormalizer = rendererCore(renderer, {
     rectOf,
-    resolveTarget,
+    isAttached,
     pointerGestureOf,
   });
   expectTypeOf(fromNormalizer.onPointerDown).toEqualTypeOf<
@@ -192,14 +197,14 @@ test('onPointerDown is conditionally required', () => {
 
   const fromDirect = rendererCore(renderer, {
     rectOf,
-    resolveTarget,
+    isAttached,
     onPointerDown,
   });
   expectTypeOf(fromDirect.onPointerDown).toEqualTypeOf<
     OnPointerDown<ElementNode>
   >();
 
-  const neither = rendererCore(renderer, { rectOf, resolveTarget });
+  const neither = rendererCore(renderer, { rectOf, isAttached });
   // @ts-expect-error onPointerDown is omitted unless pointerGestureOf or onPointerDown is supplied
   void neither.onPointerDown;
   expectTypeOf<
@@ -210,7 +215,7 @@ test('onPointerDown is conditionally required', () => {
   const full = {
     ...rendererCore(renderer, {
       rectOf,
-      resolveTarget,
+      isAttached,
       pointerGestureOf,
     }),
     ...rendererAttributes(renderer),
@@ -231,7 +236,7 @@ test('onPointerDown is conditionally required', () => {
     scrollBy,
     scrollOffsetOf,
     scrollingElement,
-    closest,
+    isInteractive,
     capturePointer,
     releasePointerCapture,
     userSelectOf,
@@ -257,7 +262,7 @@ test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
   // @ts-expect-error pointerGestureOf and onPointerDown cannot both be supplied
   rendererCore(renderer, {
     rectOf,
-    resolveTarget,
+    isAttached,
     pointerGestureOf,
     onPointerDown,
   });
@@ -266,10 +271,9 @@ test('pointerGestureOf and onPointerDown are mutually exclusive', () => {
 test('attachments accept non-EventTarget renderer nodes', () => {
   const platform: Platform<ElementNode> = {
     rectOf,
-    isAttached: () => true,
-    resolveTarget,
+    isAttached,
   };
-  const dnd = createDnd({ plugins: [], platform });
+  const dnd = createDnd({ resolveTarget, plugins: [], platform });
   const draggable = createDraggable(dnd, { id: 'a' });
   const attachment = drag(draggable);
   expectTypeOf(attachment).toEqualTypeOf<EntityAttachment<ElementNode>>();

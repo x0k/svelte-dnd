@@ -20,21 +20,20 @@
     rendererTraversal,
     rendererTree,
   } from '#lib/platforms/renderer.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
   import {
     clickSuppression,
-    interactiveElements as pointerInteractiveElements,
     pointerSensor,
     selectionLock,
     touchPointer,
-  } from '#lib/plugins/pointer-sensor.js';
-  import { createSortableLists } from '#lib/sortable.js';
+  } from '#lib/plugins/pointer-sensor/index.js';
+  import { createSortableLists, sortableConfig } from '#lib/sortable/index.js';
 
   import canvasRenderer, {
     capturePointer,
-    closest,
     cloneElement,
     isAttached,
+    isInteractive,
     onClick,
     onContextMenu,
     onKeyDown,
@@ -70,7 +69,6 @@
     ...rendererCore(canvasRenderer, {
       rectOf,
       isAttached,
-      resolveTarget,
       pointerGestureOf,
     }),
     ...rendererAttributes(canvasRenderer),
@@ -79,7 +77,7 @@
     ...rendererClasses(canvasRenderer),
     ...rendererTree(canvasRenderer),
     layoutRectOf: rectOf,
-    closest,
+    isInteractive,
     onPointerMove,
     onPointerUp,
     onPointerCancel,
@@ -99,13 +97,13 @@
 
   const dnd = createDnd({
     platform: canvasPlatform,
+    resolveTarget,
     itemType: itemType<Item>(),
     plugins: [
       pointerSensor({
         clickSuppression: clickSuppression(),
         touch: touchPointer(),
         lockSelection: selectionLock(),
-        isInteractive: pointerInteractiveElements(),
       }),
       ghost({ prepareClone: prepareGhostClone() }),
     ],
@@ -123,12 +121,15 @@
     ],
   });
 
-  const sortable = createSortableLists(dnd, {
-    lists: () => columns,
-    onListsChange: (next) => {
-      columns = next;
-    },
-  });
+  const sortable = createSortableLists(
+    dnd,
+    sortableConfig({
+      lists: () => columns,
+      onListsChange: (next) => {
+        columns = next;
+      },
+    })
+  );
 
   onDestroy(() => {
     sortable[Symbol.dispose]();

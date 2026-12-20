@@ -3,13 +3,13 @@
 //
 // Svelte's `Renderer` contract covers the node tree, attributes and
 // per-element listeners, but not geometry, global input, focus, scrolling
-// or selectors. Compose the platform from the core port and only the
-// operation builders your plugins need:
+// or interactive hit testing. Compose the platform from the core port and
+// only the operation builders your plugins need:
 //
 //   const platform = {
 //     ...rendererCore(renderer, {
 //       rectOf,
-//       resolveTarget,
+//       isAttached,
 //       pointerGestureOf,
 //     }),
 //     ...rendererAttributes(renderer),
@@ -34,7 +34,6 @@ import type {
   AttributeOf,
   Contains,
   DescendantsWithAttribute,
-  GenericResolveTarget,
   IsAttached,
   OnPointerDown,
   Platform,
@@ -70,19 +69,13 @@ type RendererPointerOptions<El> =
     };
 
 /**
- * Options for {@linkcode rendererCore}. `rectOf` and `resolveTarget` are
- * required: the renderer has no layout or built-in targeting strategy.
- * `isAttached` defaults to `() => true` (no detached state).
+ * Options for {@linkcode rendererCore}. The renderer supplies no layout
+ * measurement, attachment tracking (`isAttached: () => true` when it has no
+ * detached state) or targeting (`resolveTarget` belongs on `createDnd`).
  */
 export type RendererCoreOptions<N extends RendererNodes> = {
   rectOf: RectOf<N['element']>;
-  /** Defaults to `() => true` (no detached state). */
-  isAttached?: IsAttached<N['element']>;
-  /**
-   * The platform's targeting strategy; pass `resolveTarget` from
-   * `@x0k/svelte-dnd` when the generic strategy measured with `rectOf` fits.
-   */
-  resolveTarget: GenericResolveTarget<Platform<N['element']>>;
+  isAttached: IsAttached<N['element']>;
 } & RendererPointerOptions<N['element']>;
 
 type HasDefined<O, K extends PropertyKey> = K extends keyof O
@@ -99,22 +92,18 @@ type ConditionalOnPointerDown<El, O> =
       : Record<never, never>;
 
 /** The core platform returned by {@linkcode rendererCore}. */
-export type RendererCorePlatform<El, O> = Omit<
-  Platform<El>,
-  'resolveTarget'
-> & {
-  resolveTarget: GenericResolveTarget<Platform<El>>;
-} & ConditionalOnPointerDown<El, O>;
+export type RendererCorePlatform<El, O> = Platform<El> &
+  ConditionalOnPointerDown<El, O>;
 
 /** Extracts the `RendererNodes` map from a `Renderer<N>` type. */
 export type RendererNodesOf<R> =
   R extends Renderer<infer N extends RendererNodes> ? N : never;
 
 /**
- * Builds the core `Platform` port for a Svelte custom renderer: `rectOf`,
- * `isAttached` and the required `resolveTarget`, plus `onPointerDown` when
- * `pointerGestureOf` or `onPointerDown` is supplied. Add only the operation
- * builders your plugins need.
+ * Builds the core platform port for a Svelte custom renderer: `rectOf` and
+ * `isAttached`, plus `onPointerDown` when `pointerGestureOf` or
+ * `onPointerDown` is supplied. Add only the operation builders your plugins
+ * need.
  */
 export function rendererCore<
   N extends RendererNodes,
@@ -122,14 +111,15 @@ export function rendererCore<
 >(renderer: Renderer<N>, options: O): RendererCorePlatform<N['element'], O> {
   type El = N['element'];
   const nodes = renderer;
-  const { rectOf, isAttached, resolveTarget, pointerGestureOf, onPointerDown } =
-    options;
+  const { rectOf, isAttached, pointerGestureOf, onPointerDown } = options;
 
-  const platform: Platform<El> &
-    Partial<Pick<PlatformCapabilities<El>, 'onPointerDown'>> = {
+  const platform: {
+    rectOf: RectOf<El>;
+    isAttached: IsAttached<El>;
+    onPointerDown?: OnPointerDown<El>;
+  } = {
     rectOf,
-    isAttached: isAttached ?? (() => true),
-    resolveTarget,
+    isAttached,
   };
 
   let pointerDown: OnPointerDown<El> | undefined = onPointerDown;

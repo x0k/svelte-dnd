@@ -52,6 +52,13 @@ export interface PrepareGhostCloneOptions {
   zIndex?: number;
 }
 
+function defaultPrepare<Plat extends AnyPlatform>(
+  clone: PlatformElement<Plat>,
+  { platform }: GhostCloneContext<Plat>
+): Rect {
+  return platform.rectOf(clone);
+}
+
 /**
  * Creates the built-in ghost clone preparation: strips duplicated ids,
  * marks the clone `aria-hidden`, applies fixed-position sizing/styles, adds
@@ -62,8 +69,8 @@ export interface PrepareGhostCloneOptions {
 export function prepareGhostClone(
   options: PrepareGhostCloneOptions = {}
 ): GhostClonePreparer {
-  const extraClasses = options.class ?? [];
-  const zIndex = String(options.zIndex ?? 9999);
+  const classes = $derived(options.class ?? []);
+  const zIndex = $derived(String(options.zIndex ?? 9999));
   return (clone, { platform, shape }) => {
     // Strip ids from the whole subtree so the clone cannot shadow the
     // still-mounted source in label references or `#id` selectors.
@@ -86,7 +93,7 @@ export function prepareGhostClone(
       'pointer-events': 'none',
       'z-index': zIndex,
     });
-    platform.addClasses(clone, extraClasses);
+    platform.addClasses(clone, classes);
     return platform.rectOf(clone);
   };
 }
@@ -95,20 +102,18 @@ export interface GhostPluginOptions {
   /**
    * Optional clone preparation strategy (e.g. `prepareGhostClone()`), run
    * after appending the clone and returning its initial origin. Omit to
-   * append an unmodified clone, default the origin to `platform.rectOf(clone)`
-   * and keep preparation code and its attribute/class capabilities out of
-   * the bundle.
+   * append an unmodified clone and default the origin to
+   * `platform.rectOf(clone)`.
    */
   prepareClone?: GhostClonePreparer;
 }
 
 /**
  * The platform capabilities ghost requires: cloning, root lookup, style
- * mutation (for pointer-following), tree mutation and scroll subscriptions
- * (to keep the clone anchored while containing blocks scroll). Clones are
- * appended to the platform's `rootElement()`; override it to use a custom
- * portal. Passing `prepareClone` additionally requires attribute
- * traversal/write and class capabilities for the strategy.
+ * mutation (for pointer-following) and tree mutation. Clones are appended to
+ * the platform's `rootElement()`; override it to use a custom portal.
+ * Passing `prepareClone` additionally requires attribute traversal/write and
+ * class capabilities for the strategy.
  */
 export type GhostPlatform<
   Plat extends AnyPlatform,
@@ -120,7 +125,6 @@ export type GhostPlatform<
     | 'rootElement'
     | 'appendChild'
     | 'removeElement'
-    | 'onScroll'
     | 'setStyles'
     | ('prepareClone' extends keyof O
         ? | 'descendantsWithAttribute'
@@ -128,17 +132,6 @@ export type GhostPlatform<
           | 'removeAttribute'
           | 'addClasses'
         : never)
-  >;
-
-/** Internal view of the operations present at runtime (strategy-gated ones are only used through the strategy). */
-type GhostRuntimePlatform<Plat extends AnyPlatform> = GhostClonePlatform<Plat> &
-  Pick<
-    PlatformCapabilities<PlatformElement<Plat>>,
-    | 'cloneElement'
-    | 'rootElement'
-    | 'appendChild'
-    | 'removeElement'
-    | 'onScroll'
   >;
 
 /** Generic ghost plugin type (see `DndPlugin`). */
@@ -166,49 +159,24 @@ export function ghost<const O extends GhostPluginOptions>(
 export function ghost(
   options: GhostPluginOptions = {}
 ): GhostPlugin<GhostPluginOptions> {
-  const prepareClone =
-    options?.prepareClone ??
-    (<Plat extends AnyPlatform>(
-      clone: PlatformElement<Plat>,
-      { platform }: GhostCloneContext<Plat>
-    ) => platform.rectOf(clone));
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, GhostPlatform<Plat, GhostPluginOptions>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = platformOf(dnd) as unknown as GhostRuntimePlatform<Plat>;
-    const clones = new Map<
-      PointerId,
-      { clone: El; offMove: Unsubscribe; applyPosition: () => void }
-    >();
-    let offLayout: Unsubscribe | undefined;
-    let offScroll: Unsubscribe | undefined;
+    const platform = $derived(
+      platformOf(dnd) as unknown as GhostPlatform<Plat, GhostPluginOptions>
+    );
+    const prepare = $derived(options.prepareClone ?? defaultPrepare);
+    const clones = new Map<PointerId, { clone: El; offMove: Unsubscribe }>();
 
-    function reapplyAll(): void {
-      for (const entry of clones.values()) {
-        entry.applyPosition();
-      }
-    }
-
-    function startWatching(): void {
-      if (!offLayout) {
-        offLayout = subscribe(dnd, 'layoutChange', (event) => {
-          clones.get(event.op.pointerId)?.applyPosition();
-        });
-      }
-      if (!offScroll) {
-        offScroll = platform.onScroll(reapplyAll);
-      }
-    }
-
-    function stopWatching(): void {
-      if (clones.size > 0) {
+    function removeEntry(pointerId: PointerId): void {
+      const entry = clones.get(pointerId);
+      if (!entry) {
         return;
       }
-      offLayout?.();
-      offLayout = undefined;
-      offScroll?.();
-      offScroll = undefined;
+      clones.delete(pointerId);
+      entry.offMove();
+      platform.removeElement(entry.clone);
     }
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
@@ -223,25 +191,13 @@ export function ghost(
 
       const clone = platform.cloneElement(el);
       platform.appendChild(portal, clone);
-      // Fixed positioning is relative to the viewport, unless an ancestor
-      // of the portal (or the portal itself) establishes a containing
-      // block (transform, filter, contain, …). Measure the clone's origin
-      // after appending and preparing it; on every update re-measure the
-      // clone's untransformed origin so scrolling the containing block does
-      // not make the ghost drift away from the pointer.
-      let initialOrigin: Rect;
-      let baseRect: Rect;
+      let origin: Rect;
       try {
-        initialOrigin = prepareClone(clone, { platform, shape: opShape });
-        baseRect = platform.rectOf(clone);
+        origin = prepare(clone, { platform, shape: opShape });
       } catch (error) {
         platform.removeElement(clone);
         throw error;
       }
-      // Preserve any custom offset returned by the prepare strategy while
-      // tracking later layout/scroll movement of the clone's base position.
-      const originOffsetX = initialOrigin.left - baseRect.left;
-      const originOffsetY = initialOrigin.top - baseRect.top;
 
       // Keep the point where the element was grabbed under the pointer.
       const grabX = pos.initial.x - opShape.left;
@@ -251,11 +207,8 @@ export function ghost(
       let hasApplied = false;
       const applyPosition = () => {
         const current = currentPointOf(op);
-        const rect = platform.rectOf(clone);
-        const originLeft = rect.left - appliedX + originOffsetX;
-        const originTop = rect.top - appliedY + originOffsetY;
-        const nextX = current.x - grabX - originLeft;
-        const nextY = current.y - grabY - originTop;
+        const nextX = current.x - grabX - origin.left;
+        const nextY = current.y - grabY - origin.top;
         if (hasApplied && nextX === appliedX && nextY === appliedY) {
           return;
         }
@@ -273,30 +226,19 @@ export function ghost(
           applyPosition();
         }
       });
-      clones.set(op.pointerId, { clone, offMove, applyPosition });
-      startWatching();
+      clones.set(op.pointerId, { clone, offMove });
     });
 
     const offFinish = subscribe(dnd, 'finish', ({ op }) => {
-      const entry = clones.get(op.pointerId);
-      if (!entry) {
-        return;
-      }
-      clones.delete(op.pointerId);
-      entry.offMove();
-      platform.removeElement(entry.clone);
-      stopWatching();
+      removeEntry(op.pointerId);
     });
 
     return () => {
       offStart();
       offFinish();
-      for (const entry of clones.values()) {
-        entry.offMove();
-        platform.removeElement(entry.clone);
+      for (const pointerId of [...clones.keys()]) {
+        removeEntry(pointerId);
       }
-      clones.clear();
-      stopWatching();
     };
   };
 }

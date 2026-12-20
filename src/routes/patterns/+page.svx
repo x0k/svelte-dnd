@@ -50,10 +50,8 @@ For a sortable row:
 </div>
 ```
 
-Render one row per item in a keyed `{#each}`. Pass lazy readers for `locked`
-and `disabled` so state changes take effect without recreating descriptors.
-A locked item cannot be dragged but can still receive drops; a disabled item
-neither drags nor receives drops.
+Render one row per item in a keyed `{#each}`. The `locked` and `disabled`
+readers stay live, so row state can change without recreating descriptors.
 
 ## Subscriptions in Svelte
 
@@ -112,6 +110,7 @@ import {
   createDroppable,
   itemType,
   payloadOf,
+  resolveTarget,
   type Draggable,
 } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
@@ -131,7 +130,12 @@ interface Card {
 type Item = Note | Card;
 type CardDraggable = Draggable<Card, Item, typeof platform>;
 
-const dnd = createDnd({ platform, itemType: itemType<Item>(), plugins: [] });
+const dnd = createDnd({
+  platform,
+  resolveTarget,
+  itemType: itemType<Item>(),
+  plugins: [],
+});
 const cards: Card[] = [];
 
 const cardZone = createDroppable(dnd, {
@@ -156,45 +160,52 @@ on the entering move after `onEnter`, so the stored segment is current.
 **Thin drop indicators.** Many small droppables between list items work with
 the default `rectContains`. Decide the insertion index in `onDrop`.
 
-**Drop-time geometry.** `onBeforeDrop` and `onDrop` run in the same call
-stack. State changes from `onBeforeDrop` are visible to `onDrop`, but the DOM
-still has the pre-update layout until Svelte flushes. Measure and store
-geometry in `onEnter`/`onMove` if `onDrop` needs it, or call `flushSync()`
-from `svelte` before measuring. See [API reference]({resolve('/api')}) for the
-full hook order.
+**Drop-time geometry.** `onBeforeDrop` and `onDrop` run before Svelte flushes
+pending updates. State changed in `onBeforeDrop` is visible to `onDrop`, but
+DOM measurements still see the old layout; measure in `onEnter`/`onMove`, or
+call `flushSync()` from `svelte` before measuring. See
+[API reference]({resolve('/api')}) for hook order.
 
 ## Sortable bounds and fallbacks
 
 Clamp a dragged item inside a board, keep a preview when the pointer leaves
-the list, and remove it when released outside. With both `stickyTargets()`
-and `removeOnDropOut()`, drop-out wins outside list bounds, a real target hit
-wins over both, and Escape still restores the item.
+the list, and remove it when released outside. With both recipes, drop-out
+wins outside list bounds, a real target hit wins over both, and Escape still
+restores the item.
 
 ```ts
-import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
+import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
   createSortableList,
   removeOnDropOut,
+  sortableConfig,
   stickyTargets,
 } from '@x0k/svelte-dnd/sortable';
 
-const dnd = createDnd({
-  platform,
-  itemType: itemType<Item>(),
-  plugins: [pointerSensor()],
-  modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
-});
+const platform = { ...domPlatform, layoutRectOf };
 
-const sortable = createSortableList(dnd, {
+const listConfig = sortableConfig({
   items: () => items,
   onItemsChange: (next) => {
     items = next;
   },
-  sticky: stickyTargets(),
-  dropOut: removeOnDropOut(),
 });
+const sticky = stickyTargets(listConfig);
+const dropOut = removeOnDropOut(listConfig);
+
+const dnd = createDnd({
+  platform,
+  resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
+  itemType: itemType<Item>(),
+  plugins: [pointerSensor(), dropOut.plugin],
+  modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
+});
+
+const sortable = createSortableList(dnd, listConfig);
 ```
 
 ## CSS drag state
@@ -207,6 +218,7 @@ import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
 
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [pointerSensor(), dragState()],
 });
@@ -236,12 +248,4 @@ rules.
   pointer sensor's `contextmenu` handler cancels active pointer gestures only;
   keyboard drags are unaffected by `contextmenu`.
 - Operations are keyed by `PointerId`. Starting a drag for a pointer or source
-  that is already active cancels the previous operation: one active drag per
-  pointer and per source.
-- `data` is passed by reference, not cloned or frozen. Snapshot it with
-  `$state.snapshot` if you need a detached copy.
-- The `event` field is present when a sensor forwarded a native event. Pointer
-  moves and stops usually carry the triggering event (an Escape cancel from
-  the pointer sensor carries none); keyboard drop and cancel stops carry the
-  key event, while keyboard navigation moves carry none. Read
-  `currentPointOf(op)` for position.
+  that is already active cancels the previous operation.

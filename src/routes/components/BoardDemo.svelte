@@ -10,26 +10,30 @@
     isDragged,
     isOver,
     itemType,
+    resolveTarget,
   } from '#lib/core/index.js';
-  import * as platform from '#lib/platforms/dom.js';
-  import { autoscroll } from '#lib/plugins/autoscroll.js';
-  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
-  import { dragScroll } from '#lib/plugins/drag-scroll.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import { layoutRectOf } from '#lib/platforms/dom-layout.js';
+  import * as domPlatform from '#lib/platforms/dom.js';
+  import { autoscroll } from '#lib/plugins/autoscroll.svelte.js';
+  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.svelte.js';
+  import { dragScroll } from '#lib/plugins/drag-scroll.svelte.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
   import {
-    interactiveElements,
     keyboardAnnouncements,
     keyboardSensor,
     rovingFocus,
-  } from '#lib/plugins/keyboard-sensor.js';
+  } from '#lib/plugins/keyboard-sensor/index.js';
   import {
     clickSuppression,
-    interactiveElements as pointerInteractiveElements,
     pointerSensor,
     selectionLock,
     touchPointer,
-  } from '#lib/plugins/pointer-sensor.js';
-  import { createSortableLists, sortableKeyboard } from '#lib/sortable.js';
+  } from '#lib/plugins/pointer-sensor/index.js';
+  import {
+    createSortableLists,
+    sortableConfig,
+    sortableKeyboard,
+  } from '#lib/sortable/index.js';
 
   interface Item {
     id: string;
@@ -43,32 +47,7 @@
     { id: 'second', title: 'Second' },
   ];
 
-  const keyboard = sortableKeyboard();
-  const dnd = createDnd({
-    itemType: itemType<Item>(),
-    platform,
-    plugins: [
-      pointerSensor({
-        clickSuppression: clickSuppression(),
-        touch: touchPointer(),
-        lockSelection: selectionLock(),
-        isInteractive: pointerInteractiveElements(),
-      }),
-      dragScroll(),
-      dragScrollWheel(),
-      keyboardSensor({
-        navigation: keyboard,
-        roving: rovingFocus(),
-        announce: keyboardAnnouncements({
-          createAnnouncer: platform.createAnnouncer,
-        }),
-        isInteractive: interactiveElements(),
-      }),
-      ghost({ prepareClone: prepareGhostClone() }),
-      autoscroll(),
-    ],
-  });
-
+  const platform = { ...domPlatform, layoutRectOf };
   let columns = $state<Record<ColumnId, Item[]>>({
     first: [
       { id: 'item-1', label: 'Alpha' },
@@ -80,16 +59,41 @@
       { id: 'item-5', label: 'Epsilon' },
     ],
   });
-
-  // Multi-list sortable preset: live precise reorder across and within
-  // columns, with per-drag cancel restore handled by the preset.
-  const sortable = createSortableLists(dnd, {
+  const listConfig = sortableConfig({
     lists: () => columns,
     onListsChange: (next) => {
       columns = next;
     },
-    keyboard,
   });
+  const keyboard = sortableKeyboard(listConfig);
+  const dnd = createDnd({
+    resolveTarget,
+    itemType: itemType<Item>(),
+    platform,
+    plugins: [
+      keyboard.plugin,
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+      }),
+      dragScroll(),
+      dragScrollWheel(),
+      keyboardSensor({
+        navigation: keyboard.navigation,
+        roving: rovingFocus(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+      }),
+      ghost({ prepareClone: prepareGhostClone() }),
+      autoscroll(),
+    ],
+  });
+
+  // Multi-list sortable preset: live precise reorder across and within
+  // columns, with per-drag cancel restore handled by the preset.
+  const sortable = createSortableLists(dnd, listConfig);
 
   onDestroy(() => {
     sortable[Symbol.dispose]();

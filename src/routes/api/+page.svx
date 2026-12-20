@@ -16,19 +16,19 @@ adapters on [Platform]({resolve('/platform')}).
 | --- | --- |
 | `@x0k/svelte-dnd` | Core API on this page, plus `resolveTarget` and `collisions` |
 | `@x0k/svelte-dnd/platforms/dom` | DOM platform capabilities and plugin helpers |
+| `@x0k/svelte-dnd/platforms/dom-layout` | Optional DOM layout-box measurement (`layoutRectOf`) |
 | `@x0k/svelte-dnd/platforms/renderer` | Builders for custom Svelte renderer platforms |
-| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock`, `interactiveElements` |
-| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements`, `interactiveElements` |
+| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock` |
+| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements` |
 | `@x0k/svelte-dnd/plugins/ghost` | `ghost`, `prepareGhostClone` |
 | `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll`, `autoscrollSpeed` |
 | `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` |
 | `@x0k/svelte-dnd/plugins/drag-scroll-wheel` | `dragScrollWheel` |
 | `@x0k/svelte-dnd/plugins/drag-state` | `dragState` |
-| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
+| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableConfig`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
 | `@x0k/svelte-dnd/lib/collision` | `rectContains`, `rectIntersection`, `closestCenter`, `midpoint`, `insertionIndex` |
 | `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis`, `snapToGrid`, `restrictToBounds` |
 | `@x0k/svelte-dnd/lib/list` | `moveItem`, `insertItem`, `removeItem` |
-| `@x0k/svelte-dnd/internals` | Private symbols for advanced plugins; prefer the public API |
 
 ## Creating a context
 
@@ -36,7 +36,8 @@ adapters on [Platform]({resolve('/platform')}).
 
 | Option | Description |
 | --- | --- |
-| `platform` | Required. Supplies `rectOf`, `isAttached`, and `resolveTarget`. See [Platform]({resolve('/platform')}). |
+| `platform` | Supplies `rectOf` and `isAttached`. See [Platform]({resolve('/platform')}). |
+| `resolveTarget` | Chooses the current drop target. Pass `resolveTarget` from `@x0k/svelte-dnd` for the default ranking, or a custom resolver. |
 | `itemType` | Type-only helper: `itemType<Item>()` sets the payload type while the platform type is inferred. Never called at runtime. |
 | `plugins` | Plugins installed on this context, in order. Defaults to `[]`. |
 | `modifiers` | Context-level move modifiers, applied before each draggable's own modifiers. |
@@ -53,18 +54,16 @@ plugin cleanups. It is idempotent and works with `using`.
 | `operation(dnd)` | The first active operation, or `undefined`. |
 | `draggables(dnd)` | Reactive map of registered draggables by id. |
 | `droppables(dnd)` | Reactive map of registered droppables by id. |
-| `platformOf(dnd)` | The platform object passed to `createDnd`. |
+| `platformOf(dnd)` | The current platform from `createDnd`. |
 | `inspectDnd(dnd)` | Plain snapshot for logging and tests: status, operations, registered ids. |
-| `ownerOf(entity \| op)` | The context that owns an entity or operation. |
 
 ## Drag operations
 
-An operation is one active drag. `PointerId` can be a number, string, or
-symbol, so custom sensors can use whatever id they need.
+An operation is one active drag.
 
 | Function | Description |
 | --- | --- |
-| `startDrag(dnd, init)` | Start a drag with `{ pointerId, sourceId, point, shape }`. Starting a drag for a pointer or source that is already active cancels the previous drag. A `beforeStart` veto returns an inert operation without registering it. |
+| `startDrag(dnd, init)` | Start a drag with `{ pointerId, kind, sourceId, point, shape }`. Starting a drag for a pointer or source that is already active cancels the previous drag. A `beforeStart` veto returns an inert operation without registering it. |
 | `moveDrag(dnd, pointerId, point, event?)` | Move the drag. Runs modifiers, moves hooks, and target resolution. |
 | `refreshDrag(dnd, pointerId, event?)` | Re-resolve the target at the current point without moving it or rerunning modifiers. Use after layout or scroll changes under a stationary pointer. |
 | `stopDrag(dnd, pointerId, options?)` | Stop a drag. Pass `{ canceled: true }` to cancel; pass `event` to forward a native event to stop payloads. |
@@ -135,7 +134,6 @@ library call that emitted the event.
 | `finish` | `{ op, reason: 'drop' \| 'cancel', event? }` once the operation has ended. |
 | `draggable` | `{ entity, added }` when a draggable attaches or detaches. |
 | `droppable` | `{ entity, added }` when a droppable attaches or detaches. |
-| `handles` | `{ entity }` when a draggable's handle set changes. |
 
 `event` is present when a sensor forwarded a native event or when
 `moveDrag`/`refreshDrag`/`stopDrag` was given one. Pointer moves and stops
@@ -242,7 +240,10 @@ cleanups. Errors propagate to the caller of `startDrag`, `moveDrag`, or
   `start` subscriber or `onStart`), recover with `stopDrag` or dispose the
   context.
 
-Plugin factories must clean up anything they acquired before throwing, and
-returned cleanups must be idempotent and not throw. During disposal, active
-drags are canceled first, then plugin cleanups run in plugin order. A throwing
-cleanup stops the remaining teardown.
+Plugin factories must clean up anything they acquired before throwing (setup
+failure is fatal; earlier plugins are not rolled back). Returned cleanups must
+be idempotent. Disposal cancels active drags, then runs plugin cleanups and
+clears registrations; it still marks the context disposed and clears
+registrations if stopping a drag or a cleanup throws. Errors propagate. Event
+dispatch is fail-fast: the first throwing subscriber aborts dispatch and
+propagates.

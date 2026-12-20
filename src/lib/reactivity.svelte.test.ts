@@ -10,6 +10,8 @@ import {
   drop,
   elementOf,
   moveDrag,
+  platformOf,
+  resolveTarget,
   startDrag,
   status,
   stopDrag,
@@ -78,6 +80,7 @@ describe('template reactivity', () => {
 
   it('should track element attachment reactively', async () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -102,8 +105,36 @@ describe('template reactivity', () => {
     stop();
   });
 
+  it('should track context option getters reactively', async () => {
+    const first = platform;
+    const second = { ...platform };
+    let current = $state.raw<typeof platform>(first);
+    const dnd = createDnd({
+      resolveTarget,
+      plugins: [],
+      get platform() {
+        return current;
+      },
+    });
+    const seen: (typeof platform)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(platformOf(dnd));
+      });
+    });
+
+    await tick();
+    expect(seen).toEqual([first]);
+    current = second;
+    await tick();
+    expect(seen).toEqual([first, second]);
+
+    stop();
+    dnd[Symbol.dispose]();
+  });
+
   it('should keep drag actions callable from tracking contexts', async () => {
-    const dnd = createDnd({ plugins: [], platform });
+    const dnd = createDnd({ resolveTarget, plugins: [], platform });
     const draggable = createDraggable(dnd, {
       id: 'src',
       data: () => 'payload',
@@ -117,6 +148,7 @@ describe('template reactivity', () => {
         runs++;
         const op = startDrag(dnd, {
           pointerId: 1,
+          kind: 'pointer',
           sourceId: 'src',
           point: { x: 10, y: 10 },
           shape: { left: 0, top: 0, width: 50, height: 50 },

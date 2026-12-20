@@ -43,10 +43,14 @@ export default defineConfig(
     },
   },
   {
-    // Plugins (including the bundled ones) must rely on the public API
-    // only — if a plugin needs internals, the public API has a gap.
-    files: ['src/lib/plugins/**/*.ts', 'src/lib/sortable.ts'],
+    // Plugins and recipes (including the bundled ones) must rely on the
+    // public API only — if one needs internals, the public API has a gap.
+    files: ['src/lib/plugins/**/*.ts', 'src/lib/sortable/**/*.ts'],
     rules: {
+      // Plugin and recipe installation state (active pointers, clones,
+      // origins, subscriptions) is imperative and intentionally
+      // non-reactive; plain Map/Set is correct.
+      'svelte/prefer-svelte-reactivity': 'off',
       'no-restricted-imports': [
         'error',
         {

@@ -16,7 +16,7 @@ import {
 } from '@x0k/svelte-dnd/platforms/renderer';
 
 const platform = {
-  ...rendererCore(renderer, { rectOf, isAttached, resolveTarget }),
+  ...rendererCore(renderer, { rectOf, isAttached, pointerGestureOf }),
   ...rendererAttributes(renderer),
   ...rendererText(renderer),
   ...rendererTraversal(renderer),
@@ -26,4 +26,4 @@ const platform = {
 };
 ```
 
-`rendererCore(renderer, { rectOf, isAttached?, resolveTarget, pointerGestureOf?, onPointerDown? })` builds only the core port and conditional `pointerdown` bridge. `resolveTarget` is now required and the generic targeting strategy is no longer imported by the renderer module. The derived builders are `rendererAttributes` (attribute read/write), `rendererText` (`textContentOf`), `rendererTraversal` (`contains`/`descendantsWithAttribute`), `rendererClasses` (`addClasses`) and `rendererTree` (`appendChild`/`removeElement`), so unused tree capabilities stay out of renderer bundles.
+`rendererCore(renderer, { rectOf, isAttached, pointerGestureOf?, onPointerDown? })` builds only the core port and conditional `pointerdown` bridge. Targeting is configured on `createDnd({ resolveTarget })`, and the renderer module does not import the generic targeting strategy. The derived builders are `rendererAttributes` (attribute read/write), `rendererText` (`textContentOf`), `rendererTraversal` (`contains`/`descendantsWithAttribute`), `rendererClasses` (`addClasses`) and `rendererTree` (`appendChild`/`removeElement`), so unused tree capabilities stay out of renderer bundles.

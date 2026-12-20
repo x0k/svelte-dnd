@@ -1,14 +1,13 @@
 // The DOM platform adapter: one operation per export, named after the
-// `PlatformCapabilities` key it implements (see `core/platform.ts`). There is
+// platform operation type it implements (see `core/platform.ts`). There is
 // no pre-bundled platform object — compose one from the operations your
 // plugins require:
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom';
 //   createDnd({ platform, … });
 //
-// or cherry-pick the operations you use. Override
-// `resolveTarget` to customize targeting (wrap `platform.resolveTarget` or
-// use the generic `resolveTarget` from `@x0k/svelte-dnd`).
+// or cherry-pick the operations you use. Targeting is a context option
+// (`createDnd({ resolveTarget })`), not part of the platform.
 
 import {
   type ActivationGesture,
@@ -18,21 +17,21 @@ import {
   type AttributeOf,
   type CapturePointer,
   type CloneElement,
-  type Closest,
   type Contains,
   type CreateAnnouncer,
   type DescendantsWithAttribute,
   type ElementFromPoint,
   type ElementsFromPoint,
   type FocusElement,
-  type GenericResolveTarget,
   type IsAttached,
+  type IsInteractive,
   type KeyGesture,
   type KeySubscriptionOptions,
   type OnClick,
   type OnContextMenu,
   type OnKeyDown,
   type OnKeyUp,
+  type OnLayoutChange,
   type OnPointerCancel,
   type OnPointerDown,
   type OnPointerMove,
@@ -40,7 +39,6 @@ import {
   type OnScroll,
   type OnTouchMove,
   type OnWheel,
-  type Platform,
   type PointerGesture,
   type RectOf,
   type ReleasePointerCapture,
@@ -59,7 +57,6 @@ import {
   type UserSelectOf,
   type ViewportRect,
   type WheelGesture,
-  resolveTarget as genericResolveTarget,
 } from '../core/index.ts';
 
 /**
@@ -76,185 +73,6 @@ export const rectOf: RectOf<HTMLElement> = (element) =>
  */
 export const isAttached: IsAttached<HTMLElement> = (element) =>
   element.isConnected;
-
-function establishesContainingBlock(style: CSSStyleDeclaration): boolean {
-  const value = (property: string) => style.getPropertyValue(property);
-  const isSet = (property: string) => {
-    const v = value(property);
-    return v !== '' && v !== 'none';
-  };
-  const contain = value('contain');
-  const willChange = value('will-change');
-  const containerType = value('container-type');
-  return (
-    isSet('transform') ||
-    isSet('translate') ||
-    isSet('rotate') ||
-    isSet('scale') ||
-    isSet('perspective') ||
-    isSet('filter') ||
-    isSet('backdrop-filter') ||
-    /\b(?:paint|layout|strict|content)\b/.test(contain) ||
-    /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)\b/.test(
-      willChange
-    ) ||
-    value('content-visibility') === 'auto' ||
-    value('content-visibility') === 'hidden' ||
-    (containerType !== '' &&
-      containerType !== 'normal' &&
-      containerType !== 'none')
-  );
-}
-
-function layoutBoxOf(el: HTMLElement): DOMRect {
-  const html = document.documentElement;
-  let top = 0;
-  let left = 0;
-  let hasOffsetParent = false;
-  // A positioned body's own viewport rect already includes the window
-  // scroll offset; subtracting the html scroller again would double it.
-  let bodyRectIncludesWindowScroll = false;
-  for (let node: HTMLElement | null = el; node;) {
-    top += node.offsetTop;
-    left += node.offsetLeft;
-    const parent: Element | null = node.offsetParent;
-    if (!(parent instanceof HTMLElement)) {
-      break;
-    }
-    hasOffsetParent = true;
-    if (parent === document.body) {
-      if (getComputedStyle(parent).position !== 'static') {
-        const body = parent.getBoundingClientRect();
-        left += body.left;
-        top += body.top;
-        bodyRectIncludesWindowScroll = true;
-      } else {
-        left += html.offsetLeft;
-        top += html.offsetTop;
-      }
-      break;
-    }
-    left += parent.clientLeft;
-    top += parent.clientTop;
-    node = parent;
-  }
-
-  // A fixed element with no offset parent is viewport-anchored and
-  // unaffected by scrolling. A fixed element inside a transformed
-  // containing block does have an offsetParent and scrolls with it.
-  if (getComputedStyle(el).position !== 'fixed' || hasOffsetParent) {
-    const scroller = document.scrollingElement;
-    for (
-      let ancestor = el.parentElement;
-      ancestor;
-      ancestor = ancestor.parentElement
-    ) {
-      const subtractScroll =
-        ancestor === scroller
-          ? !(bodyRectIncludesWindowScroll && ancestor === html)
-          : ancestor !== html && ancestor !== document.body;
-      if (subtractScroll) {
-        left -= ancestor.scrollLeft;
-        top -= ancestor.scrollTop;
-      }
-      // Scrolling outside a fixed ancestor (including the window) does
-      // not move its descendants; an inner scroller was handled above.
-      if (getComputedStyle(ancestor).position === 'fixed') {
-        break;
-      }
-    }
-  }
-  return new DOMRect(left, top, el.offsetWidth, el.offsetHeight);
-}
-
-/**
- * Viewport rect of an element's layout box, ignoring CSS transforms and
- * clipped by clipping ancestors (`overflow` other than `visible`, from their
- * padding boxes). `getBoundingClientRect` includes in-flight FLIP/transition
- * transforms, where overlapping visual rects and phantom gaps resolve hit
- * tests to the wrong element; the layout slot is what the pointer is
- * logically over.
- *
- * Walks the transform-free `offset*` chain over offset parents (adding
- * parent borders), translates positioned bodies by their own rect, and
- * subtracts scrolling ancestors. Fixed elements ignore ancestor scrolling
- * and overflow unless a containing block (transform, filter, contain,
- * will-change, …) establishes one; absolutely positioned elements are
- * clipped only from their containing block outward. Fully clipped boxes
- * collapse to zero size. Containing-block styles on unpositioned root/body
- * are not modeled, and the viewport itself is not a clipping box.
- */
-export function layoutRectOf(el: HTMLElement): DOMRect {
-  const rect = layoutBoxOf(el);
-  const position = getComputedStyle(el).position;
-  const ancestors: HTMLElement[] = [];
-  for (
-    let ancestor = el.parentElement;
-    ancestor;
-    ancestor = ancestor.parentElement
-  ) {
-    ancestors.push(ancestor);
-  }
-
-  let clipStart = 0;
-  if (position === 'fixed') {
-    const containingBlock = ancestors.findIndex((ancestor) =>
-      establishesContainingBlock(getComputedStyle(ancestor))
-    );
-    if (containingBlock === -1) {
-      return rect;
-    }
-    clipStart = containingBlock;
-  } else if (position === 'absolute') {
-    const containingBlock = ancestors.findIndex((ancestor) => {
-      const style = getComputedStyle(ancestor);
-      return style.position !== 'static' || establishesContainingBlock(style);
-    });
-    if (containingBlock === -1) {
-      return rect;
-    }
-    clipStart = containingBlock;
-  }
-
-  const html = document.documentElement;
-  let left = rect.left;
-  let top = rect.top;
-  let right = rect.left + rect.width;
-  let bottom = rect.top + rect.height;
-  for (let i = clipStart; i < ancestors.length; i++) {
-    const ancestor = ancestors[i];
-    if (ancestor === html || ancestor === document.body) {
-      continue;
-    }
-    const style = getComputedStyle(ancestor);
-    const clipsX = style.overflowX !== 'visible';
-    const clipsY = style.overflowY !== 'visible';
-    if (
-      (!clipsX && !clipsY) ||
-      style.display === 'inline' ||
-      style.display === 'contents'
-    ) {
-      continue;
-    }
-    const box = layoutBoxOf(ancestor);
-    const clipLeft = box.left + ancestor.clientLeft;
-    const clipTop = box.top + ancestor.clientTop;
-    if (clipsX) {
-      left = Math.max(left, clipLeft);
-      right = Math.min(right, clipLeft + ancestor.clientWidth);
-    }
-    if (clipsY) {
-      top = Math.max(top, clipTop);
-      bottom = Math.min(bottom, clipTop + ancestor.clientHeight);
-    }
-  }
-  return new DOMRect(
-    left,
-    top,
-    Math.max(0, right - left),
-    Math.max(0, bottom - top)
-  );
-}
 
 function isScrollable(el: HTMLElement): boolean {
   const style = getComputedStyle(el);
@@ -436,6 +254,42 @@ export const onScroll: OnScroll = (handler) => {
     window.removeEventListener('scroll', listener, { capture: true });
 };
 
+/**
+ * Global layout-change subscription (layout-change capability): reports
+ * viewport/element resize notifications and DOM mutations under the root.
+ */
+export const onLayoutChange: OnLayoutChange = (handler) => {
+  const notify = (kind: 'resize' | 'mutation', nativeEvent: unknown): void =>
+    handler({ kind, nativeEvent });
+
+  const mutationObserver = new MutationObserver((records) =>
+    notify('mutation', records)
+  );
+  mutationObserver.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+
+  let resizeObserver: ResizeObserver | undefined;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver((entries) => notify('resize', entries));
+    resizeObserver.observe(document.documentElement);
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
+  }
+  const onResize = (event: Event) => notify('resize', event);
+  window.addEventListener('resize', onResize);
+
+  return () => {
+    mutationObserver.disconnect();
+    resizeObserver?.disconnect();
+    window.removeEventListener('resize', onResize);
+  };
+};
+
 /** Global non-passive touchmove subscription (pointer-sensor capability). */
 export const onTouchMove: OnTouchMove = (handler) => {
   const listener = (event: TouchEvent) => handler(wrapActivation(event));
@@ -489,13 +343,33 @@ export const onKeyDown: OnKeyDown<HTMLElement> = (handler, options) =>
 export const onKeyUp: OnKeyUp<HTMLElement> = (handler, options) =>
   onKey('keyup', handler, options);
 
-/** Nearest ancestor-or-self matching `selector` (pointer-sensor capability). */
-export const closest: Closest<HTMLElement> = (element, selector) =>
-  element.closest(selector) as HTMLElement | null;
-
-/** Whether `element` is inside `ancestor` (pointer-sensor capability). */
+/** Whether `element` is inside `ancestor` (shared sensor capability). */
 export const contains: Contains<HTMLElement> = (ancestor, element) =>
   ancestor.contains(element);
+
+const INTERACTIVE_SELECTOR = [
+  'button',
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'a[href]',
+  'label',
+  '[contenteditable]:not([contenteditable="false"])',
+].join(',');
+
+/**
+ * Whether `target` is inside a nested interactive control of `boundary`
+ * (sensor capability). The selector vocabulary is DOM-specific and stays in
+ * the DOM adapter; other platforms define their own interactive semantics.
+ */
+export const isInteractive: IsInteractive<HTMLElement> = (target, boundary) => {
+  const match = target.closest(INTERACTIVE_SELECTOR);
+  if (match === null || match === boundary) {
+    return false;
+  }
+  return boundary.contains(match);
+};
 
 function isMissingPointerError(error: unknown): boolean {
   return (
@@ -655,13 +529,3 @@ export const createAnnouncer: CreateAnnouncer = (): Announcer => {
     },
   };
 };
-
-/**
- * The default targeting strategy for the DOM platform (priority, then
- * detector score), measured with the context platform's `rectOf`.
- * The generic implementation lives in `core/targeting.ts` (shared with
- * `collisions()`); the cast specializes its element type here, once.
- */
-export const resolveTarget = genericResolveTarget as GenericResolveTarget<
-  Platform<HTMLElement>
->;
