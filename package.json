@@ -27,7 +27,6 @@
   "types": "./dist/core/index.d.ts",
   "svelte": "./dist/core/index.js",
   "imports": {
-    "#lib": "./src/lib/index.js",
     "#lib/*": "./src/lib/*"
   },
   "exports": {

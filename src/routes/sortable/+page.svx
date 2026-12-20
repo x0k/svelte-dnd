@@ -97,7 +97,7 @@ const dropOut = removeOnDropOut(listConfig);
 
 const dnd = createDnd({
   platform,
-  resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+  resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
   itemType: itemType<Item>(),
   plugins: [dropOut.plugin],
 });
@@ -113,12 +113,13 @@ const sortable = createSortableList(dnd, listConfig);
   drag.
 - **`removeOnDropOut(config)`** returns `{ resolveTarget, plugin }`. The
   resolver targets the source item when a non-canceled release lands outside
-  every list's measured bounds and no real target is hit; the plugin removes
-  it on drop. Explicit cancel still restores it. The source item's droppable
-  must be attached.
+  every list's measured bounds and the wrapped resolver returns no target; the
+  plugin removes it on drop. Explicit cancel still restores it. The source
+  item's droppable must be attached.
 
-Real target hits always win over both fallbacks; `removeOnDropOut` wins outside
-list bounds. Neither applies to keyboard drags.
+A wrapped resolver's target always wins. Wrap `removeOnDropOut` closest to the
+base resolver and `stickyTargets` outside it so drop-out beats sticky
+retention while real targets beat both. Neither applies to keyboard drags.
 
 Both recipes take the same `sortableConfig()` as the sortable preset so
 removed items and lists invalidate retention checks. `removeOnDropOut`

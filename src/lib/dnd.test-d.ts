@@ -397,7 +397,7 @@ test('createDnd type inference', () => {
   expectTypeOf(sticky).toEqualTypeOf<StickyRecipe>();
   expectTypeOf(dropOut).toEqualTypeOf<DropOutRecipe>();
   createDnd({
-    resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+    resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
     platform,
     itemType: itemType<Item>(),
     plugins: [dropOut.plugin],

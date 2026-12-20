@@ -1,6 +1,5 @@
 import {
   accepts,
-  collisions,
   draggables,
   droppables,
   elementOf,
@@ -52,6 +51,9 @@ export interface DropOutRecipe {
  */
 export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
   const state = sortableConfigState(config);
+  // Operations currently targeting the drop-out fallback rather than a
+  // target chosen by the wrapped resolver.
+  const dropOutOps = new WeakSet<object>();
 
   function removeSource(sourceId: string): void {
     const lists = state.readLists();
@@ -81,17 +83,21 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
       base: TargetResolver<Data, LayoutPlatform<Plat>>
     ): TargetResolver<Data, LayoutPlatform<Plat>> {
       return (dnd, op) => {
-        if (isDropOut(dnd, op) && collisions(dnd, op).length === 0) {
-          const source = draggables(dnd).get(op.sourceId);
-          const sourceDroppable = droppables(dnd).get(
-            itemDroppableId(op.sourceId)
-          );
-          if (source && sourceDroppable && accepts(sourceDroppable, source)) {
-            return sourceDroppable;
-          }
-          return undefined;
+        const target = base(dnd, op);
+        if (target || !isDropOut(dnd, op)) {
+          dropOutOps.delete(op);
+          return target;
         }
-        return base(dnd, op);
+        const source = draggables(dnd).get(op.sourceId);
+        const sourceDroppable = droppables(dnd).get(
+          itemDroppableId(op.sourceId)
+        );
+        if (source && sourceDroppable && accepts(sourceDroppable, source)) {
+          dropOutOps.add(op);
+          return sourceDroppable;
+        }
+        dropOutOps.delete(op);
+        return undefined;
       };
     },
     plugin: <Data, Plat extends AnyPlatform>(
@@ -99,9 +105,8 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
     ): Unsubscribe => {
       const offDrop = subscribe(dnd, 'drop', ({ op }) => {
         if (
-          targetIdOf(op) === itemDroppableId(op.sourceId) &&
-          isDropOut(dnd, op) &&
-          collisions(dnd, op).length === 0
+          dropOutOps.has(op) &&
+          targetIdOf(op) === itemDroppableId(op.sourceId)
         ) {
           removeSource(op.sourceId);
         }

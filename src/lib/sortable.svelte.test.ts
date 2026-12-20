@@ -5,6 +5,7 @@ import {
   createDroppable,
   currentPointOf,
   elementOf,
+  droppables,
   payloadOf,
   drag,
   drop,
@@ -168,7 +169,7 @@ describe('sortable (explicit drag kind)', () => {
     const sticky = stickyTargets(listConfig);
     const dropOut = removeOnDropOut(listConfig);
     const dnd = createDnd({
-      resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+      resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
       itemType: itemType<Item>(),
       plugins: [dropOut.plugin],
       platform,
@@ -2157,7 +2158,7 @@ describe('sortable (remove on drop out)', () => {
     const sticky = stickyTargets(listOptions);
     const dropOut = removeOnDropOut(listOptions);
     const dnd = createDnd({
-      resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+      resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
       itemType: itemType<Item>(),
       plugins: [dropOut.plugin],
       platform,
@@ -2254,6 +2255,63 @@ describe('sortable (remove on drop out)', () => {
     for (const cleanup of cleanups) cleanup();
     sortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
+  });
+
+  it('respects a custom base resolver target that default collisions do not produce', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const listOptions = sortableConfig({
+      items: () => items,
+      onItemsChange: (next: Item[]) => {
+        items = next;
+      },
+    });
+    const dropOut = removeOnDropOut(listOptions);
+    const dnd = createDnd({
+      resolveTarget: dropOut.resolveTarget((dnd, op) =>
+        currentPointOf(op).x > 400
+          ? droppables(dnd).get('zone')
+          : resolveTarget(dnd, op)
+      ),
+      itemType: itemType<Item>(),
+      plugins: [dropOut.plugin],
+      platform,
+    });
+    const sortable = createSortableList(dnd, listOptions);
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+    // Off the default collision area so only the custom resolver selects it.
+    const { el: zoneEl } = box(
+      document.body,
+      'position:absolute;left:1000px;top:1000px;width:50px;height:50px;'
+    );
+    let zoneDrops = 0;
+    const zone = createDroppable(dnd, {
+      id: 'zone',
+      onDrop: () => zoneDrops++,
+    });
+    cleanups.push(drop(zone)(zoneEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 500, y: 500 });
+    expect(targetIdOf(operation(dnd)!)).toBe('zone');
+    stopDrag(dnd, 1);
+    expect(zoneDrops).toBe(1);
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
   });
 });
 
