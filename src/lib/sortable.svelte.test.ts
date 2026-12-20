@@ -106,6 +106,7 @@ describe('sortable (single list)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -152,6 +153,93 @@ describe('sortable (single list)', () => {
       cleanup();
     }
     dnd[Symbol.dispose]();
+  });
+});
+
+describe('sortable (explicit drag kind)', () => {
+  function setup() {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const listConfig = sortableConfig({
+      items: () => items,
+      onItemsChange: (next: Item[]) => {
+        items = next;
+      },
+    });
+    const sticky = stickyTargets(listConfig);
+    const dropOut = removeOnDropOut(listConfig);
+    const dnd = createDnd({
+      resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+      itemType: itemType<Item>(),
+      plugins: [dropOut.plugin],
+      platform,
+    });
+    const sortable = createSortableList(dnd, listConfig);
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+    return {
+      dnd,
+      sortable,
+      cleanups,
+      current: () => items,
+    };
+  }
+
+  it('applies pointer geometry to a custom string pointer id', () => {
+    const { dnd, sortable, cleanups, current } = setup();
+    const pointerId = 'custom-pointer';
+
+    startDrag(dnd, {
+      pointerId,
+      kind: 'pointer',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, pointerId, { x: 10, y: 160 });
+    expect(ids(current())).toEqual(['b', 'c', 'a']);
+
+    // Sticky retains the target just outside the items; drop-out then
+    // replaces it with the source item outside the measured list.
+    moveDrag(dnd, pointerId, { x: 10, y: 195 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
+    moveDrag(dnd, pointerId, { x: 500, y: 500 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
+    stopDrag(dnd, pointerId);
+    expect(ids(current())).toEqual(['b', 'c']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('ignores pointer geometry for non-pointer kinds', () => {
+    const { dnd, sortable, cleanups, current } = setup();
+    const pointerId = 'programmatic-drag';
+
+    startDrag(dnd, {
+      pointerId,
+      kind: 'programmatic',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, pointerId, { x: 10, y: 160 });
+    expect(ids(current())).toEqual(['a', 'b', 'c']);
+
+    moveDrag(dnd, pointerId, { x: 500, y: 500 });
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    stopDrag(dnd, pointerId, { canceled: true });
+    expect(ids(current())).toEqual(['a', 'b', 'c']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
   });
 });
 
@@ -205,6 +293,7 @@ describe('sortable (multi list)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1044,6 +1133,7 @@ describe('sortable keyboard navigation', () => {
     // places a after b along the horizontal axis.
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1147,6 +1237,7 @@ describe('sortable (removed item)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1226,6 +1317,7 @@ describe('sortable clipping', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1277,6 +1369,7 @@ describe('sortable (horizontal axis)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1334,6 +1427,7 @@ describe('sortable (live: false)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1406,6 +1500,7 @@ describe('sortable (multi list, transfer then reorder)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1471,6 +1566,7 @@ describe('sortable (cancel interactions)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1514,6 +1610,7 @@ describe('sortable (cancel interactions)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1570,6 +1667,7 @@ describe('sortable (cancel interactions)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1630,6 +1728,7 @@ describe('sortable (sticky targets)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1679,6 +1778,7 @@ describe('sortable (sticky targets)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1696,6 +1796,7 @@ describe('sortable (sticky targets)', () => {
     // Explicit cancel always restores the original slot.
     startDrag(dnd, {
       pointerId: 2,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1745,6 +1846,7 @@ describe('sortable (sticky targets)', () => {
     const start = (pointerId: number) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId: 'c',
         point: { x: 10, y: 130 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1816,6 +1918,7 @@ describe('sortable (sticky targets)', () => {
     const start = (pointerId: number) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId: 'c',
         point: { x: 10, y: 130 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1904,6 +2007,7 @@ describe('sortable (sticky targets)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2010,6 +2114,7 @@ describe('sortable (remove on drop out)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2025,6 +2130,7 @@ describe('sortable (remove on drop out)', () => {
     // Explicit cancellation outside every list restores the item.
     startDrag(dnd, {
       pointerId: 2,
+      kind: 'pointer',
       sourceId: 'b',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2068,6 +2174,7 @@ describe('sortable (remove on drop out)', () => {
 
     startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2083,6 +2190,7 @@ describe('sortable (remove on drop out)', () => {
 
     startDrag(dnd, {
       pointerId: 2,
+      kind: 'pointer',
       sourceId: 'b',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2130,6 +2238,7 @@ describe('sortable (remove on drop out)', () => {
 
     const op = startDrag(dnd, {
       pointerId: 1,
+      kind: 'pointer',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2220,6 +2329,7 @@ describe('sortable (locked and disabled items)', () => {
     const start = (pointerId: number, sourceId: string) =>
       startDrag(dnd, {
         pointerId,
+        kind: 'pointer',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },

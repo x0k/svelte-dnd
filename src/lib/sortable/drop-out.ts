@@ -18,7 +18,7 @@ import {
 import type { Rect } from '../helpers/collision.ts';
 import type { Identified } from '../helpers/list.ts';
 import { removeItem } from '../helpers/list.ts';
-import { isPointerId, itemDroppableId, listDroppableId } from './ids.ts';
+import { itemDroppableId, listDroppableId } from './ids.ts';
 import type { LayoutPlatform } from './preset.svelte.ts';
 import {
   sortableConfigState,
@@ -73,7 +73,7 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
     dnd: Dnd<Data, LayoutPlatform<Plat>>,
     op: DragOperation<Data, LayoutPlatform<Plat>>
   ): boolean {
-    return isPointerId(op.pointerId) && !isWithinListBounds(dnd, state, op);
+    return op.kind === 'pointer' && !isWithinListBounds(dnd, state, op);
   }
 
   return {

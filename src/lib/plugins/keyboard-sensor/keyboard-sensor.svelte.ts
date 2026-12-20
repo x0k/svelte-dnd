@@ -531,6 +531,7 @@ export function keyboardSensor(
         roving?.remember({ id: draggable.id });
         const op = startDrag(dnd, {
           pointerId,
+          kind: 'keyboard',
           sourceId: draggable.id,
           point,
           shape: {

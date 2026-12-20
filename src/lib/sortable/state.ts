@@ -55,7 +55,8 @@ export type SortableRecipeOptions =
   | SortableSingleOptions<Identified<string>>
   | SortableMultiOptions<SortableListsRecord>;
 
-declare const sortableConfigBrand: unique symbol;
+/** Type-only brand erased at runtime, matching `core/internals.ts`. */
+declare const SORTABLE_CONFIG_BRAND: unique symbol;
 
 /**
  * Shared configuration created by `sortableConfig()`. Pass the same config
@@ -64,7 +65,7 @@ declare const sortableConfigBrand: unique symbol;
  */
 export interface SortableConfigBase {
   /** @internal Brands configs created by `sortableConfig()`. */
-  readonly [sortableConfigBrand]: true;
+  readonly [SORTABLE_CONFIG_BRAND]: true;
   /** Which factory mode created this config. */
   readonly kind: 'single' | 'multi';
   /** Current list layout axis, read reactively. */
@@ -89,8 +90,23 @@ export interface SortableConfigState {
   isDisabledForList(listId: string): boolean;
 }
 
-type SortableSingleConfigInternal = SortableSingleConfig & SortableConfigState;
-type SortableMultiConfigInternal = SortableMultiConfig & SortableConfigState;
+type SortableSingleConfigRuntime = Omit<
+  SortableSingleConfig,
+  typeof SORTABLE_CONFIG_BRAND
+> &
+  SortableConfigState;
+type SortableMultiConfigRuntime = Omit<
+  SortableMultiConfig,
+  typeof SORTABLE_CONFIG_BRAND
+> &
+  SortableConfigState;
+
+/** Type-only brand cast, mirroring the opaque-record accessors in core. */
+function asSortableConfig<Config extends SortableConfig>(
+  config: Omit<Config, typeof SORTABLE_CONFIG_BRAND> & SortableConfigState
+): Config {
+  return config as unknown as Config;
+}
 
 /**
  * Creates the shared list configuration for a sortable preset and its
@@ -109,8 +125,7 @@ export function sortableConfig(
   options: SortableRecipeOptions & SortableConfigOptions
 ): SortableConfig {
   if ('items' in options) {
-    const config: SortableSingleConfigInternal = {
-      [sortableConfigBrand]: true,
+    const config: SortableSingleConfigRuntime = {
       kind: 'single',
       get axis() {
         return options.axis ?? 'y';
@@ -124,10 +139,9 @@ export function sortableConfig(
       },
       isDisabledForList: (listId) => options.disabled?.(listId) ?? false,
     };
-    return config;
+    return asSortableConfig<SortableSingleConfig>(config);
   }
-  const config: SortableMultiConfigInternal = {
-    [sortableConfigBrand]: true,
+  const config: SortableMultiConfigRuntime = {
     kind: 'multi',
     get axis() {
       return options.axis ?? 'y';
@@ -141,7 +155,7 @@ export function sortableConfig(
     },
     isDisabledForList: (listId) => options.disabled?.(listId) ?? false,
   };
-  return config;
+  return asSortableConfig<SortableMultiConfig>(config);
 }
 
 /** Internal state accessor for recipes and the sortable preset. */

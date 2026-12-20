@@ -59,12 +59,11 @@ plugin cleanups. It is idempotent and works with `using`.
 
 ## Drag operations
 
-An operation is one active drag. `PointerId` can be a number, string, or
-symbol, so custom sensors can use whatever id they need.
+An operation is one active drag.
 
 | Function | Description |
 | --- | --- |
-| `startDrag(dnd, init)` | Start a drag with `{ pointerId, sourceId, point, shape }`. Starting a drag for a pointer or source that is already active cancels the previous drag. A `beforeStart` veto returns an inert operation without registering it. |
+| `startDrag(dnd, init)` | Start a drag with `{ pointerId, kind, sourceId, point, shape }`. Starting a drag for a pointer or source that is already active cancels the previous drag. A `beforeStart` veto returns an inert operation without registering it. |
 | `moveDrag(dnd, pointerId, point, event?)` | Move the drag. Runs modifiers, moves hooks, and target resolution. |
 | `refreshDrag(dnd, pointerId, event?)` | Re-resolve the target at the current point without moving it or rerunning modifiers. Use after layout or scroll changes under a stationary pointer. |
 | `stopDrag(dnd, pointerId, options?)` | Stop a drag. Pass `{ canceled: true }` to cancel; pass `event` to forward a native event to stop payloads. |

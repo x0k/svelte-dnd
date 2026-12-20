@@ -8,6 +8,7 @@ import {
   type DND_BRAND,
 } from './internals.ts';
 import type {
+  DragKind,
   DragOperation,
   PointerId,
   StopReason,
@@ -118,6 +119,7 @@ export interface DndSnapshot {
   status: DragStatus;
   operations: {
     pointerId: PointerId;
+    kind: DragKind;
     sourceId: string;
     targetId: string | undefined;
     current: Point;
@@ -248,6 +250,7 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
       const opState = asOperation(op).state;
       return {
         pointerId: op.pointerId,
+        kind: op.kind,
         sourceId: op.sourceId,
         targetId: opState.targetId,
         current: { ...opState.current },

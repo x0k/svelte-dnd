@@ -44,6 +44,13 @@ export interface OperationState {
 }
 
 /**
+ * What drives a drag operation. Pointer-driven drags use pointer geometry
+ * (midpoint placement, sticky/drop-out retention); keyboard and programmatic
+ * drags use their own navigation or hooks.
+ */
+export type DragKind = 'pointer' | 'keyboard' | 'programmatic';
+
+/**
  * Identity key for an active drag operation: the platform pointer id
  * (number), or any collision-free value (e.g. a symbol) for other sensors.
  */
@@ -51,6 +58,7 @@ export type PointerId = number | string | symbol;
 
 export interface DragOperation<Data, Plat extends AnyPlatform> {
   readonly pointerId: PointerId;
+  readonly kind: DragKind;
   readonly sourceId: string;
   /** Type-only sentinel carrying the context types; never present at runtime. */
   readonly [OPERATION_BRAND]: RecordBrand<Data, Plat>;
@@ -60,6 +68,7 @@ export interface DragOperation<Data, Plat extends AnyPlatform> {
 
 export interface StartOperationInit {
   pointerId: PointerId;
+  kind: DragKind;
   sourceId: string;
   point: Point;
   shape: Shape;
@@ -110,6 +119,7 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   Plat
 > {
   readonly pointerId: PointerId;
+  readonly kind: DragKind;
   readonly sourceId: string;
   declare readonly [OPERATION_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
@@ -117,6 +127,7 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
 
   constructor(state: DndRuntime<Data, Plat>, init: StartOperationInit) {
     this.pointerId = init.pointerId;
+    this.kind = init.kind;
     this.sourceId = init.sourceId;
     this.#owner = state;
     this.#state = new OperationStateImpl(init.point, init.shape);

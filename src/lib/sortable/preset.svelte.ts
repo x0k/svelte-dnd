@@ -31,7 +31,6 @@ import {
   type Identified,
 } from '../helpers/list.ts';
 import {
-  isPointerId,
   locateItem,
   itemDroppableId,
   listDroppableId,
@@ -409,7 +408,7 @@ function createSortableCore<
     }
   });
   const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
-    if (!live || targetId !== undefined || !isPointerId(op.pointerId)) {
+    if (!live || targetId !== undefined || op.kind !== 'pointer') {
       return;
     }
     const origin = origins.get(op.pointerId);
@@ -451,7 +450,7 @@ function createSortableCore<
       // onMove only: moveDrag also fires onMove after onEnter, and placing
       // twice in one synchronous stack would read misaligned DOM/state.
       onMove: ({ draggable: dragged, op }) => {
-        if (!isPointerId(op.pointerId)) {
+        if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
@@ -461,7 +460,7 @@ function createSortableCore<
         }
       },
       onDrop: ({ draggable: dragged, op }) => {
-        if (!isPointerId(op.pointerId)) {
+        if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
@@ -482,7 +481,7 @@ function createSortableCore<
       priority: 1,
       detect: normalDetect,
       onMove: ({ draggable: dragged, op }) => {
-        if (!isPointerId(op.pointerId)) {
+        if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
@@ -492,7 +491,7 @@ function createSortableCore<
         }
       },
       onDrop: ({ draggable: dragged, op }) => {
-        if (!isPointerId(op.pointerId)) {
+        if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);

@@ -148,6 +148,7 @@ describe('template reactivity', () => {
         runs++;
         const op = startDrag(dnd, {
           pointerId: 1,
+          kind: 'pointer',
           sourceId: 'src',
           point: { x: 10, y: 10 },
           shape: { left: 0, top: 0, width: 50, height: 50 },

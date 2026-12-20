@@ -1,4 +1,3 @@
-import type { PointerId } from '../core/index.ts';
 import type { Identified } from '../helpers/list.ts';
 
 export const SINGLE_LIST = '';
@@ -35,12 +34,4 @@ export function locateItem<Item extends Identified<string>>(
     }
   }
   return undefined;
-}
-
-/**
- * Pointer geometry placement applies to numeric pointer ids; keyboard sensor
- * drags use a symbol pointer id and other sensors may use strings.
- */
-export function isPointerId(pointerId: PointerId): boolean {
-  return typeof pointerId === 'number';
 }

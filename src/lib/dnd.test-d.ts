@@ -12,9 +12,11 @@ import {
   platformOf,
   refreshDrag,
   resolveTarget,
+  startDrag,
   subscribe,
   type Dnd,
   type DndPlugin,
+  type DragKind,
   type Draggable,
   type DraggableOptions,
   type Droppable,
@@ -859,6 +861,33 @@ test('createDnd type inference', () => {
       },
     })
   );
+});
+
+test('drag kind type inference', () => {
+  const dnd = createDnd({ resolveTarget, platform, plugins: [] });
+  const op = startDrag(dnd, {
+    pointerId: 'custom-pointer',
+    kind: 'pointer',
+    sourceId: 'src',
+    point: { x: 0, y: 0 },
+    shape: { left: 0, top: 0, width: 10, height: 10 },
+  });
+  expectTypeOf(op.kind).toEqualTypeOf<DragKind>();
+  // @ts-expect-error kind is required
+  startDrag(dnd, {
+    pointerId: 1,
+    sourceId: 'src',
+    point: { x: 0, y: 0 },
+    shape: { left: 0, top: 0, width: 10, height: 10 },
+  });
+  startDrag(dnd, {
+    pointerId: 1,
+    // @ts-expect-error kind must be pointer, keyboard, or programmatic
+    kind: 'mouse',
+    sourceId: 'src',
+    point: { x: 0, y: 0 },
+    shape: { left: 0, top: 0, width: 10, height: 10 },
+  });
 });
 
 test('drop data typing follows payload optionality', () => {

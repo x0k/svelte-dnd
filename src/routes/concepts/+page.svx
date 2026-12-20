@@ -74,7 +74,8 @@ if you need a detached copy.
 Each active drag is an operation keyed by `PointerId` (a number, string, or
 symbol). `operation(dnd)` returns the first one; `operations(dnd)` returns
 all of them. The pointer sensor tracks multiple pointers; keyboard drags use
-a private symbol id.
+a private symbol id. `op.kind` reports `'pointer'`, `'keyboard'`, or
+`'programmatic'`; sortable pointer geometry applies only to `'pointer'`.
 
 Read operation state with:
 
@@ -102,6 +103,6 @@ you import only when needed. See
 ## Opaque records
 
 `Dnd`, `Draggable`, `Droppable`, and `DragOperation` expose no public state
-besides identity fields such as `id`, `pointerId`, and `sourceId`. State is
+besides identity fields (`id`, `pointerId`, `sourceId`) and `kind`. State is
 read and updated only through the functions in the
 [API reference]({resolve('/api')}).

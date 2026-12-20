@@ -9,7 +9,7 @@ import {
   type TargetResolver,
 } from '../core/index.ts';
 import type { Identified } from '../helpers/list.ts';
-import { ITEM_PREFIX, LIST_PREFIX, isPointerId, locateItem } from './ids.ts';
+import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.ts';
 import { sortableConfigState, type SortableConfig } from './state.ts';
 
 /** Sticky-target recipe created by `stickyTargets(config)`; wrap a resolver. */
@@ -36,7 +36,7 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         Droppable<Data, Data, Plat>
       >();
       return (dnd, op) => {
-        if (!isPointerId(op.pointerId)) {
+        if (op.kind !== 'pointer') {
           return base(dnd, op);
         }
         const target = base(dnd, op);
