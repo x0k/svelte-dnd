@@ -9,6 +9,9 @@ previews, CSS state attributes, drag scrolling, and autoscroll. Each plugin
 has its own subpath, so importing only what you use keeps the rest out of
 your bundle.
 
+Plugin and strategy options are reactive, values updates without recreating the plugin;
+Strategy objects passed to sensors are resolved when the sensor is installed.
+
 A typical setup starts with a pointer sensor, maybe a ghost preview and
 autoscroll:
 
@@ -55,7 +58,6 @@ menu.
 | `clickSuppression` | none | Strategy that suppresses the click following a pointerup release. Pass `clickSuppression()`. |
 | `touch` | none | Strategy that enables touch dragging. Pass `touchPointer()`. Without it, touch pointerdowns are ignored. |
 | `lockSelection` | none | Strategy that disables text selection while bound. Pass `selectionLock()`. |
-| `isInteractive` | none | Strategy that ignores presses on nested controls. Pass `interactiveElements()`. |
 
 ### Pointer strategies
 
@@ -78,11 +80,11 @@ scrolling to the browser. `touch-action` is never modified.
 handles while attached. On detach it restores the previous value only when
 the current value is still `none`, so changes made by your app are kept.
 
-**`interactiveElements({ selectors? })`** — ignores presses that start inside
-nested interactive controls. Form controls and editable content are always
-blocked. The default selectors also block buttons, links, and labels; pass
-`selectors` to replace that additional list, or `selectors: []` to keep only
-the always-blocked controls.
+Presses that start inside nested interactive controls do not begin a drag.
+The platform's `isInteractive` capability reports those controls, so the
+definition stays with the platform: the DOM platform covers buttons, form
+controls, links, labels, and editable content, while custom platforms define
+their own predicate.
 
 When the draggable has handles, the matched handle is the boundary: an
 interactive handle can start a drag, while controls nested inside it stay
@@ -117,7 +119,10 @@ source, because a plain draggable and a sortable list need different keys.
 | `trigger` | `'space_or_enter'` | Key(s) that pick up and drop: `'space'`, `'enter'`, or `'space_or_enter'`. Escape always cancels. |
 | `roving` | none | Roving tabindex strategy for structured groups. Pass `rovingFocus()`. |
 | `announce` | none | Screen-reader announcements. Pass `keyboardAnnouncements({ createAnnouncer })`. |
-| `isInteractive` | none | Keeps key presses inside nested controls theirs. Pass `interactiveElements()`. |
+
+Key presses inside nested interactive controls, as reported by the platform's
+`isInteractive` capability, stay theirs for both pickup and idle roving
+navigation.
 
 The sensor makes bound draggables focusable by adding `tabindex="0"` when
 needed. On pickup it focuses the dragged element and keeps the drag driven by
@@ -131,7 +136,10 @@ keys. Each press moves by `step` pixels (default `24`; hold Shift for 4×).
 Use it when draggables can be dropped at any pointer position.
 
 ```ts
-import { keyboardSensor, pointerNavigation } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
+import {
+  keyboardSensor,
+  pointerNavigation,
+} from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 
 keyboardSensor({ navigation: pointerNavigation() });
 ```
@@ -146,6 +154,10 @@ A draggable whose navigation source returns no navigation for it is not
 keyboard-draggable.
 
 ### Optional keyboard features
+
+The keyboard helpers are exported alongside `keyboardSensor` from
+`@x0k/svelte-dnd/plugins/keyboard-sensor`. Their implementations live in
+separate modules, so unused helpers are tree-shaken.
 
 **`rovingFocus()`** — adds one tab stop per navigation group: one item gets
 `tabindex="0"`, the rest get `-1`. While idle, arrows move focus within the
@@ -172,11 +184,6 @@ keyboardAnnouncements({
 Labels come from the element's `aria-label` or text content, falling back to
 the id. Omitting `announce` creates no live region.
 
-**`interactiveElements({ selectors? })`** — keeps key presses inside nested
-controls theirs, both for pickup and for idle roving navigation. The default
-selectors cover buttons, form controls, links, labels, and editable content.
-Pass `selectors` to replace them, or `selectors: []` to disable filtering.
-
 ## Ghost
 
 Use `ghost()` to show a clone of the dragged item following the pointer.
@@ -195,9 +202,8 @@ offset, and removed on finish or disposal.
 strategy. It removes duplicate ids from the clone subtree, marks the clone
 `aria-hidden`, applies fixed positioning and the source shape's width/height,
 sets `pointer-events: none`, adds optional classes, and applies `zIndex`
-(default `9999`). It returns the measured clone rect, which keeps pointer
-tracking correct when the portal sits inside a transformed or filtered
-container.
+(default `9999`). It returns the measured clone rect as the initial origin
+used for pointer translation.
 
 `class` takes an array of class names. To customize preparation, pass your
 own `(clone, { platform, shape }) => Rect` function. If it throws, the plugin
@@ -258,7 +264,7 @@ own subscriptions. It writes attributes on the source and current target:
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `sourceAttribute` | `'data-drag-state'` | Attribute written on the active source element. Must differ from `targetAttribute`. |
+| `sourceAttribute` | `'data-drag-state'` | Attribute written on the active source element. |
 | `targetAttribute` | `'data-drop-state'` | Attribute written on the current target element. |
 | `dragging` | `'dragging'` | Source value while the drag is active. |
 | `dropping` | `'dropping'` | Source value while a drop is being delivered. |
@@ -267,11 +273,8 @@ own subscriptions. It writes attributes on the source and current target:
 
 Previous values are restored when the operation ends or the plugin is
 disposed. If your app changed the attribute while active, that change is
-kept. Shared elements are reference-counted across concurrent drags. Values
-are present during `start`, `move`, `over`, `beforeDrop`, `drop`, and `cancel`
-handlers and restored before `finish` handlers run. Attribute names and
-values must be non-empty strings, and the two attribute names must differ;
-invalid options throw in development.
+kept. Values are present during `start`, `move`, `over`, `beforeDrop`,
+`drop`, and `cancel` handlers and restored before `finish` handlers run.
 
 ```css
 [data-drag-state='dragging'] {

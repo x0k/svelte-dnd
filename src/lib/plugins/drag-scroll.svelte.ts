@@ -35,7 +35,7 @@ export function dragScroll(): DragScrollPlugin {
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, DragScrollPlatform<Plat>>
   ): Unsubscribe => {
-    const platform = platformOf(dnd);
+    const platform = $derived(platformOf(dnd));
     const activePointers = new Set<PointerId>();
     let offScroll: Unsubscribe | undefined;
     let scrollRafId = 0;

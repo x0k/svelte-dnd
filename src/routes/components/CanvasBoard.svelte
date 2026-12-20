@@ -20,21 +20,20 @@
     rendererTraversal,
     rendererTree,
   } from '#lib/platforms/renderer.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
   import {
     clickSuppression,
-    interactiveElements as pointerInteractiveElements,
     pointerSensor,
     selectionLock,
     touchPointer,
-  } from '#lib/plugins/pointer-sensor.js';
+  } from '#lib/plugins/pointer-sensor/index.js';
   import { createSortableLists } from '#lib/sortable.js';
 
   import canvasRenderer, {
     capturePointer,
-    closest,
     cloneElement,
     isAttached,
+    isInteractive,
     onClick,
     onContextMenu,
     onKeyDown,
@@ -78,7 +77,7 @@
     ...rendererClasses(canvasRenderer),
     ...rendererTree(canvasRenderer),
     layoutRectOf: rectOf,
-    closest,
+    isInteractive,
     onPointerMove,
     onPointerUp,
     onPointerCancel,
@@ -105,7 +104,6 @@
         clickSuppression: clickSuppression(),
         touch: touchPointer(),
         lockSelection: selectionLock(),
-        isInteractive: pointerInteractiveElements(),
       }),
       ghost({ prepareClone: prepareGhostClone() }),
     ],

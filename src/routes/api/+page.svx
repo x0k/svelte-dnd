@@ -18,8 +18,8 @@ adapters on [Platform]({resolve('/platform')}).
 | `@x0k/svelte-dnd/platforms/dom` | DOM platform capabilities and plugin helpers |
 | `@x0k/svelte-dnd/platforms/dom-layout` | Optional DOM layout-box measurement (`layoutRectOf`) |
 | `@x0k/svelte-dnd/platforms/renderer` | Builders for custom Svelte renderer platforms |
-| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock`, `interactiveElements` |
-| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements`, `interactiveElements` |
+| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock` |
+| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements` |
 | `@x0k/svelte-dnd/plugins/ghost` | `ghost`, `prepareGhostClone` |
 | `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll`, `autoscrollSpeed` |
 | `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` |

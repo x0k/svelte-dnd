@@ -17,7 +17,6 @@ import {
   type AttributeOf,
   type CapturePointer,
   type CloneElement,
-  type Closest,
   type Contains,
   type CreateAnnouncer,
   type DescendantsWithAttribute,
@@ -25,6 +24,7 @@ import {
   type ElementsFromPoint,
   type FocusElement,
   type IsAttached,
+  type IsInteractive,
   type KeyGesture,
   type KeySubscriptionOptions,
   type OnClick,
@@ -306,13 +306,33 @@ export const onKeyDown: OnKeyDown<HTMLElement> = (handler, options) =>
 export const onKeyUp: OnKeyUp<HTMLElement> = (handler, options) =>
   onKey('keyup', handler, options);
 
-/** Nearest ancestor-or-self matching `selector` (pointer-sensor capability). */
-export const closest: Closest<HTMLElement> = (element, selector) =>
-  element.closest(selector) as HTMLElement | null;
-
-/** Whether `element` is inside `ancestor` (pointer-sensor capability). */
+/** Whether `element` is inside `ancestor` (shared sensor capability). */
 export const contains: Contains<HTMLElement> = (ancestor, element) =>
   ancestor.contains(element);
+
+const INTERACTIVE_SELECTOR = [
+  'button',
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'a[href]',
+  'label',
+  '[contenteditable]:not([contenteditable="false"])',
+].join(',');
+
+/**
+ * Whether `target` is inside a nested interactive control of `boundary`
+ * (sensor capability). The selector vocabulary is DOM-specific and stays in
+ * the DOM adapter; other platforms define their own interactive semantics.
+ */
+export const isInteractive: IsInteractive<HTMLElement> = (target, boundary) => {
+  const match = target.closest(INTERACTIVE_SELECTOR);
+  if (match === null || match === boundary) {
+    return false;
+  }
+  return boundary.contains(match);
+};
 
 function isMissingPointerError(error: unknown): boolean {
   return (

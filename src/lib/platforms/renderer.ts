@@ -3,8 +3,8 @@
 //
 // Svelte's `Renderer` contract covers the node tree, attributes and
 // per-element listeners, but not geometry, global input, focus, scrolling
-// or selectors. Compose the platform from the core port and only the
-// operation builders your plugins need:
+// or interactive hit testing. Compose the platform from the core port and
+// only the operation builders your plugins need:
 //
 //   const platform = {
 //     ...rendererCore(renderer, {

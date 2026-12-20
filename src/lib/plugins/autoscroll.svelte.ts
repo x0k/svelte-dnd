@@ -1,6 +1,3 @@
-import { DEV } from 'esm-env';
-
-import { PACKAGE_NAME } from '../constants.ts';
 import {
   currentPointOf,
   operations,
@@ -16,7 +13,7 @@ import {
 } from '../core/index.ts';
 import type { Point, Rect } from '../helpers/collision.ts';
 
-/** Scroll speed profile in px/s for the pointer's distance in px from an edge. */
+/** Scroll speed profile in px/s for the pointer's distance from an edge. */
 export type AutoscrollSpeed = (distanceToEdge: number) => number;
 
 /** Options for the built-in `autoscrollSpeed()` profile. */
@@ -32,9 +29,7 @@ export interface AutoscrollOptions extends AutoscrollSpeedOptions {
    * Optional scroll speed profile returning px/s for the pointer's distance
    * to an edge (negative past the edge). Defaults to the built-in linear
    * profile (max speed at the edge, tapering to 15% at the edge-zone
-   * boundary); pass `autoscrollSpeed({ edgeZone, maxSpeed })` to configure
-   * that profile explicitly. `edgeZone` sets the trigger zone, and
-   * `maxSpeed` is ignored when `speed` is set.
+   * boundary). `maxSpeed` is ignored when `speed` is set.
    */
   speed?: AutoscrollSpeed;
 }
@@ -43,29 +38,26 @@ const DEFAULT_EDGE_ZONE = 40;
 const DEFAULT_MAX_SPEED = 600;
 const MIN_EDGE_FACTOR = 0.15;
 
-function assertEdgeZone(edgeZone: number): void {
-  if (!Number.isFinite(edgeZone) || edgeZone <= 0) {
-    throw new Error(
-      `${PACKAGE_NAME}: autoscroll edgeZone must be a positive finite number`
-    );
-  }
+function linearSpeed(
+  distanceToEdge: number,
+  edgeZone: number,
+  maxSpeed: number
+): number {
+  return (
+    Math.max(MIN_EDGE_FACTOR, 1 - Math.max(0, distanceToEdge) / edgeZone) *
+    maxSpeed
+  );
 }
 
 /**
  * Creates the built-in linear autoscroll speed profile: maximum speed at
  * the edge, tapering to 15% of `maxSpeed` at the edge-zone boundary.
  */
-export function autoscrollSpeed(
-  options: AutoscrollSpeedOptions = {}
-): AutoscrollSpeed {
-  const edgeZone = options.edgeZone ?? DEFAULT_EDGE_ZONE;
-  if (DEV) {
-    assertEdgeZone(edgeZone);
-  }
-  const maxSpeed = options.maxSpeed ?? DEFAULT_MAX_SPEED;
-  return (distanceToEdge) =>
-    Math.max(MIN_EDGE_FACTOR, 1 - Math.max(0, distanceToEdge) / edgeZone) *
-    maxSpeed;
+export function autoscrollSpeed({
+  edgeZone = DEFAULT_EDGE_ZONE,
+  maxSpeed = DEFAULT_MAX_SPEED,
+}: AutoscrollSpeedOptions = {}): AutoscrollSpeed {
+  return (distanceToEdge) => linearSpeed(distanceToEdge, edgeZone, maxSpeed);
 }
 
 /**
@@ -91,43 +83,23 @@ export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
  * Autoscroll: while dragging, scrolls edge-nearest scrollable ancestors of
  * the element under the pointer (falling back to the scrolling element),
  * then refreshes active operations so targets under the stationary pointer
- * re-resolve. Scroll speed follows the optional `speed` profile (px/s from
- * the pointer's distance to an edge), defaulting to
- * `autoscrollSpeed({ edgeZone, maxSpeed })`. The frame loop starts on
- * near-edge moves and stops when nothing scrolls, so idle drags cost nothing.
+ * re-resolve. Scroll speed follows `speed` (px/s from the pointer's distance
+ * to an edge), defaulting to a linear profile configured by `edgeZone` and
+ * `maxSpeed`. The frame loop starts on near-edge moves and stops when
+ * nothing scrolls, so idle drags cost nothing.
  */
-export function autoscroll({
-  edgeZone = DEFAULT_EDGE_ZONE,
-  maxSpeed = DEFAULT_MAX_SPEED,
-  speed = autoscrollSpeed({ edgeZone, maxSpeed }),
-}: AutoscrollOptions = {}): AutoscrollPlugin {
-  if (DEV) {
-    assertEdgeZone(edgeZone);
-  }
+export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, AutoscrollPlatform<Plat>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = platformOf(dnd);
+    const platform = $derived(platformOf(dnd));
     let raf = 0;
     let lastTime: number | null = null;
     let running = false;
-    // Scrollable ancestors per operation, reused across frames while the
-    // top element is unchanged; rects are read fresh each frame.
-    const ancestorCache = new Map<
-      PointerId,
-      { top: El | null; scrollables: El[] }
-    >();
 
-    function scrollablesAbove(pointerId: PointerId, top: El | null): El[] {
-      const cached = ancestorCache.get(pointerId);
-      if (cached && cached.top === top) {
-        return cached.scrollables;
-      }
-      const scrollables = top ? platform.scrollableAncestorsOf(top) : [];
-      ancestorCache.set(pointerId, { top, scrollables });
-      return scrollables;
-    }
+    const edgeZone = $derived(options.edgeZone ?? DEFAULT_EDGE_ZONE);
+    const speed = $derived(options.speed ?? autoscrollSpeed(options));
 
     // Start the loop only when a move lands in an edge zone; it then
     // sustains itself at a stationary edge pointer and stops when nothing
@@ -140,14 +112,7 @@ export function autoscroll({
       }
     }
 
-    const offStart = subscribe(dnd, 'start', ({ op }) => {
-      ancestorCache.delete(op.pointerId);
-    });
-
     const offMove = subscribe(dnd, 'move', ({ op }) => {
-      // Ancestors can change even when the top element is unchanged, so
-      // invalidate on every move.
-      ancestorCache.delete(op.pointerId);
       if (running) {
         return;
       }
@@ -160,7 +125,8 @@ export function autoscroll({
         pointer.y > viewport.bottom - edgeZone;
       if (!nearEdge) {
         const top = platform.elementFromPoint(pointer);
-        for (const node of scrollablesAbove(op.pointerId, top)) {
+        const scrollables = top ? platform.scrollableAncestorsOf(top) : [];
+        for (const node of scrollables) {
           const rect = platform.rectOf(node);
           if (
             pointer.x < rect.left + edgeZone ||
@@ -176,10 +142,6 @@ export function autoscroll({
       if (nearEdge) {
         startLoop();
       }
-    });
-
-    const offFinish = subscribe(dnd, 'finish', ({ op }) => {
-      ancestorCache.delete(op.pointerId);
     });
 
     /** Scroll delta for one container, or `undefined` when the pointer is not near an edge. */
@@ -256,7 +218,8 @@ export function autoscroll({
         let scrolled = false;
         let nearScrollable = false;
         const top = platform.elementFromPoint(pointer);
-        for (const node of scrollablesAbove(op.pointerId, top)) {
+        const scrollables = top ? platform.scrollableAncestorsOf(top) : [];
+        for (const node of scrollables) {
           const result = scrollElement(
             node,
             platform.rectOf(node),
@@ -292,7 +255,6 @@ export function autoscroll({
 
       if (!seen) {
         running = false;
-        ancestorCache.clear();
         return;
       }
       if (!anyScrolled) {
@@ -305,10 +267,7 @@ export function autoscroll({
     }
 
     return () => {
-      offStart();
       offMove();
-      offFinish();
-      ancestorCache.clear();
       // Avoid touching browser globals during SSR disposal.
       if (running) {
         running = false;

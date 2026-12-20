@@ -25,14 +25,13 @@ import {
 import { restrictToBounds } from './helpers/modifiers.ts';
 import { layoutRectOf as domLayoutRectOf } from './platforms/dom-layout.ts';
 import * as domPlatform from './platforms/dom.ts';
-import { ghost, prepareGhostClone } from './plugins/ghost.ts';
+import { ghost, prepareGhostClone } from './plugins/ghost.svelte.ts';
 import {
-  interactiveElements,
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
   rovingFocus,
-} from './plugins/keyboard-sensor.ts';
+} from './plugins/keyboard-sensor/index.ts';
 import {
   createSortableList,
   createSortableLists,
@@ -408,7 +407,6 @@ describe('sortable keyboard navigation', () => {
         keyboardSensor({
           navigation: keyboard,
           roving: rovingFocus(),
-          isInteractive: interactiveElements(),
         }),
       ],
     });

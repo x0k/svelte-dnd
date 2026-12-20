@@ -14,7 +14,7 @@
     pointerSensor,
     selectionLock,
     touchPointer,
-  } from '#lib/plugins/pointer-sensor.js';
+  } from '#lib/plugins/pointer-sensor/index.js';
 
   // Second, independent demo: a continuous-drag resizer with no droppable
   // target and no ghost. Its own context, so it cannot interact with the board.

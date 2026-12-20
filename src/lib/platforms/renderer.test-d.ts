@@ -94,7 +94,7 @@ type PointerCapabilities = Pick<
   | 'scrollBy'
   | 'scrollOffsetOf'
   | 'scrollingElement'
-  | 'closest'
+  | 'isInteractive'
   | 'contains'
   | 'capturePointer'
   | 'releasePointerCapture'
@@ -117,7 +117,7 @@ const scrollableAncestorsOf: Operation['scrollableAncestorsOf'] = () => [];
 const scrollBy: Operation['scrollBy'] = () => false;
 const scrollOffsetOf: Operation['scrollOffsetOf'] = () => ({ x: 0, y: 0 });
 const scrollingElement: Operation['scrollingElement'] = () => null;
-const closest: Operation['closest'] = () => null;
+const isInteractive: Operation['isInteractive'] = () => false;
 const capturePointer: Operation['capturePointer'] = () => {};
 const releasePointerCapture: Operation['releasePointerCapture'] = () => {};
 const userSelectOf: Operation['userSelectOf'] = () => '';
@@ -236,7 +236,7 @@ test('onPointerDown is conditionally required', () => {
     scrollBy,
     scrollOffsetOf,
     scrollingElement,
-    closest,
+    isInteractive,
     capturePointer,
     releasePointerCapture,
     userSelectOf,

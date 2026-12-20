@@ -44,7 +44,7 @@ import type {
   KeyboardNavigationHandle,
   KeyboardNavigationSource,
   KeyboardPosition,
-} from './plugins/keyboard-sensor.ts';
+} from './plugins/keyboard-sensor/keyboard-navigation.svelte.ts';
 
 export interface SortableSingleOptions<Item> {
   /** Single-list mode: the current items, read on every move. */

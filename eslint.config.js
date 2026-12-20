@@ -47,6 +47,9 @@ export default defineConfig(
     // only — if a plugin needs internals, the public API has a gap.
     files: ['src/lib/plugins/**/*.ts', 'src/lib/sortable.ts'],
     rules: {
+      // Plugin installation state (active pointers, clones, subscriptions) is
+      // imperative and intentionally non-reactive; plain Map/Set is correct.
+      'svelte/prefer-svelte-reactivity': 'off',
       'no-restricted-imports': [
         'error',
         {

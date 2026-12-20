@@ -5,13 +5,13 @@
 // CanvasBoard.svelte composes the DnD platform from this renderer with
 // `rendererCore` and the tree capability builders; the helpers exported
 // here supply its target-specific capabilities (geometry, global input,
-// selectors, clone/root lookup for ghost feedback).
+// interactive hit testing, clone/root lookup for ghost feedback).
 
 import { createRenderer } from 'svelte/renderer';
 
 import type {
   ActivationGesture,
-  Closest,
+  IsInteractive,
   KeyGesture,
   ListenOptions,
   PointerGesture,
@@ -693,52 +693,43 @@ function cloneSubtree(node: CanvasNode): CanvasNode {
   return createCommentNode(node.data);
 }
 
-function matchesSimpleSelector(
-  element: CanvasElement,
-  selector: string
-): boolean {
-  const tag = /^[a-zA-Z][\w-]*/.exec(selector)?.[0];
-  if (tag && element.name !== tag) {
-    return false;
+function isInteractiveElement(element: CanvasElement): boolean {
+  switch (element.name) {
+    case 'button':
+    case 'input':
+    case 'textarea':
+    case 'select':
+    case 'option':
+    case 'label':
+      return true;
+    case 'a':
+      return Object.hasOwn(element.attributes, 'href');
+    default:
+      return (
+        Object.hasOwn(element.attributes, 'contenteditable') &&
+        attributeString(element, 'contenteditable') !== 'false'
+      );
   }
-  for (const match of selector.matchAll(/\.([\w-]+)/g)) {
-    if (!hasClass(element, match[1])) {
-      return false;
-    }
-  }
-  const id = /#([\w-]+)/.exec(selector)?.[1];
-  if (id && attributeString(element, 'id') !== id) {
-    return false;
-  }
-  for (const match of selector.matchAll(
-    /\[([^\]=]+)(?:=["']?([^\]"']*)["']?)?\]/g
-  )) {
-    const [, name, value] = match;
-    if (!Object.hasOwn(element.attributes, name)) {
-      return false;
-    }
-    if (value !== undefined && attributeString(element, name) !== value) {
-      return false;
-    }
-  }
-  return true;
 }
 
-export const closest: Closest<CanvasElement> = (element, selector) => {
-  const selectors = selector
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
+export const isInteractive: IsInteractive<CanvasElement> = (
+  target,
+  boundary
+) => {
+  let interactive = false;
   for (
-    let current: CanvasElement | null = element;
+    let current: CanvasElement | null = target;
     current;
     current = elementParent(current)
   ) {
-    if (selectors.some((part) => matchesSimpleSelector(current, part))) {
-      return current;
+    if (current === boundary) {
+      return interactive;
+    }
+    if (isInteractiveElement(current)) {
+      interactive = true;
     }
   }
-  return null;
+  return false;
 };
 
 function rawEvent(raw: unknown): {

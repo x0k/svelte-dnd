@@ -2,7 +2,7 @@ import type { Renderer } from 'svelte/renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  type Closest,
+  type IsInteractive,
   type LayoutRectOf,
   type PointerGesture,
 } from '../core/index.ts';
@@ -248,7 +248,7 @@ describe('renderer platform builders', () => {
     const element = renderer.createElement('card');
     const styles: Record<string, string>[] = [];
     const layoutRectOf: LayoutRectOf<TestElement> = () => rect;
-    const closest: Closest<TestElement> = () => null;
+    const isInteractive: IsInteractive<TestElement> = () => false;
     const platform = {
       ...rendererCore(renderer, {
         rectOf: () => rect,
@@ -256,7 +256,7 @@ describe('renderer platform builders', () => {
       }),
       ...rendererAttributes(renderer),
       layoutRectOf,
-      closest,
+      isInteractive,
       setStyles(_element: TestElement, next: Readonly<Record<string, string>>) {
         styles.push({ ...next });
       },
@@ -268,7 +268,7 @@ describe('renderer platform builders', () => {
     });
     expect(styles).toEqual([{ 'pointer-events': 'none', '--accent': 'red' }]);
     expect(platform.layoutRectOf(element)).toBe(rect);
-    expect(platform.closest(element, 'button')).toBeNull();
+    expect(platform.isInteractive(element, element)).toBe(false);
     expect(platform.isAttached(element)).toBe(false);
     expect(platform.attributeOf(element, 'missing')).toBeNull();
   });

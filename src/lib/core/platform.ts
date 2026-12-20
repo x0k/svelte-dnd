@@ -197,9 +197,12 @@ export type OnKeyUp<El> = (
   options?: KeySubscriptionOptions<El>
 ) => Unsubscribe;
 
-/** The nearest ancestor-or-self of `element` matching `selector`, or `null`. */
-export type Closest<El> = (element: El, selector: string) => El | null;
 export type Contains<El> = (ancestor: El, element: El) => boolean;
+/**
+ * Whether `target` is inside an interactive descendant of `boundary`.
+ * The boundary itself is never reported as nested.
+ */
+export type IsInteractive<El> = (target: El, boundary: El) => boolean;
 export type CapturePointer<El> = (element: El, pointerId: number) => void;
 export type ReleasePointerCapture<El> = (
   element: El,
@@ -260,8 +263,8 @@ export interface PlatformCapabilities<El> {
   onWheel: OnWheel<El>;
   onKeyDown: OnKeyDown<El>;
   onKeyUp: OnKeyUp<El>;
-  closest: Closest<El>;
   contains: Contains<El>;
+  isInteractive: IsInteractive<El>;
   capturePointer: CapturePointer<El>;
   releasePointerCapture: ReleasePointerCapture<El>;
   userSelectOf: UserSelectOf<El>;

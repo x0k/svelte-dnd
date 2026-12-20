@@ -14,23 +14,21 @@
   } from '#lib/core/index.js';
   import { layoutRectOf } from '#lib/platforms/dom-layout.js';
   import * as domPlatform from '#lib/platforms/dom.js';
-  import { autoscroll } from '#lib/plugins/autoscroll.js';
-  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
-  import { dragScroll } from '#lib/plugins/drag-scroll.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.js';
+  import { autoscroll } from '#lib/plugins/autoscroll.svelte.js';
+  import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.svelte.js';
+  import { dragScroll } from '#lib/plugins/drag-scroll.svelte.js';
+  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
   import {
-    interactiveElements,
     keyboardAnnouncements,
     keyboardSensor,
     rovingFocus,
-  } from '#lib/plugins/keyboard-sensor.js';
+  } from '#lib/plugins/keyboard-sensor/index.js';
   import {
     clickSuppression,
-    interactiveElements as pointerInteractiveElements,
     pointerSensor,
     selectionLock,
     touchPointer,
-  } from '#lib/plugins/pointer-sensor.js';
+  } from '#lib/plugins/pointer-sensor/index.js';
   import {
     createSortableLists,
     createSortableKeyboard,
@@ -59,7 +57,6 @@
         clickSuppression: clickSuppression(),
         touch: touchPointer(),
         lockSelection: selectionLock(),
-        isInteractive: pointerInteractiveElements(),
       }),
       dragScroll(),
       dragScrollWheel(),
@@ -69,7 +66,6 @@
         announce: keyboardAnnouncements({
           createAnnouncer: platform.createAnnouncer,
         }),
-        isInteractive: interactiveElements(),
       }),
       ghost({ prepareClone: prepareGhostClone() }),
       autoscroll(),
