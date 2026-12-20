@@ -127,6 +127,7 @@ operation names.
 | `touch: touchPointer()` | Adds `onTouchMove` (pointer capture is already required) |
 | `lockSelection: selectionLock()` | Adds `userSelectOf`, `setUserSelect` |
 | `dragScroll()` | `onScroll` |
+| `layoutChange()` | `onLayoutChange` |
 | `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `scrollOffsetOf`, `scrollingElement`, `contains` |
 | `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `attributeOf`, `setAttribute`, `removeAttribute`, `focusElement`, `isInteractive` |
 | `announce: keyboardAnnouncements(...)` | Adds `textContentOf` |

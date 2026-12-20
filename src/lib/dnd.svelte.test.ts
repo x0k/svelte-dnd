@@ -74,6 +74,7 @@ import {
   type KeyboardAnnouncementStrategy,
   type KeyboardMessages,
 } from './plugins/keyboard-sensor/index.ts';
+import { layoutChange } from './plugins/layout-change.svelte.ts';
 import {
   clickSuppression,
   pointerSensor,
@@ -4697,6 +4698,57 @@ describe('dnd', () => {
     fire(window, 'pointerup', 100, 100);
     container.remove();
     dispose();
+  });
+
+  it('should retarget an active drag on DOM mutations without pointer movement', async () => {
+    const onEnter = vi.fn();
+    const onMove = vi.fn();
+    const { dnd, sourceEl, targetEl, dispose } = setup(
+      [pointerSensor(), layoutChange()],
+      {
+        onEnter,
+        onMove,
+      }
+    );
+    let layoutChanges = 0;
+    subscribe(dnd, 'layoutChange', () => layoutChanges++);
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(100, 100);
+    const op = operation(dnd)!;
+    expect(status(dnd)).toBe('dragging');
+    expect(targetIdOf(op)).toBeUndefined();
+
+    // Move the target under the stationary pointer via a DOM mutation.
+    targetEl.style.left = '50px';
+    targetEl.style.top = '50px';
+    await vi.waitFor(() => expect(targetIdOf(op)).toBe('dst'));
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(layoutChanges).toBe(1);
+
+    // And move it away again under the stationary pointer.
+    layoutChanges = 0;
+    targetEl.style.left = '400px';
+    targetEl.style.top = '400px';
+    await vi.waitFor(() => expect(targetIdOf(op)).toBeUndefined());
+    expect(layoutChanges).toBe(1);
+
+    fire(window, 'pointerup', 100, 100);
+    dispose();
+  });
+
+  it('should report resize and mutation changes from the DOM platform', async () => {
+    const kinds: string[] = [];
+    const off = platform.onLayoutChange(({ kind }) => kinds.push(kind));
+    window.dispatchEvent(new Event('resize'));
+    expect(kinds).toContain('resize');
+
+    const el = document.createElement('div');
+    document.body.append(el);
+    await vi.waitFor(() => expect(kinds).toContain('mutation'));
+    off();
+    el.remove();
   });
 
   it('should forward wheel scrolling below a covering dragged element and retarget', async () => {

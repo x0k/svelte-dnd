@@ -168,6 +168,18 @@ export type OnClick = (
 export type OnScroll = (
   handler: (gesture: ActivationGesture) => void
 ) => Unsubscribe;
+
+/** Resize or DOM-mutation notification from a layout observer. */
+export interface LayoutChangeGesture {
+  kind: 'resize' | 'mutation';
+  /** Underlying notification (e.g. a resize entry, record list, or event). */
+  nativeEvent: NativeEvent;
+}
+
+/** Global layout-change subscription (resize or DOM mutation). */
+export type OnLayoutChange = (
+  handler: (gesture: LayoutChangeGesture) => void
+) => Unsubscribe;
 /** Global non-passive touchmove subscription (cancelable). */
 export type OnTouchMove = (
   handler: (gesture: ActivationGesture) => void
@@ -259,6 +271,7 @@ export interface PlatformCapabilities<El> {
   onContextMenu: OnContextMenu;
   onClick: OnClick;
   onScroll: OnScroll;
+  onLayoutChange: OnLayoutChange;
   onTouchMove: OnTouchMove;
   onWheel: OnWheel<El>;
   onKeyDown: OnKeyDown<El>;

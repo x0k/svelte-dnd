@@ -31,6 +31,7 @@ import {
   type OnContextMenu,
   type OnKeyDown,
   type OnKeyUp,
+  type OnLayoutChange,
   type OnPointerCancel,
   type OnPointerDown,
   type OnPointerMove,
@@ -251,6 +252,42 @@ export const onScroll: OnScroll = (handler) => {
   window.addEventListener('scroll', listener, { capture: true, passive: true });
   return () =>
     window.removeEventListener('scroll', listener, { capture: true });
+};
+
+/**
+ * Global layout-change subscription (layout-change capability): reports
+ * viewport/element resize notifications and DOM mutations under the root.
+ */
+export const onLayoutChange: OnLayoutChange = (handler) => {
+  const notify = (kind: 'resize' | 'mutation', nativeEvent: unknown): void =>
+    handler({ kind, nativeEvent });
+
+  const mutationObserver = new MutationObserver((records) =>
+    notify('mutation', records)
+  );
+  mutationObserver.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+
+  let resizeObserver: ResizeObserver | undefined;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver((entries) => notify('resize', entries));
+    resizeObserver.observe(document.documentElement);
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
+  }
+  const onResize = (event: Event) => notify('resize', event);
+  window.addEventListener('resize', onResize);
+
+  return () => {
+    mutationObserver.disconnect();
+    resizeObserver?.disconnect();
+    window.removeEventListener('resize', onResize);
+  };
 };
 
 /** Global non-passive touchmove subscription (pointer-sensor capability). */

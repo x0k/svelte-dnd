@@ -50,6 +50,7 @@ import {
   type RovingFocusHooks,
   type RovingFocusStrategy,
 } from './plugins/keyboard-sensor/index.ts';
+import { layoutChange } from './plugins/layout-change.svelte.ts';
 import {
   clickSuppression,
   pointerSensor,
@@ -775,6 +776,17 @@ test('createDnd type inference', () => {
     platform: platformWithoutScroll,
     // @ts-expect-error dragScroll requires onScroll
     plugins: [dragScroll()],
+  });
+  createDnd({
+    resolveTarget,
+    platform,
+    plugins: [layoutChange()],
+  });
+  createDnd({
+    resolveTarget,
+    platform: { ...platform, onLayoutChange: undefined },
+    // @ts-expect-error layoutChange requires onLayoutChange
+    plugins: [layoutChange()],
   });
   const platformWithoutWheel = { ...platform, onWheel: undefined };
   createDnd({

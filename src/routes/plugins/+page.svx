@@ -5,7 +5,8 @@
 # Plugins & modifiers
 
 Plugins add behavior to a context: input sensors, ghost previews, CSS state
-attributes, drag scrolling, and autoscroll. Each plugin has its own subpath.
+attributes, drag and scroll retargeting, and autoscroll. Each plugin has its
+own subpath.
 
 Scalar plugin options stay live for reactive getters; strategy arguments
 passed to sensors are resolved when the sensor is installed.
@@ -237,6 +238,11 @@ coalesced to one target update per frame.
 covering dragged element to the scrollable container beneath it. Pinch zoom
 and wheel events outside dragged elements reach the browser unchanged. It is
 independent of `dragScroll()`.
+
+**`layoutChange()`** — re-resolves targets for active drags when the viewport
+resizes or the DOM mutates under a stationary pointer. Notifications are
+coalesced to one target pass per frame, and the observer is only subscribed
+while a drag is active.
 
 ## Drag state
 

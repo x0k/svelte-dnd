@@ -249,7 +249,8 @@ was given, such as `pointerNavigation()`.
   target and still affects list bounds.
 
 Layout rects are measured on demand. If layout changes under a stationary
-pointer, call `refreshDrag` after the change.
+pointer, call `refreshDrag` after the change or install the `layoutChange()`
+plugin to react to resize and DOM mutations automatically.
 
 Dispose the sortable when its list surface unmounts, before its context:
 
