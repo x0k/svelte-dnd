@@ -336,7 +336,8 @@ test('createDnd type inference', () => {
 
   // Sortable keyboard navigation is an opt-in recipe created with the same
   // list options as the sortable preset. Install `plugin` before
-  // `keyboardSensor({ navigation })`; options disable pickup per list.
+  // `keyboardSensor({ navigation: keyboard.navigation })`; options disable
+  // pickup per list.
   let inferredItems: Item[] = [];
   const keyboardListOptions = sortableOptions({
     items: () => inferredItems,

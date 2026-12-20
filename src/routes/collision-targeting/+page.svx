@@ -1,3 +1,7 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+</script>
+
 # Collision detection and targeting
 
 Target resolution is a small pipeline:
@@ -36,22 +40,17 @@ const droppable = createDroppable(dnd, {
 
 ## Priority
 
-`priority` is checked before detector scores. Higher wins, and the default is
-`0`. A higher-priority droppable wins even when a nested target has a better
-detector score, so use it when a container should own placement over its
-children. The sortable preset, for example, gives list containers a higher
-priority than their items and still places by pointer position.
+`priority` is checked before detector scores; higher wins and the default is
+`0`. A higher-priority droppable beats a nested target with a better detector
+score, so containers can own placement over their children. The sortable
+preset gives list containers priority `1` so `isOver(list)` covers the whole
+column while item midpoints still decide placement.
 
 ## Custom targeting
 
-Target resolution is a required context option: `createDnd({ resolveTarget })`.
-Returning `undefined` means no target. The default strategy is exported from
-`@x0k/svelte-dnd` as `resolveTarget`. It is measured with the platform's
-`rectOf`, so it agrees with `collisions()`. Custom resolvers skip importing it,
-so the default targeting code and collision scoring can be tree-shaken.
-
-To customize targeting, pass `resolveTarget` to `createDnd` and wrap or
-replace the default:
+`createDnd({ resolveTarget })` requires a resolver; returning `undefined`
+means no target. `resolveTarget` from `@x0k/svelte-dnd` is the default ranking
+strategy. Wrap or replace it:
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
@@ -68,24 +67,15 @@ const dnd = createDnd({
 ```
 
 `collisions(dnd, op)` returns every eligible droppable with its score and
-priority, ranked in the same order as the default winner. It is useful for
-debugging or custom target pickers even when `resolveTarget` is overridden.
+priority, ranked in the same order as the default winner. Use it for debugging
+or custom target pickers.
 
 ## Geometry helpers
 
-`@x0k/svelte-dnd/lib/collision` also exports platform-independent helpers:
+`@x0k/svelte-dnd/lib/collision` also exports `midpoint(rect)` and
+`insertionIndex(point, rects, axis = 'y')`, which returns the first index whose
+rect midpoint is past `point` along the axis, or `rects.length` to append.
 
-- `midpoint(rect)` returns the rect's centre point.
-- `insertionIndex(point, rects, axis = 'y')` returns the first index whose
-  rect midpoint is past `point` along the axis, or `rects.length` to append.
-
-```ts
-import { insertionIndex } from '@x0k/svelte-dnd/lib/collision';
-
-const index = insertionIndex(point, itemRects, 'y');
-```
-
-For DOM hit testing during animations, use `layoutRectOf(element)` from
-`@x0k/svelte-dnd/platforms/dom-layout` instead of `getBoundingClientRect()`.
-It ignores in-flight CSS transforms, subtracts ancestor scrolling, and clips
-to overflow ancestors.
+For DOM hit testing during animations, use `layoutRectOf` from
+`@x0k/svelte-dnd/platforms/dom-layout` instead of `getBoundingClientRect()`;
+see [Platform]({resolve('/platform')}).

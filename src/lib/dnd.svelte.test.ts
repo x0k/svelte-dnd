@@ -2091,7 +2091,6 @@ describe('dnd', () => {
     expect(isOver(droppable)).toBe(true);
 
     stopDrag(dnd, 1, { canceled: true });
-    // The second operation still targets the droppable (refcount).
     expect(isOver(droppable)).toBe(true);
     expect(isDragged(draggable)).toBe(false);
     expect(isDragged(second)).toBe(true);
