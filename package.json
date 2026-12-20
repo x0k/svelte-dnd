@@ -42,11 +42,6 @@
       "svelte": "./dist/helpers/*.js",
       "default": "./dist/helpers/*.js"
     },
-    "./internals": {
-      "types": "./dist/core/internals.d.ts",
-      "svelte": "./dist/core/internals.js",
-      "default": "./dist/core/internals.js"
-    },
     "./sortable": {
       "types": "./dist/sortable.d.ts",
       "svelte": "./dist/sortable.js",

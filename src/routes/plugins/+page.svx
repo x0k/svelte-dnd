@@ -112,7 +112,7 @@ source, because a plain draggable and a sortable list need different keys.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `sortableKeyboard()` for structured lists. |
+| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `createSortableKeyboard()` for structured lists. |
 | `trigger` | `'space_or_enter'` | Key(s) that pick up and drop: `'space'`, `'enter'`, or `'space_or_enter'`. Escape always cancels. |
 | `roving` | none | Roving tabindex strategy for structured groups. Pass `rovingFocus()`. |
 | `announce` | none | Screen-reader announcements. Pass `keyboardAnnouncements({ createAnnouncer })`. |
@@ -135,7 +135,7 @@ import { keyboardSensor, pointerNavigation } from '@x0k/svelte-dnd/plugins/keybo
 keyboardSensor({ navigation: pointerNavigation() });
 ```
 
-**`sortableKeyboard({ disabled? })`** — index-based navigation for sortable
+**`createSortableKeyboard({ disabled? })`** — index-based navigation for sortable
 lists. Create one strategy instance and pass the same instance to
 `keyboardSensor({ navigation: keyboard })` and to the sortable's `keyboard`
 option. Arrows reorder within a list, cross-axis arrows move between lists,
@@ -149,7 +149,7 @@ keyboard-draggable.
 **`rovingFocus()`** — adds one tab stop per navigation group: one item gets
 `tabindex="0"`, the rest get `-1`. While idle, arrows move focus within the
 group and Home/End jump to the first or last item. Use it with structured
-groups such as `sortableKeyboard()`.
+groups such as `createSortableKeyboard()`.
 
 **`keyboardAnnouncements({ createAnnouncer, messages? })`** — speaks pickup
 instructions, current target or position, and drop/cancel results through a

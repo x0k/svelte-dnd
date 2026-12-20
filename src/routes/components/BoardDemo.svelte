@@ -29,7 +29,10 @@
     selectionLock,
     touchPointer,
   } from '#lib/plugins/pointer-sensor.js';
-  import { createSortableLists, sortableKeyboard } from '#lib/sortable.js';
+  import {
+    createSortableLists,
+    createSortableKeyboard,
+  } from '#lib/sortable.js';
 
   interface Item {
     id: string;
@@ -43,7 +46,7 @@
     { id: 'second', title: 'Second' },
   ];
 
-  const keyboard = sortableKeyboard();
+  const keyboard = createSortableKeyboard();
   const dnd = createDnd({
     itemType: itemType<Item>(),
     platform,

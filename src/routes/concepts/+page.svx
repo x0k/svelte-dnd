@@ -112,9 +112,6 @@ you import and pay for only the ones you use. See
 ## Opaque records
 
 `Dnd`, `Draggable`, `Droppable`, and `DragOperation` expose no public state
-besides identity fields such as `id`, `pointerId`, and `sourceId`. All state
-lives behind private symbols and is read through the functions in the
+besides identity fields such as `id`, `pointerId`, and `sourceId`. They are
+opaque records: state is read and updated only through the functions in the
 [API reference]({resolve('/api')}).
-
-Advanced plugin authors can import those symbol keys from
-`@x0k/svelte-dnd/internals`. Application code should stay on the public API.

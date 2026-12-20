@@ -1,6 +1,7 @@
 import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
+import { subscribeHandles } from './core/handles.ts';
 import { collisions } from './core/index.ts';
 import {
   accepts,
@@ -26,7 +27,6 @@ import {
   moveDrag,
   operation,
   operations,
-  ownerOf,
   positionOf,
   refreshDrag,
   shapeOf,
@@ -596,10 +596,6 @@ describe('dnd', () => {
     expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item | undefined>();
     expect(payloadOf(draggable)).toEqual({ value: 42 });
     expect(isDragged(draggable)).toBe(true);
-    expectTypeOf(ownerOf(draggable)).toEqualTypeOf<Dnd<Item, DomPlatform>>();
-    expectTypeOf(ownerOf(op)).toEqualTypeOf<Dnd<Item, DomPlatform>>();
-    expect(ownerOf(draggable)).toBe(dnd);
-    expect(ownerOf(op)).toBe(dnd);
 
     fire(window, 'pointerup', 250, 250);
     expect(isDragged(draggable)).toBe(false);
@@ -1026,6 +1022,44 @@ describe('dnd', () => {
     expect(isDisabled(dp)).toBe(false);
     flag = true;
     expect(isDisabled(dp)).toBe(true);
+
+    dnd[Symbol.dispose]();
+  });
+
+  it('should read getter options lazily', () => {
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
+    let payload: Item = { value: 1 };
+    let dataReads = 0;
+    const source = createDraggable(dnd, {
+      id: 'src',
+      get data() {
+        dataReads++;
+        return () => payload;
+      },
+    });
+    expect(dataReads).toBe(0);
+    expect(payloadOf(source)).toBe(payload);
+    payload = { value: 2 };
+    expect(payloadOf(source)).toBe(payload);
+    expect(dataReads).toBe(2);
+
+    let disabled = false;
+    let disabledReads = 0;
+    const target = createDroppable(dnd, {
+      id: 'dst',
+      get disabled() {
+        disabledReads++;
+        return () => disabled;
+      },
+    });
+    expect(isDisabled(target)).toBe(false);
+    disabled = true;
+    expect(isDisabled(target)).toBe(true);
+    expect(disabledReads).toBe(2);
 
     dnd[Symbol.dispose]();
   });
@@ -2818,10 +2852,13 @@ describe('dnd', () => {
       platform,
     });
     const events: unknown[] = [];
+    const handleEvents: unknown[] = [];
     const offDroppable = subscribe(dnd, 'droppable', (event) =>
       events.push(event)
     );
-    const offHandles = subscribe(dnd, 'handles', (event) => events.push(event));
+    const offHandles = subscribeHandles(dnd, (entity) =>
+      handleEvents.push(entity)
+    );
     const el = document.createElement('div');
     const handle = document.createElement('span');
     document.body.append(el);
@@ -2841,9 +2878,8 @@ describe('dnd', () => {
     expect(events).toEqual([
       { type: 'droppable', entity: droppable, added: true },
       { type: 'droppable', entity: droppable, added: false },
-      { type: 'handles', entity: draggable },
-      { type: 'handles', entity: draggable },
     ]);
+    expect(handleEvents).toEqual([draggable, draggable]);
 
     offDroppable();
     offHandles();

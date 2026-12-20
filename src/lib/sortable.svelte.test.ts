@@ -35,7 +35,7 @@ import {
   createSortableList,
   createSortableLists,
   removeOnDropOut,
-  sortableKeyboard,
+  createSortableKeyboard,
   stickyTargets,
   type SortableList,
 } from './sortable.ts';
@@ -256,7 +256,7 @@ describe('sortable (multi list)', () => {
 describe('sortable keyboard navigation', () => {
   it('reorders by index with arrows and Home/End, drops, cancels and announces positions', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
@@ -346,7 +346,7 @@ describe('sortable keyboard navigation', () => {
 
   it('leaves items individually tabbable and ignores idle arrows without rovingFocus', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }];
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
@@ -391,7 +391,7 @@ describe('sortable keyboard navigation', () => {
 
   it('uses one roving tab stop per list and moves focus with arrows, Home/End and interactive checks', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
@@ -462,7 +462,7 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const keyboard = sortableKeyboard({
+    const keyboard = createSortableKeyboard({
       disabled: (listId) => listId === 'right',
     });
     const dnd = createDnd({
@@ -567,7 +567,7 @@ describe('sortable keyboard navigation', () => {
       hidden: [{ id: 'h' }],
       first: [{ id: 'f' }],
     };
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
@@ -625,7 +625,7 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),
@@ -730,7 +730,7 @@ describe('sortable keyboard navigation', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
@@ -796,7 +796,7 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
@@ -1793,7 +1793,7 @@ describe('sortable (sticky targets)', () => {
 
   it('does not apply sticky retention to keyboard-driven drags', async () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const keyboard = sortableKeyboard();
+    const keyboard = createSortableKeyboard();
     const dnd = createDnd({
       platform,
       itemType: itemType<Item>(),

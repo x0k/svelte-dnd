@@ -81,7 +81,7 @@ export interface KeyboardRovingGroup {
 /**
  * Keyboard navigation adapter for draggables: resolves pickup eligibility,
  * optional roving tabindex groups, and handles movement keys during an active
- * drag (e.g. `pointerNavigation()` or `sortableKeyboard()`).
+ * drag (e.g. `pointerNavigation()` or `createSortableKeyboard()`).
  */
 export interface KeyboardNavigation {
   /** Whether keyboard dragging is currently disabled for this draggable. */
@@ -93,7 +93,7 @@ export interface KeyboardNavigation {
 
 /**
  * Resolves keyboard navigation for draggables (e.g. `pointerNavigation()`
- * for virtual-pointer movement, or a `sortableKeyboard()` instance shared
+ * for virtual-pointer movement, or a `createSortableKeyboard()` instance shared
  * with the sortable and the sensor from user space).
  */
 export interface KeyboardNavigationSource {
@@ -417,7 +417,7 @@ export function interactiveElements(
 export interface KeyboardSensorOptions {
   /**
    * Navigation source shared from user space: `pointerNavigation()` for
-   * virtual-pointer movement, or a `sortableKeyboard()` instance also passed
+   * virtual-pointer movement, or a `createSortableKeyboard()` instance also passed
    * as the sortable's `keyboard` option.
    */
   navigation: KeyboardNavigationSource;
@@ -648,7 +648,7 @@ const ROVING_KEYS = [
  * `tabindex="0"` (the remembered active item, else the first bound item)
  * and the rest `-1`; idle arrows/Home/End move focus between items in the
  * group. Pass it to `keyboardSensor({ roving })` alongside structured
- * navigation such as `sortableKeyboard()`; omitting it keeps roving tabindex
+ * navigation such as `createSortableKeyboard()`; omitting it keeps roving tabindex
  * code out of the bundle.
  */
 export function rovingFocus(): RovingFocusStrategy {
@@ -802,7 +802,7 @@ export function rovingFocus(): RovingFocusStrategy {
  * focused draggable to pick it up, move with arrow keys, press the trigger
  * to drop and Escape to cancel. Movement and position announcements are
  * delegated to the required `navigation` adapter: `pointerNavigation()`
- * moves a virtual pointer (±step, Shift = ×4), while `sortableKeyboard()`
+ * moves a virtual pointer (±step, Shift = ×4), while `createSortableKeyboard()`
  * reorders by item index. Optional `roving` (`rovingFocus()`) supplies
  * roving tabindex groups; optional `announce` (e.g.
  * `keyboardAnnouncements({ createAnnouncer })`) speaks announcements through

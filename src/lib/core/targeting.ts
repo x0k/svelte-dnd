@@ -7,36 +7,37 @@
 import { rectContains, type CollisionInput } from '../helpers/collision.ts';
 import type { Dnd } from './dnd.ts';
 import type { Collision, Draggable, Droppable } from './entities.ts';
-import { OWNER, PLATFORM, STATE } from './internals.ts';
+import { asDroppable, asOperation, asRuntime } from './internals.ts';
 import type { DragOperation } from './operations.svelte.ts';
-import type { AnyPlatform, PlatformElement, RectOf } from './platform.ts';
+import type { AnyPlatform } from './platform.ts';
+import type { DndRuntime } from './runtime.ts';
 
 /**
  * Eligibility + detector score for one droppable (`null` = ineligible
  * or miss). The input's `point`/`shape` are the operation's live
- * objects. `measure` is the platform's `rectOf`.
+ * objects. Eligibility is delegated to the entity store so `accepts()`
+ * and targeting always agree.
  */
 function scoreDroppable<Data, Plat extends AnyPlatform>(
+  state: DndRuntime<Data, Plat>,
   draggable: Draggable<Data, Data, Plat>,
   droppable: Droppable<Data, Data, Plat>,
   input: CollisionInput,
-  platform: Plat,
-  measure: RectOf<PlatformElement<Plat>>
+  platform: Plat
 ): number | null {
-  const entityState = droppable[STATE];
-  const element = droppable[OWNER][STATE].droppableElements.get(droppable.id);
-  if (
-    element === undefined ||
-    entityState.options.disabled?.() ||
-    !platform.isAttached(element)
-  ) {
+  const current = state.currentDroppable(droppable);
+  if (!state.isEligible(current, draggable)) {
     return null;
   }
-  if (!(entityState.options.accepts?.(draggable) ?? true)) {
+  const element = state.droppableElements.get(current.id);
+  if (element === undefined) {
     return null;
   }
-  const rect = measure(element);
-  return (entityState.options.detect ?? rectContains)(input, rect);
+  const rect = platform.rectOf(element);
+  return (asDroppable(current).state.options.detect ?? rectContains)(
+    input,
+    rect
+  );
 }
 
 /**
@@ -51,33 +52,24 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ): Droppable<Data, Data, Plat> | undefined {
-  const platform = dnd[PLATFORM];
-  const state = dnd[STATE];
+  const state = asRuntime(dnd);
+  const platform = state.platform;
   const draggable = state.draggables.get(op.sourceId);
   if (!draggable) {
     return undefined;
   }
-  const input = op[STATE].detectorInput;
-  // Measure through the platform object (method call, so
-  // method-style platforms keep their `this`).
-  const measure: RectOf<PlatformElement<Plat>> = (element) =>
-    platform.rectOf(element);
+  const input = asOperation(op).state.detectorInput;
   let best: Droppable<Data, Data, Plat> | undefined;
   let bestScore = Infinity;
   let bestPriority = -Infinity;
-  for (const droppable of state.droppables.values()) {
-    const priority = droppable[STATE].options.priority ?? 0;
+  for (const registered of state.droppables.values()) {
+    const droppable = state.currentDroppable(registered);
+    const priority = asDroppable(droppable).state.options.priority ?? 0;
     // Lower priority than the current best can never win: skip it.
     if (priority < bestPriority) {
       continue;
     }
-    const score = scoreDroppable(
-      draggable,
-      droppable,
-      input,
-      platform,
-      measure
-    );
+    const score = scoreDroppable(state, draggable, droppable, input, platform);
     if (score === null) {
       continue;
     }
@@ -99,27 +91,26 @@ export function collisions<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>
 ): Collision<Data, Plat>[] {
-  const state = dnd[STATE];
+  const state = asRuntime(dnd);
   const draggable = state.draggables.get(op.sourceId);
   const result: Collision<Data, Plat>[] = [];
   if (draggable) {
-    const input = op[STATE].detectorInput;
-    const platform = dnd[PLATFORM];
-    const measure: RectOf<PlatformElement<Plat>> = (element) =>
-      platform.rectOf(element);
-    for (const droppable of state.droppables.values()) {
+    const input = asOperation(op).state.detectorInput;
+    const platform = state.platform;
+    for (const registered of state.droppables.values()) {
+      const droppable = state.currentDroppable(registered);
       const score = scoreDroppable(
+        state,
         draggable,
         droppable,
         input,
-        platform,
-        measure
+        platform
       );
       if (score !== null) {
         result.push({
           droppable,
           score,
-          priority: droppable[STATE].options.priority ?? 0,
+          priority: asDroppable(droppable).state.options.priority ?? 0,
         });
       }
     }

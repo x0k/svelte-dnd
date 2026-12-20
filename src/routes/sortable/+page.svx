@@ -60,7 +60,7 @@ cancels.
 | `live` | `true` | Reorder pointer drags while dragging. Set `false` to commit pointer reorders only on drop. Keyboard moves apply immediately. |
 | `sticky` | none | Pass `stickyTargets()` to keep the last target when the pointer leaves all targets. |
 | `dropOut` | none | Pass `removeOnDropOut()` to remove the item when released outside every list. |
-| `keyboard` | none | Pass a `sortableKeyboard()` instance shared with `keyboardSensor()` for index-based keyboard navigation. |
+| `keyboard` | none | Pass a `createSortableKeyboard()` instance shared with `keyboardSensor()` for index-based keyboard navigation. |
 
 Pass the built-in fallback strategies from `@x0k/svelte-dnd/sortable`. If
 you omit them, their code is not bundled.
@@ -138,7 +138,7 @@ across the whole column while item midpoints still decide placement.
 
 ## Keyboard navigation
 
-Keyboard sorting is opt-in. Create one `sortableKeyboard()` instance and pass
+Keyboard sorting is opt-in. Create one `createSortableKeyboard()` instance and pass
 the same instance to the keyboard sensor and to the sortable options:
 
 ```ts
@@ -148,10 +148,10 @@ import {
 } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import {
   createSortableList,
-  sortableKeyboard,
+  createSortableKeyboard,
 } from '@x0k/svelte-dnd/sortable';
 
-const keyboard = sortableKeyboard();
+const keyboard = createSortableKeyboard();
 const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
@@ -186,11 +186,11 @@ for screen-reader feedback; in multi-list mode, list labels come from the list
 container's `aria-label`, falling back to the list id. See
 [Plugins and modifiers]({resolve('/plugins')}) for the sensor options.
 
-Use `sortableKeyboard({ disabled })` to disable keyboard pickup for selected
+Use `createSortableKeyboard({ disabled })` to disable keyboard pickup for selected
 lists. Dropping into a disabled list from another list still works.
 
 ```ts
-const keyboard = sortableKeyboard({
+const keyboard = createSortableKeyboard({
   disabled: (listId) => listId === 'archive',
 });
 ```

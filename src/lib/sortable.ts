@@ -1,4 +1,5 @@
 import { PACKAGE_NAME } from './constants.ts';
+import { subscribeHandles } from './core/handles.ts';
 import {
   collisions,
   createDraggable,
@@ -233,7 +234,7 @@ export interface SortableKeyboardHost<Item extends Identified<string>> {
 }
 
 /**
- * A sortable keyboard strategy created by `sortableKeyboard()`. Pass the
+ * A sortable keyboard strategy created by `createSortableKeyboard()`. Pass the
  * same instance to `keyboardSensor({ navigation })` and to
  * `createSortableList`/`createSortableLists` as `keyboard`; pass
  * `roving: rovingFocus()` to the sensor to manage roving tabindex for its
@@ -296,7 +297,7 @@ export interface SortableItemOptions {
 }
 
 /**
- * Optional `SortableKeyboard` strategy (from `sortableKeyboard()`).
+ * Optional `SortableKeyboard` strategy (from `createSortableKeyboard()`).
  * Omit it to keep item-index keyboard navigation out of the bundle; without
  * it, sortable items have no structured keyboard navigation (the sensor's
  * navigation source still decides what, if anything, it handles).
@@ -662,7 +663,7 @@ function createSortableCore<
 
   const offDraggable = subscribe(dnd, 'draggable', invalidateLayout);
   const offDroppable = subscribe(dnd, 'droppable', invalidateLayout);
-  const offHandles = subscribe(dnd, 'handles', invalidateLayout);
+  const offHandles = subscribeHandles(dnd, invalidateLayout);
   const offLayoutChange = subscribe(dnd, 'layoutChange', invalidateLayout);
   let activeOperationCount = 0;
   let offScroll: Unsubscribe | undefined;
@@ -1204,7 +1205,7 @@ function insertAt<T>(items: readonly T[], item: T, index: number): T[] {
   return next;
 }
 
-function createSortableKeyboard<Item extends Identified<string>>(
+function sortableKeyboard<Item extends Identified<string>>(
   host: SortableKeyboardHost<Item>,
   options: SortableKeyboardOptions
 ): KeyboardNavigation {
@@ -1464,7 +1465,7 @@ function createSortableKeyboard<Item extends Identified<string>>(
  * add `roving: rovingFocus()` to the sensor for roving tabindex groups:
  *
  * ```ts
- * const keyboard = sortableKeyboard();
+ * const keyboard = createSortableKeyboard();
  * const dnd = createDnd({
  *   platform,
  *   plugins: [
@@ -1478,7 +1479,7 @@ function createSortableKeyboard<Item extends Identified<string>>(
  * });
  * ```
  */
-export function sortableKeyboard(
+export function createSortableKeyboard(
   options: SortableKeyboardOptions = {}
 ): SortableKeyboard {
   const navigations = new WeakMap<object, KeyboardNavigation>();
@@ -1486,7 +1487,7 @@ export function sortableKeyboard(
     createNavigation<Item extends Identified<string>>(
       host: SortableKeyboardHost<Item>
     ): KeyboardNavigation {
-      return createSortableKeyboard(host, options);
+      return sortableKeyboard(host, options);
     },
     attach(draggable, navigation) {
       navigations.set(draggable, navigation);

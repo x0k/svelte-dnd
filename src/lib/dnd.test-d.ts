@@ -59,7 +59,7 @@ import {
   createSortableList,
   createSortableLists,
   removeOnDropOut,
-  sortableKeyboard,
+  createSortableKeyboard,
   stickyTargets,
 } from './sortable.ts';
 
@@ -314,14 +314,14 @@ test('createDnd type inference', () => {
   // Sortable keyboard navigation is an opt-in strategy instance shared
   // from user space between `keyboardSensor({ navigation })` and the
   // sortable's `keyboard` option. Options disable pickup per list.
-  const keyboardStrategy = sortableKeyboard({
+  const keyboardStrategy = createSortableKeyboard({
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<string>();
       return listId === 'archive';
     },
   });
   // @ts-expect-error disabled must be a predicate, not a boolean
-  sortableKeyboard({ disabled: true });
+  createSortableKeyboard({ disabled: true });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
   // the returned entities stay attachable. The `keyboard` strategy is
@@ -345,7 +345,7 @@ test('createDnd type inference', () => {
     onItemsChange: (next) => {
       inferredItems = next;
     },
-    keyboard: sortableKeyboard(),
+    keyboard: createSortableKeyboard(),
   });
   createSortableList(keyboardDnd, {
     items: () => inferredItems,

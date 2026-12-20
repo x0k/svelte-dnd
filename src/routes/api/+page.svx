@@ -24,11 +24,10 @@ adapters on [Platform]({resolve('/platform')}).
 | `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` |
 | `@x0k/svelte-dnd/plugins/drag-scroll-wheel` | `dragScrollWheel` |
 | `@x0k/svelte-dnd/plugins/drag-state` | `dragState` |
-| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
+| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `stickyTargets`, `removeOnDropOut`, `createSortableKeyboard` |
 | `@x0k/svelte-dnd/lib/collision` | `rectContains`, `rectIntersection`, `closestCenter`, `midpoint`, `insertionIndex` |
 | `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis`, `snapToGrid`, `restrictToBounds` |
 | `@x0k/svelte-dnd/lib/list` | `moveItem`, `insertItem`, `removeItem` |
-| `@x0k/svelte-dnd/internals` | Private symbols for advanced plugins; prefer the public API |
 
 ## Creating a context
 
@@ -55,7 +54,6 @@ plugin cleanups. It is idempotent and works with `using`.
 | `droppables(dnd)` | Reactive map of registered droppables by id. |
 | `platformOf(dnd)` | The platform object passed to `createDnd`. |
 | `inspectDnd(dnd)` | Plain snapshot for logging and tests: status, operations, registered ids. |
-| `ownerOf(entity \| op)` | The context that owns an entity or operation. |
 
 ## Drag operations
 
@@ -135,7 +133,6 @@ library call that emitted the event.
 | `finish` | `{ op, reason: 'drop' \| 'cancel', event? }` once the operation has ended. |
 | `draggable` | `{ entity, added }` when a draggable attaches or detaches. |
 | `droppable` | `{ entity, added }` when a droppable attaches or detaches. |
-| `handles` | `{ entity }` when a draggable's handle set changes. |
 
 `event` is present when a sensor forwarded a native event or when
 `moveDrag`/`refreshDrag`/`stopDrag` was given one. Pointer moves and stops

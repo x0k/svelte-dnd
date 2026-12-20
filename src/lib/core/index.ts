@@ -7,7 +7,6 @@ export {
   inspectDnd,
   operation,
   operations,
-  ownerOf,
   platformOf,
   status,
   subscribe,
@@ -32,16 +31,14 @@ export {
   createDroppable,
   payloadOf,
   drag,
-  dragHandle,
   drop,
   elementOf,
-  handleOf,
-  handlesOf,
   isDisabled,
   isDragged,
   isOver,
   withDraggableBindings,
 } from './entities.ts';
+export { dragHandle, handleOf, handlesOf } from './handles.ts';
 export { collisions, resolveTarget } from './targeting.ts';
 export type {
   Dnd,
