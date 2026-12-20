@@ -43,8 +43,8 @@ export interface Rect extends RectLike {
 }
 
 /**
- * Hit when the pointer is inside the rect with score `0` (ties go to
- * registration order). This is the default detector.
+ * Small or regular targets where the pointer position should decide.
+ * @score `0` if the pointer is inside the rect, else `null`. This is the default.
  */
 export const rectContains: CollisionDetector = ({ point }, rect) => {
   if (
@@ -59,9 +59,8 @@ export const rectContains: CollisionDetector = ({ point }, rect) => {
 };
 
 /**
- * Negative overlap area between the dragged shape and the rect (more
- * overlap = lower score = wins); `null` when they don't intersect. Use for
- * large draggables where a pointer-point test is too twitchy.
+ * Large draggables where a pointer-only test feels too jumpy.
+ * @score Negative overlap area between the dragged shape and the rect, or `null` when they do not overlap
  */
 export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
   const width =
@@ -77,8 +76,8 @@ export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
 };
 
 /**
- * Distance from the pointer to the rect centre. Never misses; opt in
- * explicitly per droppable.
+ * Targets that should always be reachable, such as a limited set of zones.
+ * @score Distance from the pointer to the rect centre; never returns `null`
  */
 export const closestCenter: CollisionDetector = ({ point }, rect) => {
   const dx = point.x - (rect.left + rect.width / 2);

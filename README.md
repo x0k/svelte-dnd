@@ -35,7 +35,7 @@ A sortable list with pointer dragging and a ghost preview:
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList, sortableConfig } from '@x0k/svelte-dnd/sortable';
-  import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
+  import * as platform from '@x0k/svelte-dnd/platforms/dom';
   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 
   interface Item {
@@ -43,9 +43,8 @@ A sortable list with pointer dragging and a ghost preview:
     label: string;
   }
 
-  const platform = { ...domPlatform, layoutRectOf };
   const dnd = createDnd({
-    platform,
+    platform: { ...platform, layoutRectOf },
     resolveTarget,
     itemType: itemType<Item>(),
     plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],

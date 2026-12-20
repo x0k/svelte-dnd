@@ -50,13 +50,7 @@ activates after a distance threshold and optional hold delay, coalesces
 moves to one pass per animation frame, and cancels on Escape or the context
 menu.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `threshold` | `4` | Distance in pixels the pointer must travel before a drag activates. |
-| `delay` | `0` | Minimum milliseconds before activation. After the delay elapses, crossing the threshold activates on the next move (or immediately on the delay timer if already crossed). `touchPointer({ delay })` overrides this for touch and activates on hold without crossing the threshold. |
-| `clickSuppression` | none | Suppresses the click following a pointerup release. Pass `clickSuppression()`. |
-| `touch` | none | Enables touch dragging. Pass `touchPointer()`. Without it, touch pointerdowns are ignored. |
-| `lockSelection` | none | Disables text selection while bound. Pass `selectionLock()`. |
+<!-- gen:options PointerSensorOptions -->
 
 ### Pointer strategies
 
@@ -109,12 +103,7 @@ handles focus, pickup and drop, Escape to cancel, and optional screen-reader
 announcements. Movement is delegated to a required `navigation` source,
 because a plain draggable and a sortable list need different keys.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `sortableKeyboard` recipe for structured lists. |
-| `trigger` | `'space_or_enter'` | Key(s) that pick up and drop: `'space'`, `'enter'`, or `'space_or_enter'`. Escape always cancels. |
-| `roving` | none | Roving tabindex strategy for structured groups. Pass `rovingFocus()`. |
-| `announce` | none | Screen-reader announcements. Pass `keyboardAnnouncements({ createAnnouncer })`. |
+<!-- gen:options KeyboardSensorOptions -->
 
 Key presses inside nested interactive controls, as reported by the platform's
 `isInteractive` capability, stay theirs for both pickup and idle roving
@@ -187,9 +176,7 @@ The clone is appended to the platform's `rootElement()` (`document.body` in
 the DOM platform, or your custom portal), positioned with the original grab
 offset, and removed on finish or disposal.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `prepareClone` | none | Optional `(clone, { platform, shape }) => Rect` run after appending to configure the clone and return its initial origin. Pass `prepareGhostClone()` for the standard preparation. Without it, an unmodified clone is appended and its origin is `platform.rectOf(clone)`. |
+<!-- gen:options GhostPluginOptions -->
 
 **`prepareGhostClone({ class?, zIndex? })`** — strips duplicate ids from the
 clone subtree, marks the clone `aria-hidden`, applies fixed positioning and
@@ -207,11 +194,7 @@ ancestor's edge, the plugin scrolls the ancestors in that edge zone; if none
 is in an edge zone, it falls back to the document scroller. After scrolling,
 active drags are refreshed so targets under the stationary pointer update.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `edgeZone` | `40` | Distance in pixels from an edge that triggers scrolling and sizes the default speed ramp. |
-| `maxSpeed` | `600` | Maximum speed in pixels per second for the built-in profile. Ignored when `speed` is set. |
-| `speed` | `autoscrollSpeed({ edgeZone, maxSpeed })` | Speed profile: `(distanceToEdge) => pixelsPerSecond`. Distance can be negative past the edge. |
+<!-- gen:options AutoscrollOptions -->
 
 **`autoscrollSpeed({ edgeZone?, maxSpeed? })`** returns the built-in linear
 profile: maximum speed at the edge, tapering to 15% of `maxSpeed` at the edge
@@ -252,14 +235,7 @@ while a drag is active.
   delivered or `canceling` while a cancel is delivered.
 - Target: `data-drop-state="over"` while it is the resolved target.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `sourceAttribute` | `'data-drag-state'` | Attribute written on the active source element. |
-| `targetAttribute` | `'data-drop-state'` | Attribute written on the current target element. |
-| `dragging` | `'dragging'` | Source value while the drag is active. |
-| `dropping` | `'dropping'` | Source value while a drop is being delivered. |
-| `canceling` | `'canceling'` | Source value while a cancel is being delivered. |
-| `over` | `'over'` | Target value while it is the current target. |
+<!-- gen:options DragStateOptions -->
 
 Previous values are restored when the operation ends or the plugin is
 disposed; changes your app makes while the drag is active are kept. Values
@@ -290,11 +266,7 @@ type DragModifier = (
 ) => Point;
 ```
 
-| Modifier | Description |
-| --- | --- |
-| `restrictToAxis('x' \| 'y')` | Locks movement to one axis through the activation point. |
-| `snapToGrid(size)` | Rounds the move point to a grid of `size` pixels. |
-| `restrictToBounds(bounds, gap = 0)` | Keeps the dragged shape inside `bounds`, with its edges `gap / 2` inside the bounds on both axes. |
+<!-- gen:functions restrictToAxis, snapToGrid, restrictToBounds -->
 
 `bounds` in `restrictToBounds` is a getter `() => RectLike | undefined`,
 evaluated on every move. Return `undefined` to leave the point unchanged, so

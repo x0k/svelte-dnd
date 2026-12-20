@@ -35,7 +35,7 @@ export interface SortableCommonOptions {
    * Reorder live while dragging (default) or only at drop. Live, the
    * preview reverts the dragged item to its origin when over no droppable.
    * A cancel restores only the canceled drag's item, preserving other
-   * concurrent reorders.
+   * concurrent reorders. @default true
    */
   live?: boolean;
 }

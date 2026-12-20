@@ -12,68 +12,26 @@ adapters on [Platform]({resolve('/platform')}).
 
 ## Entry points
 
-| Import | What it provides |
-| --- | --- |
-| `@x0k/svelte-dnd` | Core API on this page, plus `resolveTarget` and `collisions` |
-| `@x0k/svelte-dnd/platforms/dom` | DOM platform capabilities and plugin helpers |
-| `@x0k/svelte-dnd/platforms/dom-layout` | Optional DOM layout-box measurement (`layoutRectOf`) |
-| `@x0k/svelte-dnd/platforms/renderer` | Builders for custom Svelte renderer platforms |
-| `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock` |
-| `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements` |
-| `@x0k/svelte-dnd/plugins/ghost` | `ghost`, `prepareGhostClone` |
-| `@x0k/svelte-dnd/plugins/autoscroll` | `autoscroll`, `autoscrollSpeed` |
-| `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` |
-| `@x0k/svelte-dnd/plugins/drag-scroll-wheel` | `dragScrollWheel` |
-| `@x0k/svelte-dnd/plugins/drag-state` | `dragState` |
-| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableConfig`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
-| `@x0k/svelte-dnd/lib/collision` | `rectContains`, `rectIntersection`, `closestCenter`, `midpoint`, `insertionIndex` |
-| `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis`, `snapToGrid`, `restrictToBounds` |
-| `@x0k/svelte-dnd/lib/list` | `moveItem`, `insertItem`, `removeItem` |
+<!-- gen:exports -->
 
 ## Creating a context
 
 `createDnd(options)` creates an isolated drag-and-drop context.
 
-| Option | Description |
-| --- | --- |
-| `platform` | Supplies `rectOf` and `isAttached`. See [Platform]({resolve('/platform')}). |
-| `resolveTarget` | Chooses the current drop target. Pass `resolveTarget` from `@x0k/svelte-dnd` for the default ranking, or a custom resolver. |
-| `itemType` | Type-only helper: `itemType<Item>()` sets the payload type while the platform type is inferred. Never called at runtime. |
-| `plugins` | Plugins installed on this context, in order. Defaults to `[]`. |
-| `modifiers` | Context-level move modifiers, applied before each draggable's own modifiers. |
+<!-- gen:options CreateDndOptions -->
 
 `dnd[Symbol.dispose]()` cancels active drags, clears registrations, and runs
 plugin cleanups. It is idempotent and works with `using`.
 
 ### Reading context state
 
-| Function | Description |
-| --- | --- |
-| `status(dnd)` | Reactive `'idle'` or `'dragging'`. |
-| `operations(dnd)` | Reactive map of active operations by `PointerId`. |
-| `operation(dnd)` | The first active operation, or `undefined`. |
-| `draggables(dnd)` | Reactive map of registered draggables by id. |
-| `droppables(dnd)` | Reactive map of registered droppables by id. |
-| `platformOf(dnd)` | The current platform from `createDnd`. |
-| `inspectDnd(dnd)` | Plain snapshot for logging and tests: status, operations, registered ids. |
+<!-- gen:functions status, operations, operation, draggables, droppables, platformOf, inspectDnd -->
 
 ## Drag operations
 
 An operation is one active drag.
 
-| Function | Description |
-| --- | --- |
-| `startDrag(dnd, init)` | Start a drag with `{ pointerId, kind, sourceId, point, shape }`. Starting a drag for a pointer or source that is already active cancels the previous drag. A `beforeStart` veto returns an inert operation without registering it. |
-| `moveDrag(dnd, pointerId, point, event?)` | Move the drag. Runs modifiers, moves hooks, and target resolution. |
-| `refreshDrag(dnd, pointerId, event?)` | Re-resolve the target at the current point without moving it or rerunning modifiers. Use after layout or scroll changes under a stationary pointer. |
-| `stopDrag(dnd, pointerId, options?)` | Stop a drag. Pass `{ canceled: true }` to cancel; pass `event` to forward a native event to stop payloads. |
-| `updateShape(op, shape)` | Update the dragged shape snapshot mid-drag, e.g. after a resize. |
-| `sourceOf(op)` / `targetOf(op)` | The source and current target entities. |
-| `targetIdOf(op)` | The current target id, or `undefined`. |
-| `currentPointOf(op)` | Live current point. Cheap to read in hot paths. |
-| `positionOf(op)` | Snapshot of `{ initial, current }` points. |
-| `deltaOf(op)` | Snapshot of `{ x, y }` movement from the initial point. |
-| `shapeOf(op)` | Snapshot of the dragged shape rect. |
+<!-- gen:functions startDrag, moveDrag, refreshDrag, stopDrag, updateShape, sourceOf, targetOf, targetIdOf, currentPointOf, positionOf, deltaOf, shapeOf -->
 
 ### Order of events
 
@@ -121,19 +79,7 @@ stopping are ignored.
 returns an unsubscribe function. Handlers run synchronously during the
 library call that emitted the event.
 
-| Event | Payload and when it fires |
-| --- | --- |
-| `beforeStart` | `{ op, preventDefault }` before registration. Call `preventDefault()` to veto the drag start. |
-| `start` | `{ op }` after the operation is registered. |
-| `move` | `{ op, event? }` after modifiers, before target hooks. |
-| `over` | `{ op, targetId }` when the resolved target changes. |
-| `layoutChange` | `{ op, event? }` before `refreshDrag` and before drop-time target re-resolution. |
-| `beforeDrop` | `{ op, preventDefault }` before drop delivery. Call `preventDefault()` to downgrade to a cancel. |
-| `drop` | `{ op, data, event? }` after a drop is accepted. `data` is the live payload from the source's `data()`. |
-| `cancel` | `{ op, event? }` when a drag is canceled. |
-| `finish` | `{ op, reason: 'drop' \| 'cancel', event? }` once the operation has ended. |
-| `draggable` | `{ entity, added }` when a draggable attaches or detaches. |
-| `droppable` | `{ entity, added }` when a droppable attaches or detaches. |
+<!-- gen:events DndEventMap -->
 
 `event` is present when a sensor forwarded a native event or when
 `moveDrag`/`refreshDrag`/`stopDrag` was given one. Pointer moves and stops
@@ -150,35 +96,18 @@ to `refreshDrag`.
 `createDraggable(dnd, options)` returns a descriptor. Bind it to an element
 with `drag(draggable)` and optionally bind handles with `dragHandle(draggable)`.
 
-| Option | Description |
-| --- | --- |
-| `id` | Stable id within the context. Required. |
-| `data` | Lazy payload provider `() => Item`. Required unless the payload type includes `undefined`. Read when needed and passed by reference to drop hooks. |
-| `disabled` | Lazy reader `() => boolean`. Evaluated whenever eligibility is checked, so it never freezes at creation time. |
-| `modifiers` | Per-draggable move modifiers, applied after context modifiers. |
-| `onStart`, `onMove`, `onBeforeDrop` | Per-entity hooks. See below. |
+<!-- gen:options DraggableOptions -->
 
 ### Droppables
 
 `createDroppable(dnd, options)` returns a descriptor. Bind it with
 `drop(droppable)`.
 
-| Option | Description |
-| --- | --- |
-| `id` | Stable id within the context. Required. |
-| `accepts` | Optional predicate deciding which draggables may target this droppable. Can be a type guard to narrow `data` in `onDrop`. |
-| `detect` | Collision detector. Defaults to `rectContains`. |
-| `priority` | Resolution priority, default `0`. Higher wins before detector scores are compared. |
-| `disabled` | Lazy reader `() => boolean`. |
-| `onEnter`, `onMove`, `onLeave`, `onDrop` | Per-entity hooks. See below. |
+<!-- gen:options DroppableOptions -->
 
 ### Attachments
 
-| Attachment | Description |
-| --- | --- |
-| `drag(draggable)` | Registers a draggable on an element. One live `drag` attachment per element. |
-| `drop(droppable)` | Registers a droppable on an element. One live `drop` attachment per element. |
-| `dragHandle(draggable)` | Registers a handle element. Multiple handles are allowed and may live outside the draggable. |
+<!-- gen:functions drag, drop, dragHandle -->
 
 Drag and drop may share an element. Binding the same entity id on a different
 element replaces the previous registration. Removing the attachment
@@ -187,15 +116,7 @@ for how attachments relate to descriptors.
 
 ### Reading entities
 
-| Function | Description |
-| --- | --- |
-| `elementOf(entity)` | The element currently attached to an entity. |
-| `handlesOf(draggable)` / `handleOf(draggable)` | All handle elements, or the first one. |
-| `payloadOf(draggable)` | Reads the source's `data()` payload. |
-| `isDragged(draggable)` | Reactive `true` while any active operation uses this source. |
-| `isOver(droppable)` | Reactive `true` while any active operation targets this droppable. |
-| `isDisabled(entity)` | Reads the entity's current lazy `disabled` option. |
-| `accepts(droppable, draggable)` | Whether the droppable is attached, enabled, and accepts the draggable. Does not include the position-based hit test. |
+<!-- gen:functions elementOf, handlesOf, handleOf, payloadOf, isDragged, isOver, isDisabled, accepts -->
 
 Stale descriptors resolve the currently registered entity by id when one
 exists, so reads see replacement descriptors and updated lazy options.
@@ -206,15 +127,7 @@ Hooks are per-entity behavior. They run only for their entity and do not need
 subscription management. Use `subscribe` for global observation, logging, and
 vetoes.
 
-| Entity | Hook | Context |
-| --- | --- | --- |
-| Draggable | `onStart` | `{ draggable, op }` |
-| Draggable | `onMove` | `{ draggable, op, event? }` |
-| Draggable | `onBeforeDrop` | `{ data, draggable, op }` |
-| Droppable | `onEnter` | `{ droppable, draggable, op }` |
-| Droppable | `onLeave` | `{ droppable, draggable, op }` |
-| Droppable | `onMove` | `{ droppable, draggable, op, event? }` |
-| Droppable | `onDrop` | `{ data, droppable, draggable, op }` |
+<!-- gen:hooks DraggableOptions, DroppableOptions -->
 
 `draggable` is always the dragged source. Drop hooks receive a non-optional
 `data` when the payload type excludes `undefined`; if it includes `undefined`,
@@ -222,9 +135,7 @@ the value stays optional.
 
 ## Advanced helpers
 
-| Function | Description |
-| --- | --- |
-| `withDraggableBindings(dnd, bindOne)` | Helper for custom sensors: binds every registered draggable, follows registry and handle changes, and returns a cleanup. `bindOne` receives `(draggable, element)` and may return a per-element cleanup. |
+<!-- gen:functions withDraggableBindings -->
 
 ## Error and teardown behavior
 

@@ -5,10 +5,11 @@ import { playwright } from '@vitest/browser-playwright';
 import { mdsvex } from 'mdsvex';
 import { defineConfig } from 'vitest/config';
 
-import { highlight, shikiImport } from './vite-plugins.ts';
+import { docsRefs, highlight, shikiImport } from './vite-plugins.ts';
 
 export default defineConfig({
   plugins: [
+    docsRefs(),
     mdsvex({
       extensions: ['.md', '.svx'],
       heading_ids: true,

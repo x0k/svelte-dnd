@@ -85,35 +85,36 @@ export interface DroppableDropContext<
  */
 export type DraggableDataOption<Item> = undefined extends Item
   ? {
-      /** Optional for drag-only sources; drop hooks then receive `undefined`. */
+      /** Lazy payload provider `() => Item`. Required unless the payload type includes `undefined`; optional for drag-only sources, whose drop hooks receive `undefined`. Read when needed and passed by reference to drop hooks. */
       data?: () => Item;
     }
   : {
-      /** Lazy payload provider, read at drop time. */
+      /** Lazy payload provider `() => Item`. Required unless the payload type includes `undefined`; optional for drag-only sources, whose drop hooks receive `undefined`. Read when needed and passed by reference to drop hooks. */
       data: () => Item;
     };
 
 /** Draggable behavior options, independent of the payload provider. */
 export interface DraggableOptionsBase<Item, Data, Plat extends AnyPlatform> {
-  /** Stable identity within the context (registry/operations key on it). */
+  /** Stable id within the context (registry/operations key on it). Required. */
   id: string;
   /**
-   * Disabled state as a lazy reader, evaluated on every check. A bare
-   * boolean is not accepted because it would freeze at creation time.
+   * Disabled state as a lazy reader `() => boolean`, evaluated whenever
+   * eligibility is checked. A bare boolean is not accepted because it would
+   * freeze at creation time.
    */
   disabled?: () => boolean;
-  /** Per-draggable modifiers, applied after context-level ones. */
+  /** Per-draggable move modifiers, applied after context modifiers. */
   modifiers?: DragModifier[];
-  /** Called after the operation starts. Snapshot state here if needed. */
+  /** Per-entity hook. Called after the operation starts. Snapshot state here if needed. */
   onStart?(ctx: DraggableHookContext<Item, Data, Plat>): void;
-  /** Called on every move of this drag, after target hooks. */
+  /** Per-entity hook. Called on every move of this drag, after target hooks. */
   onMove?(ctx: DraggableMoveContext<Item, Data, Plat>): void;
   /**
-   * Called on a successful drop after `beforeDrop` passes and before the
-   * target's `onDrop` — e.g. to unmount the source from its old parent.
-   * `ctx.data` is the live value from the source's `data()` provider.
-   * Pending Svelte updates from here are not flushed before `onDrop`;
-   * call `flushSync()` or capture geometry earlier if needed.
+   * Per-entity hook. Called on a successful drop after `beforeDrop` passes
+   * and before the target's `onDrop` — e.g. to unmount the source from its
+   * old parent. `ctx.data` is the live value from the source's `data()`
+   * provider. Pending Svelte updates from here are not flushed before
+   * `onDrop`; call `flushSync()` or capture geometry earlier if needed.
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
 }
@@ -135,13 +136,16 @@ export interface DropHooks<
   Data,
   Plat extends AnyPlatform,
 > {
+  /** Per-entity hook. Called when the dragged source enters this target. */
   onEnter?(ctx: DroppableHookContext<Item, Data, Plat>): void;
+  /** Per-entity hook. Called when the dragged source moves over this target. */
   onMove?(ctx: DroppableMoveContext<Item, Data, Plat>): void;
+  /** Per-entity hook. Called when the dragged source leaves this target. */
   onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   /**
-   * Called when the drag is dropped on this target, after the source's
-   * `onBeforeDrop` (whose state mutations are visible). Pending Svelte
-   * updates are not flushed first, so DOM geometry may still be
+   * Per-entity hook. Called when the drag is dropped on this target, after the
+   * source's `onBeforeDrop` (whose state mutations are visible). Pending
+   * Svelte updates are not flushed first, so DOM geometry may still be
    * pre-mutation: capture geometry earlier or call `flushSync()` from
    * `svelte` before measuring.
    */
@@ -154,19 +158,20 @@ export interface DroppableOptions<
   Data,
   Plat extends AnyPlatform,
 > extends DropHooks<Item, Accepted, Data, Plat> {
-  /** Stable identity within the context (registry/operations key on it). */
+  /** Stable id within the context (registry/operations key on it). Required. */
   id: string;
+  /** Optional predicate deciding which draggables may target this droppable. Can be a type guard to narrow `data` in `onDrop`. */
   accepts?(
     draggable: Draggable<Item, Data, Plat>
   ): draggable is Draggable<Accepted, Data, Plat>;
-  /** Defaults to `rectContains`. A `null` score is a miss. */
+  /** Collision detector. A `null` score is a miss. @default rectContains */
   detect?: CollisionDetector;
   /**
-   * Resolution priority (default `0`): higher wins before scores are
-   * compared (e.g. give containers higher priority than their items).
+   * Resolution priority. Higher wins before detector scores are compared
+   * (e.g. give containers higher priority than their items). @default 0
    */
   priority?: number;
-  /** Disabled state: see `DraggableOptions.disabled`. */
+  /** Lazy reader `() => boolean`. Evaluated whenever eligibility is checked. */
   disabled?: () => boolean;
 }
 
@@ -361,7 +366,7 @@ export function createDroppable<
 
 // ── Attachments ──
 
-/** Binds the element to a draggable and registers it with its context. */
+/** Registers a draggable on an element. One live `drag` attachment per element. */
 export function drag<Item extends Data, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): EntityAttachment<PlatformElement<Plat>> {
@@ -378,7 +383,7 @@ export function drag<Item extends Data, Data, Plat extends AnyPlatform>(
   };
 }
 
-/** Binds the element to a droppable and registers it with its context. */
+/** Registers a droppable on an element. One live `drop` attachment per element. */
 export function drop<Item extends Data, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>
 ): EntityAttachment<PlatformElement<Plat>> {
@@ -397,25 +402,28 @@ export function drop<Item extends Data, Data, Plat extends AnyPlatform>(
 
 // ── Accessors ──
 
+/** Reactive `true` while any active operation uses this source. */
 export function isDragged<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): boolean {
   return asDraggable(draggable).owner.isDragged(draggable.id);
 }
 
+/** Reactive `true` while any active operation targets this droppable. */
 export function isOver<Item, Data, Plat extends AnyPlatform>(
   droppable: Droppable<Item, Data, Plat>
 ): boolean {
   return asDroppable(droppable).owner.isOver(droppable.id);
 }
 
+/** The element currently attached to an entity. */
 export function elementOf<Item, Data, Plat extends AnyPlatform>(
   entity: Entity<Item, Data, Plat>
 ): PlatformElement<Plat> | undefined {
   return asEntity(entity).owner.elementOf(entity);
 }
 
-/** Live payload of a draggable (the same value drop delivers). */
+/** Reads the source's live `data()` payload (the same value drop delivers). */
 export function payloadOf<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
 ): Item | undefined {
@@ -437,7 +445,7 @@ export function accepts<Item extends Data, Data, Plat extends AnyPlatform>(
 
 // ── Disabled state ──
 
-/** Disabled state, evaluated lazily from the entity's options on every call. */
+/** Reads the entity's current lazy `disabled` option on every call. */
 export function isDisabled<Item, Data, Plat extends AnyPlatform>(
   entity: Entity<Item, Data, Plat>
 ): boolean {

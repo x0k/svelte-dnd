@@ -12,10 +12,7 @@ resolution is configured separately with `createDnd({ resolveTarget })`.
 
 Every platform provides two functions:
 
-| Function | Purpose |
-| --- | --- |
-| `rectOf(element)` | Measure an element for collision detection, activation shapes, and plugin geometry. |
-| `isAttached(element)` | Say whether the element is still in the measured tree. Detached elements are not eligible targets. For environments without detached state, return `true`. |
+<!-- gen:properties Platform -->
 
 See [Collision and targeting]({resolve('/collision-targeting')}) for
 `resolveTarget` and the default ranking strategy.
@@ -105,13 +102,7 @@ renderer has no detached state. Pass `pointerGestureOf` to convert raw
 renderer events to `PointerGesture`, or `onPointerDown` for an explicit
 subscription. Sortable presets also need `layoutRectOf`.
 
-| Builder | Adds |
-| --- | --- |
-| `rendererAttributes(renderer)` | `attributeOf`, `setAttribute`, `removeAttribute` |
-| `rendererText(renderer)` | `textContentOf` |
-| `rendererTraversal(renderer)` | `contains`, `descendantsWithAttribute` |
-| `rendererClasses(renderer)` | `addClasses` |
-| `rendererTree(renderer)` | `appendChild`, `removeElement` |
+<!-- gen:functions rendererAttributes, rendererText, rendererTraversal, rendererClasses, rendererTree -->
 
 ## Capability requirements
 

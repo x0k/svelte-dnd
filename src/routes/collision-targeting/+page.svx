@@ -21,11 +21,7 @@ Import detectors from `@x0k/svelte-dnd/lib/collision`. A detector receives
 `{ point, shape }` and a target rect, and returns a lower-is-better score or
 `null` for a miss.
 
-| Detector | Score | When to use |
-| --- | --- | --- |
-| `rectContains` | `0` if the pointer is inside the rect, else `null`. This is the default. | Small or regular targets where the pointer position should decide. |
-| `rectIntersection` | Negative overlap area between the dragged shape and the rect, or `null` when they do not overlap. | Large draggables where a pointer-only test feels too jumpy. |
-| `closestCenter` | Distance from the pointer to the rect centre. Never returns `null`. | Targets that should always be reachable, such as a limited set of zones. |
+<!-- gen:detectors rectContains, rectIntersection, closestCenter -->
 
 ```ts
 import { createDroppable } from '@x0k/svelte-dnd';

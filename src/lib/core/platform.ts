@@ -122,8 +122,9 @@ export type AnyPlatform = Platform<any>;
  * in `PlatformCapabilities` and required by plugins individually.
  */
 export interface Platform<El> {
+  /** Measure an element for collision detection, activation shapes, and plugin geometry. */
   rectOf: RectOf<El>;
-  /** See {@linkcode IsAttached}. */
+  /** Say whether the element is still in the measured tree. Detached elements are not eligible targets. For environments without detached state, return `true`. */
   isAttached: IsAttached<El>;
 }
 
