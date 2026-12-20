@@ -70,7 +70,6 @@
     ...rendererCore(canvasRenderer, {
       rectOf,
       isAttached,
-      resolveTarget,
       pointerGestureOf,
     }),
     ...rendererAttributes(canvasRenderer),
@@ -99,6 +98,7 @@
 
   const dnd = createDnd({
     platform: canvasPlatform,
+    resolveTarget,
     itemType: itemType<Item>(),
     plugins: [
       pointerSensor({

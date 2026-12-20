@@ -13,7 +13,7 @@ A typical setup starts with a pointer sensor, maybe a ghost preview and
 autoscroll:
 
 ```ts
-import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 import {
   clickSuppression,
@@ -26,6 +26,7 @@ import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [
     pointerSensor({
@@ -308,7 +309,7 @@ bounds can follow scrolling, resizing, or conditional UI. `gap` and `bounds`
 are validated in development builds.
 
 ```ts
-import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import {
   restrictToAxis,
   restrictToBounds,
@@ -317,6 +318,7 @@ import {
 
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [],
   modifiers: [snapToGrid(16), restrictToBounds(() => bounds, 12)],

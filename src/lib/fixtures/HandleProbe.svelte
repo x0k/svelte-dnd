@@ -5,12 +5,14 @@
     drag,
     dragHandle,
     isDragged,
+    resolveTarget,
   } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import { pointerSensor } from '#lib/plugins/pointer-sensor.js';
 
   const dnd = createDnd({
     platform,
+    resolveTarget,
     plugins: [pointerSensor()],
   });
   const draggable = createDraggable(dnd, {

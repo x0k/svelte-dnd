@@ -10,8 +10,10 @@
     isDragged,
     isOver,
     itemType,
+    resolveTarget,
   } from '#lib/core/index.js';
-  import * as platform from '#lib/platforms/dom.js';
+  import { layoutRectOf } from '#lib/platforms/dom-layout.js';
+  import * as domPlatform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.js';
   import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.js';
   import { dragScroll } from '#lib/plugins/drag-scroll.js';
@@ -46,8 +48,10 @@
     { id: 'second', title: 'Second' },
   ];
 
+  const platform = { ...domPlatform, layoutRectOf };
   const keyboard = createSortableKeyboard();
   const dnd = createDnd({
+    resolveTarget,
     itemType: itemType<Item>(),
     platform,
     plugins: [

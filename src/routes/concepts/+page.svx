@@ -6,17 +6,19 @@
 
 A drag-and-drop setup has five parts:
 
-- **Context:** `createDnd()` owns all runtime state.
-- **Platform:** measures elements and chooses the drop target.
+- **Context:** `createDnd()` owns all runtime state and the targeting strategy.
+- **Platform:** measures elements and reports whether they are attached.
 - **Entities:** draggable and droppable descriptors, attached to elements.
 - **Operations:** the active drags, one per pointer.
 - **Plugins:** optional input, feedback, and scrolling behavior.
 
 ## Context
 
-`createDnd({ platform, itemType, plugins, modifiers })` creates an isolated
-drag context. It tracks attached entities and active drags, and checks that
-the platform supplies the capabilities your plugins need.
+`createDnd({ platform, resolveTarget, itemType, plugins, modifiers })`
+creates an isolated drag context. It tracks attached entities and active
+drags, and checks that the platform supplies the capabilities your plugins
+need. `resolveTarget` is required: import the default strategy from
+`@x0k/svelte-dnd` or pass a custom resolver.
 
 Dispose a context with `dnd[Symbol.dispose]()` (or `using`) when its surface
 unmounts. Plugins can own browser resources such as listeners, animation
@@ -34,7 +36,12 @@ The platform object tells the core how to work with your environment:
 
 - `rectOf(element)` measures an element.
 - `isAttached(element)` says whether that measurement is meaningful.
-- `resolveTarget(dnd, op)` chooses the current drop target.
+
+`createDnd({ resolveTarget })` chooses the current drop target. Import
+`resolveTarget` from `@x0k/svelte-dnd` for the default priority and detector
+ranking, or pass a custom resolver. Core has no implicit targeting fallback,
+so custom resolvers can tree-shake the default targeting code and collision
+scoring out of the bundle.
 
 For DOM apps, import
 `@x0k/svelte-dnd/platforms/dom`; for Svelte custom renderers, compose a

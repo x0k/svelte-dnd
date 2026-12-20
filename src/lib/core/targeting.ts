@@ -1,8 +1,7 @@
-// The default targeting strategy, exported from the core barrel
-// (`@x0k/svelte-dnd`). Both `resolveTarget` and `collisions()` measure over
-// the context platform's `rectOf`, so they agree with `accepts()` and the
-// plugins; the DOM adapter exports `resolveTarget` specialized to
-// `Platform<HTMLElement>`.
+// Targeting built on the context platform's `rectOf`. Pass `resolveTarget`
+// as the explicit context option (`createDnd({ resolveTarget })`);
+// `collisions()` exposes the full ranked list and both share
+// `scoreDroppable()` so eligibility and detector scoring agree.
 
 import { rectContains, type CollisionInput } from '../helpers/collision.ts';
 import type { Dnd } from './dnd.ts';
@@ -41,12 +40,11 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * The default targeting strategy: among eligible droppables, picks by
- * priority first (higher wins), then detector score (lower wins). Put it
- * on the platform object passed to `createDnd`, or compose with it in a
- * custom resolver. Measurement uses the context platform's `rectOf`; to
- * target with different geometry, patch `rectOf` on the platform or
- * measure inside a droppable's `detect`.
+ * The default targeting strategy: the highest-priority eligible droppable
+ * with the lowest detector score. Pass it as `createDnd({ resolveTarget })`,
+ * or pass a different function to customize. Measurement uses the
+ * context platform's `rectOf`; to target with different geometry, patch
+ * `rectOf` on the platform or measure inside a droppable's `detect`.
  */
 export function resolveTarget<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -65,7 +63,7 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
   for (const registered of state.droppables.values()) {
     const droppable = state.currentDroppable(registered);
     const priority = asDroppable(droppable).state.options.priority ?? 0;
-    // Lower priority than the current best can never win: skip it.
+    // A lower-priority droppable can never beat the current best.
     if (priority < bestPriority) {
       continue;
     }

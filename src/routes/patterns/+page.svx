@@ -112,6 +112,7 @@ import {
   createDroppable,
   itemType,
   payloadOf,
+  resolveTarget,
   type Draggable,
 } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
@@ -131,7 +132,12 @@ interface Card {
 type Item = Note | Card;
 type CardDraggable = Draggable<Card, Item, typeof platform>;
 
-const dnd = createDnd({ platform, itemType: itemType<Item>(), plugins: [] });
+const dnd = createDnd({
+  platform,
+  resolveTarget,
+  itemType: itemType<Item>(),
+  plugins: [],
+});
 const cards: Card[] = [];
 
 const cardZone = createDroppable(dnd, {
@@ -171,8 +177,10 @@ and `removeOnDropOut()`, drop-out wins outside list bounds, a real target hit
 wins over both, and Escape still restores the item.
 
 ```ts
-import { createDnd, itemType } from '@x0k/svelte-dnd';
+import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
+import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
   createSortableList,
@@ -180,8 +188,11 @@ import {
   stickyTargets,
 } from '@x0k/svelte-dnd/sortable';
 
+const platform = { ...domPlatform, layoutRectOf };
+
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [pointerSensor()],
   modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
@@ -207,6 +218,7 @@ import { dragState } from '@x0k/svelte-dnd/plugins/drag-state';
 
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [pointerSensor(), dragState()],
 });

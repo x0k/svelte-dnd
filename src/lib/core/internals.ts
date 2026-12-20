@@ -50,7 +50,7 @@ export interface RecordBrand<Data, Plat extends AnyPlatform> {
   /**
    * Phantom method: method parameters are checked bivariantly even under
    * `strictFunctionTypes`. A property (`readonly platform: Plat`) would be
-   * covariant and recurse through `Platform.resolveTarget` → `Dnd`/`Droppable`.
+   * covariant and recurse through `Dnd`'s platform brand.
    */
   platform(platform: Plat): void;
 }

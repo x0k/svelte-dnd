@@ -2,7 +2,7 @@ import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { subscribeHandles } from './core/handles.ts';
-import { collisions } from './core/index.ts';
+import { collisions, resolveTarget } from './core/index.ts';
 import {
   accepts,
   createDnd,
@@ -45,8 +45,8 @@ import {
   restrictToBounds,
   snapToGrid,
 } from './helpers/modifiers.ts';
+import { layoutRectOf } from './platforms/dom-layout.ts';
 import * as platform from './platforms/dom.ts';
-import { resolveTarget, layoutRectOf } from './platforms/dom.ts';
 
 type DomPlatform = typeof platform;
 
@@ -135,6 +135,7 @@ function setup(
   dndPlatform: DomPlatform = platform
 ) {
   const dnd = createDnd({
+    resolveTarget,
     platform: dndPlatform,
     plugins,
   });
@@ -646,7 +647,6 @@ describe('dnd', () => {
     const barePlatform = {
       rectOf: platform.rectOf,
       isAttached: platform.isAttached,
-      resolveTarget: platform.resolveTarget,
       cloneElement: platform.cloneElement,
       rootElement: () => portal,
       setStyles: platform.setStyles,
@@ -654,7 +654,11 @@ describe('dnd', () => {
       removeElement: platform.removeElement,
       onScroll: platform.onScroll,
     };
-    const dnd = createDnd({ platform: barePlatform, plugins: [ghost()] });
+    const dnd = createDnd({
+      resolveTarget,
+      platform: barePlatform,
+      plugins: [ghost()],
+    });
     const sourceEl = document.createElement('div');
     sourceEl.id = 'bare-source';
     sourceEl.style.cssText =
@@ -698,6 +702,7 @@ describe('dnd', () => {
     document.body.appendChild(portal);
     let attachedDuringPreparation = false;
     const dnd = createDnd({
+      resolveTarget,
       platform: { ...platform, rootElement: () => portal },
       plugins: [
         ghost({
@@ -751,6 +756,7 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
+      resolveTarget,
       platform: { ...platform, rootElement: () => portal },
       plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
     });
@@ -789,6 +795,7 @@ describe('dnd', () => {
     portal.style.cssText = 'transform:translateZ(0);';
     document.body.append(spacer, portal);
     const dnd = createDnd({
+      resolveTarget,
       platform: { ...platform, rootElement: () => portal },
       plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
     });
@@ -861,6 +868,7 @@ describe('dnd', () => {
       return () => {};
     };
     const dnd = createDnd({
+      resolveTarget,
       platform,
       plugins: [typedPlugin],
     });
@@ -904,6 +912,7 @@ describe('dnd', () => {
 
   it('should notify registry subscribers on registration', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -978,6 +987,7 @@ describe('dnd', () => {
 
   it('should expose entity reads for custom strategies', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -1011,6 +1021,7 @@ describe('dnd', () => {
 
   it('should evaluate disabled readers lazily', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -1028,6 +1039,7 @@ describe('dnd', () => {
 
   it('should read getter options lazily', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1066,6 +1078,7 @@ describe('dnd', () => {
 
   it('should expose ranked collision lists', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1131,17 +1144,15 @@ describe('dnd', () => {
   it('should support custom targeting built from the public API', async () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),
-      platform: {
-        ...platform,
-        resolveTarget: (ctx, op) => {
-          const candidate = platform.resolveTarget(ctx, op);
-          if (!candidate) {
-            return undefined;
-          }
-          return elementOf(candidate)?.dataset.zone === 'forbidden'
-            ? undefined
-            : candidate;
-        },
+      platform,
+      resolveTarget: (ctx, op) => {
+        const candidate = resolveTarget(ctx, op);
+        if (!candidate) {
+          return undefined;
+        }
+        return elementOf(candidate)?.dataset.zone === 'forbidden'
+          ? undefined
+          : candidate;
       },
       plugins: [pointerSensor()],
     });
@@ -1197,6 +1208,7 @@ describe('dnd', () => {
 
   it('should keep records opaque: no public props besides identity', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -1222,6 +1234,7 @@ describe('dnd', () => {
   it('should run draggable hooks in order, onBeforeDrop before onDrop', () => {
     const order: string[] = [];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1297,6 +1310,7 @@ describe('dnd', () => {
     expect(el.textContent).toBe('before');
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1360,6 +1374,7 @@ describe('dnd', () => {
     expect(el.textContent).toBe('before');
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1410,6 +1425,7 @@ describe('dnd', () => {
 
   it('should re-resolve the target at stop time, not trust the last move', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1501,6 +1517,7 @@ describe('dnd', () => {
   it('should refresh a target at the current point without moving or re-running modifiers', () => {
     const modifier = vi.fn((point: { x: number; y: number }) => point);
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1655,6 +1672,7 @@ describe('dnd', () => {
 
   it('should restrict movement to one axis via context modifiers', async () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
@@ -1691,6 +1709,7 @@ describe('dnd', () => {
 
   it('should apply per-draggable modifiers', async () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
@@ -1725,6 +1744,7 @@ describe('dnd', () => {
 
   it('should snap move points to a grid via modifiers', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
       modifiers: [snapToGrid(100)],
@@ -1743,6 +1763,7 @@ describe('dnd', () => {
 
   it('should clamp dragged shape edges inside bounds via restrictToBounds', () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
       modifiers: [
@@ -1874,6 +1895,7 @@ describe('dnd', () => {
 
   it('should replace a registered descriptor when a new attachment binds the same id', async () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
@@ -1958,6 +1980,7 @@ describe('dnd', () => {
 
   it('should rank by priority before score (nested droppables)', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -2108,6 +2131,7 @@ describe('dnd', () => {
 
   it('should not score droppables that cannot beat the current best priority', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -2157,6 +2181,7 @@ describe('dnd', () => {
 
   it('should autoscroll only while the pointer is near an edge', async () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll()],
@@ -2212,6 +2237,7 @@ describe('dnd', () => {
 
   it('should reject creation/subscription on a disposed context', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -2676,6 +2702,7 @@ describe('dnd', () => {
 
   it('should preserve an explicit negative tabindex on cleanup', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [keyboardSensor({ navigation: pointerNavigation() })],
@@ -2847,6 +2874,7 @@ describe('dnd', () => {
 
   it('should notify the registry for droppables and for handle changes', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -2976,6 +3004,7 @@ describe('dnd', () => {
 
   it('should read drop data lazily at drop time, preserving identity', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3030,6 +3059,7 @@ describe('dnd', () => {
 
   it('should deliver undefined data when an optional payload omits data', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item | undefined>(),
       plugins: [],
       platform,
@@ -3074,6 +3104,7 @@ describe('dnd', () => {
 
   it('should fire enter/leave/over only on target changes across A → B → none → A', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3145,6 +3176,7 @@ describe('dnd', () => {
 
   it('should ignore a reentrant moveDrag while a drop is being delivered', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3213,6 +3245,7 @@ describe('dnd', () => {
         return () => order.push(`cleanup:${name}`);
       };
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [plugin('a'), plugin('b'), plugin('c')],
@@ -3303,6 +3336,7 @@ describe('dnd', () => {
 
   it('should drop on the remaining collision when the winner is removed mid-drag', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3413,6 +3447,7 @@ describe('dnd', () => {
 
   it('should honor accepts against the actual source and its mid-drag replacement', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3489,6 +3524,7 @@ describe('dnd', () => {
 
   it('should re-rank collisions when priority or detector options are replaced mid-drag', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3634,6 +3670,7 @@ describe('dnd', () => {
     // Ported from dnd-kit's drag-event-order suite: a self-droppable
     // source still receives start before over.
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3667,6 +3704,7 @@ describe('dnd', () => {
 
   it('should break score ties by registration order', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3707,6 +3745,7 @@ describe('dnd', () => {
 
   it('should target by closestCenter from arbitrarily far away', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3748,6 +3787,7 @@ describe('dnd', () => {
 
   it('should target by rectIntersection when the shape overlaps but the pointer is outside', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -3843,12 +3883,12 @@ describe('dnd', () => {
       isAttached(el) {
         return this.rectOf(el).width >= 0 && el.isConnected;
       },
-      resolveTarget(dnd, op) {
-        void this.isAttached;
-        return platform.resolveTarget(dnd, op);
-      },
     };
-    const dnd = createDnd({ plugins: [], platform: methodPlatform });
+    const dnd = createDnd({
+      resolveTarget,
+      plugins: [],
+      platform: methodPlatform,
+    });
     const sourceEl = document.createElement('div');
     const targetEl = document.createElement('div');
     sourceEl.style.cssText =
@@ -4369,6 +4409,7 @@ describe('dnd', () => {
     document.body.append(spacer, scroller, sourceEl);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor(), dragScroll(), dragScrollWheel()],
@@ -4460,6 +4501,7 @@ describe('dnd', () => {
     document.body.append(outer, sourceEl);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [dragScrollWheel()],
@@ -4513,6 +4555,7 @@ describe('dnd', () => {
     document.body.append(outer, sourceEl);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [dragScrollWheel()],
@@ -4560,6 +4603,7 @@ describe('dnd', () => {
     document.body.append(spacer, inner, sourceEl);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [dragScrollWheel()],
@@ -4606,6 +4650,7 @@ describe('dnd', () => {
     document.body.append(scroller, sourceEl);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [dragScrollWheel()],
@@ -4926,6 +4971,7 @@ describe('dnd', () => {
     // Ported from pragmatic-drag-and-drop nested draggables and
     // hello-pangea nested handles: one pointerdown, one winning drag.
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [pointerSensor()],
@@ -5633,6 +5679,7 @@ describe('dnd', () => {
     document.body.appendChild(wrapper);
 
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform: { ...platform, rootElement: () => portal },
       plugins: [ghost({ prepareClone: prepareGhostClone() })],
@@ -5671,6 +5718,7 @@ describe('dnd', () => {
 
   it('should propagate a platform rootElement error from the ghost', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform: {
         ...platform,
@@ -5759,6 +5807,7 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform: { ...platform, rootElement: () => portal },
       plugins: [ghost({ prepareClone: prepareGhostClone() })],
@@ -5926,6 +5975,7 @@ describe('dnd', () => {
     options?: Parameters<typeof autoscroll>[0]
   ) => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll(options)],
@@ -6119,6 +6169,7 @@ describe('dnd', () => {
     spacer.style.height = '3000px';
     document.body.appendChild(spacer);
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       platform,
       plugins: [autoscroll()],
@@ -6154,6 +6205,7 @@ describe('dnd', () => {
     // first, then the source's own — on every drag, for every source,
     // and they survive drag stops (nothing is destroyed per operation).
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -6213,6 +6265,7 @@ describe('dnd', () => {
 
   it('should own registration by attachment cleanup and enforce node ownership', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -6406,6 +6459,7 @@ describe('dnd', () => {
 
   it('should clear registrations and attachment state on context disposal', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,

@@ -10,6 +10,7 @@ import {
   drop,
   elementOf,
   moveDrag,
+  resolveTarget,
   startDrag,
   status,
   stopDrag,
@@ -78,6 +79,7 @@ describe('template reactivity', () => {
 
   it('should track element attachment reactively', async () => {
     const dnd = createDnd({
+      resolveTarget,
       plugins: [],
       platform,
     });
@@ -103,7 +105,7 @@ describe('template reactivity', () => {
   });
 
   it('should keep drag actions callable from tracking contexts', async () => {
-    const dnd = createDnd({ plugins: [], platform });
+    const dnd = createDnd({ resolveTarget, plugins: [], platform });
     const draggable = createDraggable(dnd, {
       id: 'src',
       data: () => 'payload',

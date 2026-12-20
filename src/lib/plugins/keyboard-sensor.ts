@@ -476,21 +476,6 @@ export type KeyboardSensorPlatform<
     | ('isInteractive' extends keyof O ? 'closest' | 'contains' : never)
   >;
 
-/** Internal view of the operations present at runtime (strategy-gated ones are only accessed through the passed strategy). */
-type KeyboardSensorRuntimePlatform<Plat extends AnyPlatform> = Plat &
-  Pick<
-    PlatformCapabilities<PlatformElement<Plat>>,
-    | 'onKeyDown'
-    | 'onKeyUp'
-    | 'attributeOf'
-    | 'setAttribute'
-    | 'removeAttribute'
-    | 'focusElement'
-    | 'textContentOf'
-    | 'closest'
-    | 'contains'
-  >;
-
 /** Generic keyboard sensor plugin type (see `DndPlugin`). */
 export type KeyboardSensorPlugin<O extends KeyboardSensorOptions> = <
   Data,
@@ -829,9 +814,10 @@ export function keyboardSensor<const O extends KeyboardSensorOptions>(
     dnd: Dnd<Data, KeyboardSensorPlatform<Plat, O>>
   ): Unsubscribe => {
     const announcements = announcementStrategy?.create();
-    const platform = platformOf(
-      dnd
-    ) as unknown as KeyboardSensorRuntimePlatform<Plat>;
+    const platform = platformOf(dnd) as unknown as KeyboardSensorPlatform<
+      Plat,
+      KeyboardSensorOptions
+    >;
     const isInteractive = interactive?.create({ platform });
     // Collision-free identity for this sensor installation: never collides
     // with numeric pointer ids or another keyboard sensor/context.

@@ -14,6 +14,7 @@ import {
   moveDrag,
   operation,
   refreshDrag,
+  resolveTarget,
   startDrag,
   status,
   stopDrag,
@@ -22,7 +23,8 @@ import {
   type Draggable,
 } from './core/index.ts';
 import { restrictToBounds } from './helpers/modifiers.ts';
-import * as platform from './platforms/dom.ts';
+import { layoutRectOf as domLayoutRectOf } from './platforms/dom-layout.ts';
+import * as domPlatform from './platforms/dom.ts';
 import { ghost, prepareGhostClone } from './plugins/ghost.ts';
 import {
   interactiveElements,
@@ -39,6 +41,8 @@ import {
   stickyTargets,
   type SortableList,
 } from './sortable.ts';
+
+const platform = { ...domPlatform, layoutRectOf: domLayoutRectOf };
 
 interface Item {
   id: string;
@@ -68,6 +72,7 @@ describe('sortable (single list)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -156,6 +161,7 @@ describe('sortable (multi list)', () => {
       empty: [],
     };
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -258,6 +264,7 @@ describe('sortable keyboard navigation', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [
@@ -348,6 +355,7 @@ describe('sortable keyboard navigation', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }];
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [keyboardSensor({ navigation: keyboard })],
@@ -393,6 +401,7 @@ describe('sortable keyboard navigation', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [
@@ -466,6 +475,7 @@ describe('sortable keyboard navigation', () => {
       disabled: (listId) => listId === 'right',
     });
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [
@@ -569,6 +579,7 @@ describe('sortable keyboard navigation', () => {
     };
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [keyboardSensor({ navigation: keyboard })],
@@ -627,6 +638,7 @@ describe('sortable keyboard navigation', () => {
     };
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [
@@ -732,6 +744,7 @@ describe('sortable keyboard navigation', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
       plugins: [
@@ -798,6 +811,7 @@ describe('sortable keyboard navigation', () => {
     };
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform: { ...platform, rootElement: () => portal },
       itemType: itemType<Item>(),
       plugins: [
@@ -875,6 +889,7 @@ describe('sortable keyboard navigation', () => {
 describe('sortable reserved droppable ids', () => {
   it('throws when a consumer droppable already uses a sortable-owned id', () => {
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -898,6 +913,7 @@ describe('sortable reserved droppable ids', () => {
   it('returns fresh descriptors whose attachments replace the current registration', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -953,6 +969,7 @@ describe('sortable (removed item)', () => {
   it('surfaces the removed-item error on drop and still cancels/cleans up', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1028,6 +1045,7 @@ describe('sortable geometry caching and clipping', () => {
   it('ignores fully clipped items when targeting', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1076,13 +1094,14 @@ describe('sortable geometry caching and clipping', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     let measureCount = 0;
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform: {
         ...platform,
         layoutRectOf(el: HTMLElement) {
           measureCount++;
-          return platform.layoutRectOf(el);
+          return domLayoutRectOf(el);
         },
       },
     });
@@ -1149,6 +1168,7 @@ describe('sortable (horizontal axis)', () => {
   it('reorders right and left by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1202,6 +1222,7 @@ describe('sortable (live: false)', () => {
   it('places only at drop and leaves items untouched on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1257,6 +1278,7 @@ describe('sortable (multi list, transfer then reorder)', () => {
       right: [{ id: 'b' }, { id: 'c' }],
     };
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1329,6 +1351,7 @@ describe('sortable (cancel interactions)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1372,6 +1395,7 @@ describe('sortable (cancel interactions)', () => {
   it('preserves another concurrent drag reorder when one drag cancels', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1422,6 +1446,7 @@ describe('sortable (cancel interactions)', () => {
   it('no longer restores the dragged item on cancel after the sortable is disposed', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1479,6 +1504,7 @@ describe('sortable (sticky targets)', () => {
   it('retains the last target and live placement when sticky', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1527,6 +1553,7 @@ describe('sortable (sticky targets)', () => {
   it('places a live: false sticky drop at the last hovered point', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1583,6 +1610,7 @@ describe('sortable (sticky targets)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     let disabledB = false;
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1649,6 +1677,7 @@ describe('sortable (sticky targets)', () => {
   it('clears retention when the last target descriptor is detached or replaced', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1725,6 +1754,7 @@ describe('sortable (sticky targets)', () => {
       right: [{ id: 'c' }],
     };
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1795,6 +1825,7 @@ describe('sortable (sticky targets)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const keyboard = createSortableKeyboard();
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [
@@ -1844,6 +1875,7 @@ describe('sortable (remove on drop out)', () => {
   it('removes the dragged item on release outside every list and restores on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1899,6 +1931,7 @@ describe('sortable (remove on drop out)', () => {
   it('takes precedence over sticky outside list bounds but still restores on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -1956,6 +1989,7 @@ describe('sortable (remove on drop out)', () => {
   it('is prevented when restrictToBounds keeps the pointer over the list', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const dnd = createDnd({
+      resolveTarget,
       itemType: itemType<Item>(),
       plugins: [],
       platform,
@@ -2006,6 +2040,7 @@ describe('sortable (locked and disabled items)', () => {
     let bLocked = true;
     let cDisabled = true;
     const dnd = createDnd({
+      resolveTarget,
       platform,
       itemType: itemType<Item>(),
       plugins: [keyboardSensor({ navigation: pointerNavigation() })],

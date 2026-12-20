@@ -8,6 +8,10 @@
 list or moving them between several lists. It is a factory, not a plugin. You
 create one per list setup and attach the descriptors it returns for each item.
 
+Sortable presets require `layoutRectOf` on the context platform. For DOM apps,
+add it from `@x0k/svelte-dnd/platforms/dom-layout`; see
+[Platform]({resolve('/platform')}).
+
 ## Single list
 
 ```ts
@@ -154,6 +158,7 @@ import {
 const keyboard = createSortableKeyboard();
 const dnd = createDnd({
   platform,
+  resolveTarget,
   itemType: itemType<Item>(),
   plugins: [keyboardSensor({ navigation: keyboard, roving: rovingFocus() })],
 });

@@ -16,6 +16,7 @@ adapters on [Platform]({resolve('/platform')}).
 | --- | --- |
 | `@x0k/svelte-dnd` | Core API on this page, plus `resolveTarget` and `collisions` |
 | `@x0k/svelte-dnd/platforms/dom` | DOM platform capabilities and plugin helpers |
+| `@x0k/svelte-dnd/platforms/dom-layout` | Optional DOM layout-box measurement (`layoutRectOf`) |
 | `@x0k/svelte-dnd/platforms/renderer` | Builders for custom Svelte renderer platforms |
 | `@x0k/svelte-dnd/plugins/pointer-sensor` | `pointerSensor`, `clickSuppression`, `touchPointer`, `selectionLock`, `interactiveElements` |
 | `@x0k/svelte-dnd/plugins/keyboard-sensor` | `keyboardSensor`, `pointerNavigation`, `rovingFocus`, `keyboardAnnouncements`, `interactiveElements` |
@@ -35,7 +36,8 @@ adapters on [Platform]({resolve('/platform')}).
 
 | Option | Description |
 | --- | --- |
-| `platform` | Required. Supplies `rectOf`, `isAttached`, and `resolveTarget`. See [Platform]({resolve('/platform')}). |
+| `platform` | Supplies `rectOf` and `isAttached`. See [Platform]({resolve('/platform')}). |
+| `resolveTarget` | Chooses the current drop target. Pass `resolveTarget` from `@x0k/svelte-dnd` for the default ranking, or a custom resolver. |
 | `itemType` | Type-only helper: `itemType<Item>()` sets the payload type while the platform type is inferred. Never called at runtime. |
 | `plugins` | Plugins installed on this context, in order. Defaults to `[]`. |
 | `modifiers` | Context-level move modifiers, applied before each draggable's own modifiers. |

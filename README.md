@@ -24,19 +24,29 @@ A sortable list with pointer dragging and a ghost preview:
 
 ```svelte
 <script lang="ts">
-  import { createDnd, drag, drop, isDragged, itemType } from '@x0k/svelte-dnd';
+  import {
+    createDnd,
+    drag,
+    drop,
+    isDragged,
+    itemType,
+    resolveTarget,
+  } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList } from '@x0k/svelte-dnd/sortable';
-  import * as platform from '@x0k/svelte-dnd/platforms/dom';
+  import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
+  import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 
   interface Item {
     id: string;
     label: string;
   }
 
+  const platform = { ...domPlatform, layoutRectOf };
   const dnd = createDnd({
     platform,
+    resolveTarget,
     itemType: itemType<Item>(),
     plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
   });

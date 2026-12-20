@@ -44,26 +44,25 @@ priority than their items and still places by pointer position.
 
 ## Custom targeting
 
-The platform owns targeting through its `resolveTarget` operation. Returning
-`undefined` means no target. The default strategy is exported from
-`@x0k/svelte-dnd` as `resolveTarget`; the DOM adapter exports the same
-strategy specialized for `HTMLElement`. It is measured with the platform's
-`rectOf`, so it agrees with `collisions()`.
+Target resolution is a required context option: `createDnd({ resolveTarget })`.
+Returning `undefined` means no target. The default strategy is exported from
+`@x0k/svelte-dnd` as `resolveTarget`. It is measured with the platform's
+`rectOf`, so it agrees with `collisions()`. Custom resolvers skip importing it,
+so the default targeting code and collision scoring can be tree-shaken.
 
-To customize targeting, pass a platform object whose `resolveTarget` wraps
-or replaces the default:
+To customize targeting, pass `resolveTarget` to `createDnd` and wrap or
+replace the default:
 
 ```ts
+import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
 
 const dnd = createDnd({
   plugins: [],
-  platform: {
-    ...platform,
-    resolveTarget: (dnd, op) => {
-      const candidate = platform.resolveTarget(dnd, op);
-      return isForbidden(candidate) ? undefined : candidate;
-    },
+  platform,
+  resolveTarget: (dnd, op) => {
+    const candidate = resolveTarget(dnd, op);
+    return isForbidden(candidate) ? undefined : candidate;
   },
 });
 ```
@@ -87,6 +86,6 @@ const index = insertionIndex(point, itemRects, 'y');
 ```
 
 For DOM hit testing during animations, use `layoutRectOf(element)` from
-`@x0k/svelte-dnd/platforms/dom` instead of `getBoundingClientRect()`. It
-ignores in-flight CSS transforms, subtracts ancestor scrolling, and clips to
-overflow ancestors.
+`@x0k/svelte-dnd/platforms/dom-layout` instead of `getBoundingClientRect()`.
+It ignores in-flight CSS transforms, subtracts ancestor scrolling, and clips
+to overflow ancestors.

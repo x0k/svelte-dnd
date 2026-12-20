@@ -2,7 +2,6 @@ import type { Renderer } from 'svelte/renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  resolveTarget,
   type Closest,
   type LayoutRectOf,
   type PointerGesture,
@@ -178,7 +177,10 @@ const rect = {
 
 function composeTree(renderer: Renderer<TestNodes>) {
   return {
-    ...rendererCore(renderer, { rectOf: () => rect, resolveTarget }),
+    ...rendererCore(renderer, {
+      rectOf: () => rect,
+      isAttached: () => true,
+    }),
     ...rendererAttributes(renderer),
     ...rendererText(renderer),
     ...rendererTraversal(renderer),
@@ -228,12 +230,11 @@ describe('renderer platform builders', () => {
     const element = renderer.createElement('card');
     const platform = rendererCore(renderer, {
       rectOf: () => rect,
-      resolveTarget,
+      isAttached: () => true,
     });
 
     expect(platform.rectOf(element)).toBe(rect);
     expect(platform.isAttached(element)).toBe(true);
-    expect(platform.resolveTarget).toBe(resolveTarget);
     expect('onPointerDown' in platform).toBe(false);
     expect('attributeOf' in platform).toBe(false);
     expect('textContentOf' in platform).toBe(false);
@@ -252,7 +253,6 @@ describe('renderer platform builders', () => {
       ...rendererCore(renderer, {
         rectOf: () => rect,
         isAttached: () => false,
-        resolveTarget,
       }),
       ...rendererAttributes(renderer),
       layoutRectOf,
@@ -298,7 +298,7 @@ describe('renderer platform builders', () => {
 
     const platform = rendererCore(renderer, {
       rectOf: () => rect,
-      resolveTarget,
+      isAttached: () => true,
       pointerGestureOf,
     });
 
@@ -327,7 +327,7 @@ describe('renderer platform builders', () => {
 
     const platform = rendererCore(renderer, {
       rectOf: () => rect,
-      resolveTarget,
+      isAttached: () => true,
       onPointerDown: direct,
     });
 

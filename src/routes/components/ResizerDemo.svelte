@@ -6,6 +6,7 @@
     createDraggable,
     deltaOf,
     drag,
+    resolveTarget,
   } from '#lib/core/index.js';
   import * as platform from '#lib/platforms/dom.js';
   import {
@@ -19,6 +20,7 @@
   // target and no ghost. Its own context, so it cannot interact with the board.
   const resizerDnd = createDnd({
     platform,
+    resolveTarget,
     plugins: [
       pointerSensor({
         clickSuppression: clickSuppression(),

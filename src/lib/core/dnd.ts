@@ -11,6 +11,7 @@ import type {
   DragOperation,
   PointerId,
   StopReason,
+  TargetResolver,
 } from './operations.svelte.ts';
 import type { AnyPlatform, NativeEvent } from './platform.ts';
 import { DndRuntime } from './runtime.ts';
@@ -128,17 +129,22 @@ export interface DndSnapshot {
 
 export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
-   * The platform port: how to measure elements (`rectOf`) and resolve
-   * targets (`resolveTarget`). Required — the DOM functions live at
+   * The platform port: how to measure elements (`rectOf`) and whether they
+   * are attached (`isAttached`). The DOM functions live at
    * `@x0k/svelte-dnd/platforms/dom` (star-import or cherry-pick); custom
    * renderers supply their own. `Plat` is inferred from this object and
    * `Data` from typed plugins or `itemType: itemType<Item>()`, so prefer
    * no explicit type arguments. The element type is derived from the
    * platform (`PlatformElement<Plat>`), and plugin requirements (e.g.
-   * `AutoscrollPlatform`) are checked against it. To customize targeting,
-   * wrap or replace `resolveTarget` on the platform object.
+   * `AutoscrollPlatform`) are checked against it.
    */
   platform: Plat;
+  /**
+   * Chooses the current drop target (highest priority, then lowest
+   * detector score when using `resolveTarget` from `@x0k/svelte-dnd`).
+   * Pass a custom resolver to replace it.
+   */
+  resolveTarget: TargetResolver<Data, Plat>;
   /**
    * Type-only carrier for `Data` (see {@linkcode itemType}): pass
    * `itemType: itemType<Item>()` to pin the payload type while the
@@ -167,7 +173,11 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
 ): Dnd<Data, Plat> {
   const { plugins = [], modifiers = options.modifiers ?? [] } = options;
-  const runtime = new DndRuntime<Data, Plat>(options.platform, modifiers);
+  const runtime = new DndRuntime<Data, Plat>(
+    options.platform,
+    modifiers,
+    options.resolveTarget
+  );
 
   for (const plugin of plugins) {
     // `DndPlugin` requires a cleanup return; no runtime guard.

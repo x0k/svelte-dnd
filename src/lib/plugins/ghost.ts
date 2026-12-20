@@ -130,17 +130,6 @@ export type GhostPlatform<
         : never)
   >;
 
-/** Internal view of the operations present at runtime (strategy-gated ones are only used through the strategy). */
-type GhostRuntimePlatform<Plat extends AnyPlatform> = GhostClonePlatform<Plat> &
-  Pick<
-    PlatformCapabilities<PlatformElement<Plat>>,
-    | 'cloneElement'
-    | 'rootElement'
-    | 'appendChild'
-    | 'removeElement'
-    | 'onScroll'
-  >;
-
 /** Generic ghost plugin type (see `DndPlugin`). */
 export type GhostPlugin<O extends GhostPluginOptions = Record<never, never>> = <
   Data,
@@ -176,7 +165,10 @@ export function ghost(
     dnd: Dnd<Data, GhostPlatform<Plat, GhostPluginOptions>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = platformOf(dnd) as unknown as GhostRuntimePlatform<Plat>;
+    const platform = platformOf(dnd) as unknown as GhostPlatform<
+      Plat,
+      GhostPluginOptions
+    >;
     const clones = new Map<
       PointerId,
       { clone: El; offMove: Unsubscribe; applyPosition: () => void }

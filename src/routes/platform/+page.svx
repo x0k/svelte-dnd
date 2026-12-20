@@ -5,8 +5,9 @@
 # Platform
 
 A platform is the object passed to `createDnd({ platform })`. It tells the
-core how to measure elements and how to pick a drop target. Plugins declare
+core how to measure elements and whether they are attached. Plugins declare
 the extra capabilities they need, such as pointer subscriptions or scrolling.
+Target resolution is configured separately with `createDnd({ resolveTarget })`.
 
 DOM apps pass the adapter from `@x0k/svelte-dnd/platforms/dom`. Apps
 using a Svelte custom renderer can compose a platform from builders, or write
@@ -14,48 +15,51 @@ their own object.
 
 ## Core port
 
-Every platform provides three functions:
+Every platform provides two functions:
 
 | Function | Purpose |
 | --- | --- |
 | `rectOf(element)` | Measure an element for collision detection, activation shapes, and plugin geometry. |
 | `isAttached(element)` | Say whether the element is still in the measured tree. Detached elements are not eligible targets. For environments without detached state, return `true`. |
-| `resolveTarget(dnd, op)` | Choose the current droppable, or return `undefined` for no target. |
 
 The default targeting strategy is `resolveTarget` from `@x0k/svelte-dnd`.
-Wrap or replace it to customize targeting. See
+Pass it as `createDnd({ resolveTarget })`, or pass a custom resolver to
+replace it. Core has no implicit default, so custom resolvers can omit the
+import and tree-shake targeting and collision scoring. See
 [Collision and targeting]({resolve('/collision-targeting')}).
 
 ## DOM platform
 
-For most apps, import the whole DOM adapter:
+The DOM adapter provides the core port and plugin operations:
 
 ```ts
-import { createDnd } from '@x0k/svelte-dnd';
+import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 
 const dnd = createDnd({
-  platform,
+  platform: { ...platform, layoutRectOf },
+  resolveTarget,
   plugins: [/* … */],
 });
 ```
 
-That satisfies every built-in plugin and preset.
+Sortable presets also require `layoutRectOf`, which lives in the optional
+`@x0k/svelte-dnd/platforms/dom-layout` module. The composition above
+satisfies every built-in plugin and preset.
 
 For smaller bundles, import only what your plugins need. A sortable-only
 context with no plugins, for example, needs just the core port plus
 `layoutRectOf`:
 
 ```ts
-import {
-  isAttached,
-  layoutRectOf,
-  rectOf,
-  resolveTarget,
-} from '@x0k/svelte-dnd/platforms/dom';
+import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
+import { isAttached, rectOf } from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
 
 const dnd = createDnd({
-  platform: { rectOf, isAttached, resolveTarget, layoutRectOf },
+  platform: { rectOf, isAttached, layoutRectOf },
+  resolveTarget,
   plugins: [],
 });
 ```
@@ -66,10 +70,12 @@ errors from `createDnd`, not runtime surprises.
 
 ### Layout measurement
 
-`layoutRectOf` measures an element's layout box without in-flight CSS
-transforms. It subtracts ancestor scrolling and clips the box to overflow
-ancestors' padding boxes, so scrolled-away or clipped parts do not count as
-targets. Fully clipped boxes collapse to zero size.
+`layoutRectOf` from `@x0k/svelte-dnd/platforms/dom-layout` measures an
+element's layout box without in-flight CSS transforms. It subtracts ancestor
+scrolling and clips the box to overflow ancestors' padding boxes, so
+scrolled-away or clipped parts do not count as targets. Fully clipped boxes
+collapse to zero size. It is isolated from the DOM adapter so apps that do not
+use sortable presets do not include layout emulation.
 
 Use it instead of `getBoundingClientRect()` when measuring for hit tests
 during FLIP animations.
@@ -81,7 +87,6 @@ geometry or global input. Build a platform by spreading only the helpers you
 need from `@x0k/svelte-dnd/platforms/renderer`:
 
 ```ts
-import { resolveTarget } from '@x0k/svelte-dnd';
 import {
   rendererAttributes,
   rendererClasses,
@@ -95,7 +100,6 @@ const platform = {
   ...rendererCore(renderer, {
     rectOf,
     isAttached,
-    resolveTarget,
     pointerGestureOf, // or onPointerDown for an explicit subscription
   }),
   ...rendererAttributes(renderer),
@@ -107,11 +111,12 @@ const platform = {
 };
 ```
 
-`rendererCore` builds the core port. Pass `isAttached` if your renderer can
-detach elements; otherwise it defaults to `() => true`. Pass either
+`rendererCore` builds the core port (`rectOf` and `isAttached`). Pass
+`isAttached: () => true` if your renderer has no detached state. Pass either
 `pointerGestureOf` (converts raw renderer events to `PointerGesture`) or
 `onPointerDown` (an explicit subscription) to expose pointerdown handling.
-`resolveTarget` is required: pass the generic core strategy or your own.
+Targeting is configured on `createDnd`, not `rendererCore`. To use sortable
+presets with a custom renderer, also supply `layoutRectOf`.
 
 Add the builders your plugins require:
 
@@ -165,16 +170,20 @@ import { createDnd, resolveTarget, type Platform } from '@x0k/svelte-dnd';
 const myPlatform: Platform<MyElement> = {
   rectOf: (element) => measure(element),
   isAttached: () => true,
-  resolveTarget,
 };
 
-const dnd = createDnd({ platform: myPlatform, plugins: [] });
+const dnd = createDnd({ platform: myPlatform, resolveTarget, plugins: [] });
 ```
+
+Pass your own `resolveTarget` to `createDnd` when you want to customize
+targeting; omitting the `resolveTarget` import keeps the default strategy out
+of the bundle.
 
 Keep these platform rules in mind:
 
 - Call capability functions as methods on the platform object, not detached
-  copies. The core preserves `this`, so method-style platforms work.
+  copies. The core and plugins preserve `this`, so method-style platforms
+  work.
 - `rootElement()` (used by `ghost`) must return a root element. If no root
   exists at that point, throw.
 - Sensors receive normalized `PointerGesture`, `KeyGesture`, and

@@ -11,6 +11,7 @@ import {
   droppables,
   platformOf,
   refreshDrag,
+  resolveTarget,
   subscribe,
   type Dnd,
   type DndPlugin,
@@ -19,7 +20,8 @@ import {
   type Droppable,
   type KeyGesture,
 } from './core/index.ts';
-import * as platform from './platforms/dom.ts';
+import { layoutRectOf } from './platforms/dom-layout.ts';
+import * as domPlatform from './platforms/dom.ts';
 import {
   autoscroll,
   autoscrollSpeed,
@@ -63,6 +65,8 @@ import {
   stickyTargets,
 } from './sortable.ts';
 
+const platform = { ...domPlatform, layoutRectOf };
+
 interface Item {
   id: string;
   v: number;
@@ -85,17 +89,24 @@ interface SubItem extends Item {
 test('createDnd type inference', () => {
   // No type arguments: `Plat`/`El` are inferred from the platform,
   // precisely, even with the generic autoscroll plugin.
-  const inferred = createDnd({ platform, plugins: [autoscroll()] });
+  const inferred = createDnd({
+    resolveTarget,
+    platform,
+    plugins: [autoscroll()],
+  });
   expectTypeOf(inferred).toExtend<Dnd<unknown, typeof platform>>();
   expectTypeOf(platformOf(inferred)).toEqualTypeOf<typeof platform>();
 
-  const bare = createDnd({ plugins: [], platform });
+  const bare = createDnd({ resolveTarget, plugins: [], platform });
   expectTypeOf(bare).toExtend<Dnd<unknown, typeof platform>>();
-  const bareNoPlugins = createDnd({ platform });
+  const bareNoPlugins = createDnd({ resolveTarget, platform });
   expectTypeOf(bareNoPlugins).toExtend<Dnd<unknown, typeof platform>>();
+  // @ts-expect-error resolveTarget is required
+  createDnd({ platform, plugins: [] });
 
   // Payload pinned via the carrier prop, platform inferred.
   const explicit = createDnd({
+    resolveTarget,
     itemType: itemType<Item>(),
     platform,
     plugins: [
@@ -110,21 +121,20 @@ test('createDnd type inference', () => {
   // `Data` inferred from a typed plugin.
   const logger: DndPlugin<Item, typeof platform> = (dnd) =>
     subscribe(dnd, 'finish', ({ reason }) => console.log(reason));
-  const fromPlugin = createDnd({ platform, plugins: [logger] });
+  const fromPlugin = createDnd({ resolveTarget, platform, plugins: [logger] });
   expectTypeOf(fromPlugin).toExtend<Dnd<Item, typeof platform>>();
 
-  // Custom targeting: override `resolveTarget` on the platform object.
+  // Custom targeting: `resolveTarget` is a context option.
   createDnd({
     itemType: itemType<Item>(),
-    platform: {
-      ...platform,
-      resolveTarget: (dnd, op) => platform.resolveTarget(dnd, op),
-    },
+    platform,
+    resolveTarget: (dnd, op) => resolveTarget(dnd, op),
     plugins: [pointerSensor()],
   });
 
   // Custom root lookup: must return the platform's element type.
   createDnd({
+    resolveTarget,
     itemType: itemType<Item>(),
     platform: {
       ...platform,
@@ -133,6 +143,7 @@ test('createDnd type inference', () => {
     plugins: [ghost()],
   });
   createDnd({
+    resolveTarget,
     itemType: itemType<Item>(),
     platform: {
       ...platform,
@@ -145,6 +156,7 @@ test('createDnd type inference', () => {
   // Pin `Data` via the `itemType` carrier prop: platform type still
   // inferred, no explicit type arguments.
   const pinned = createDnd({
+    resolveTarget,
     platform,
     itemType: itemType<Item>(),
     plugins: [pointerSensor(), autoscroll()],
@@ -202,6 +214,7 @@ test('createDnd type inference', () => {
   });
   const storedAutoscroll = autoscroll();
   const storedPlugins = createDnd({
+    resolveTarget,
     platform,
     itemType: itemType<Item>(),
     plugins: [
@@ -329,6 +342,7 @@ test('createDnd type inference', () => {
   // acted on when `keyboardSensor({ navigation })` is installed.
   let inferredItems: Item[] = [];
   const keyboardDnd = createDnd({
+    resolveTarget,
     platform,
     itemType: itemType<Item>(),
     plugins: [keyboardSensor({ navigation: keyboardStrategy })],
@@ -379,10 +393,10 @@ test('createDnd type inference', () => {
   const cherryPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
-    layoutRectOf: platform.layoutRectOf,
+    layoutRectOf,
   };
   const cherryPicked = createDnd({
+    resolveTarget,
     plugins: [],
     platform: cherryPlatform,
     itemType: itemType<Item>(),
@@ -408,11 +422,15 @@ test('createDnd type inference', () => {
   const minimalPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
   };
-  // @ts-expect-error pointerSensor requires its pointer/key capability groups
-  createDnd({ platform: minimalPlatform, plugins: [pointerSensor()] });
   createDnd({
+    resolveTarget,
+    platform: minimalPlatform,
+    // @ts-expect-error pointerSensor requires its pointer/key capability groups
+    plugins: [pointerSensor()],
+  });
+  createDnd({
+    resolveTarget,
     platform: minimalPlatform,
     // @ts-expect-error keyboardSensor requires key/attribute/focus capabilities
     plugins: [keyboardSensor({ navigation: pointerNavigation() })],
@@ -425,7 +443,6 @@ test('createDnd type inference', () => {
   const keyboardPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
     onKeyDown: platform.onKeyDown,
     onKeyUp: platform.onKeyUp,
     attributeOf: platform.attributeOf,
@@ -434,10 +451,12 @@ test('createDnd type inference', () => {
     focusElement: platform.focusElement,
   };
   createDnd({
+    resolveTarget,
     platform: keyboardPlatform,
     plugins: [keyboardSensor({ navigation: pointerNavigation() })],
   });
   createDnd({
+    resolveTarget,
     platform: keyboardPlatform,
     plugins: [
       // @ts-expect-error interactiveElements requires closest and contains
@@ -449,6 +468,7 @@ test('createDnd type inference', () => {
     ],
   });
   createDnd({
+    resolveTarget,
     platform: {
       ...keyboardPlatform,
       closest: platform.closest,
@@ -463,6 +483,7 @@ test('createDnd type inference', () => {
     ],
   });
   createDnd({
+    resolveTarget,
     platform: keyboardPlatform,
     plugins: [
       // @ts-expect-error announcing needs textContentOf for labels
@@ -475,6 +496,7 @@ test('createDnd type inference', () => {
     ],
   });
   createDnd({
+    resolveTarget,
     platform: {
       ...keyboardPlatform,
       textContentOf: platform.textContentOf,
@@ -494,7 +516,6 @@ test('createDnd type inference', () => {
   const ghostPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
     cloneElement: platform.cloneElement,
     rootElement: platform.rootElement,
     setStyles: platform.setStyles,
@@ -506,18 +527,21 @@ test('createDnd type inference', () => {
   expectTypeOf(
     prepareGhostClone({ class: ['ghost'], zIndex: 10 })
   ).toEqualTypeOf<GhostClonePreparer>();
-  createDnd({ platform: ghostPlatform, plugins: [ghost()] });
+  createDnd({ resolveTarget, platform: ghostPlatform, plugins: [ghost()] });
   createDnd({
+    resolveTarget,
     platform: { ...ghostPlatform, onScroll: undefined },
     // @ts-expect-error ghost requires onScroll
     plugins: [ghost()],
   });
   createDnd({
+    resolveTarget,
     platform: ghostPlatform,
     // @ts-expect-error prepareGhostClone requires attribute/class capabilities
     plugins: [ghost({ prepareClone: prepareGhostClone() })],
   });
   createDnd({
+    resolveTarget,
     platform: {
       ...ghostPlatform,
       descendantsWithAttribute: platform.descendantsWithAttribute,
@@ -544,19 +568,29 @@ test('createDnd type inference', () => {
   // Drag-state plugin requires attribute read/write capabilities and
   // accepts custom attribute and value names.
   createDnd({
+    resolveTarget,
     platform,
     itemType: itemType<Item>(),
     plugins: [dragState({ sourceAttribute: 'data-custom-drag' })],
   });
-  // @ts-expect-error dragState requires attribute read/write capabilities
-  createDnd({ platform: minimalPlatform, plugins: [dragState()] });
-  // @ts-expect-error autoscroll requires scroll operations
-  createDnd({ platform: minimalPlatform, plugins: [autoscroll()] });
+  createDnd({
+    resolveTarget,
+    platform: minimalPlatform,
+    // @ts-expect-error dragState requires attribute read/write capabilities
+    plugins: [dragState()],
+  });
+  createDnd({
+    resolveTarget,
+    platform: minimalPlatform,
+    // @ts-expect-error autoscroll requires scroll operations
+    plugins: [autoscroll()],
+  });
   expectTypeOf(autoscrollSpeed()).toEqualTypeOf<AutoscrollSpeed>();
   expectTypeOf(
     autoscrollSpeed({ edgeZone: 100, maxSpeed: 800 })
   ).toEqualTypeOf<AutoscrollSpeed>();
   createDnd({
+    resolveTarget,
     platform,
     plugins: [
       autoscroll({
@@ -582,7 +616,6 @@ test('createDnd type inference', () => {
   const pointerPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
     onPointerDown: platform.onPointerDown,
     onPointerMove: platform.onPointerMove,
     onPointerUp: platform.onPointerUp,
@@ -593,40 +626,52 @@ test('createDnd type inference', () => {
     releasePointerCapture: platform.releasePointerCapture,
     onKeyDown: platform.onKeyDown,
   };
-  createDnd({ platform: pointerPlatform, plugins: [pointerSensor()] });
   createDnd({
+    resolveTarget,
+    platform: pointerPlatform,
+    plugins: [pointerSensor()],
+  });
+  createDnd({
+    resolveTarget,
     platform: pointerPlatform,
     // @ts-expect-error interactiveElements requires closest
     plugins: [pointerSensor({ isInteractive: pointerInteractiveElements() })],
   });
   createDnd({
+    resolveTarget,
     platform: { ...pointerPlatform, closest: platform.closest },
     plugins: [pointerSensor({ isInteractive: pointerInteractiveElements() })],
   });
   createDnd({
+    resolveTarget,
     platform: pointerPlatform,
     // @ts-expect-error clickSuppression requires onClick
     plugins: [pointerSensor({ clickSuppression: clickSuppression() })],
   });
   createDnd({
+    resolveTarget,
     platform: { ...pointerPlatform, onClick: platform.onClick },
     plugins: [pointerSensor({ clickSuppression: clickSuppression() })],
   });
   createDnd({
+    resolveTarget,
     platform: pointerPlatform,
     // @ts-expect-error touch requires onTouchMove
     plugins: [pointerSensor({ touch: touchPointer() })],
   });
   createDnd({
+    resolveTarget,
     platform: { ...pointerPlatform, onTouchMove: platform.onTouchMove },
     plugins: [pointerSensor({ touch: touchPointer() })],
   });
   createDnd({
+    resolveTarget,
     platform: pointerPlatform,
     // @ts-expect-error lockSelection requires userSelectOf/setUserSelect
     plugins: [pointerSensor({ lockSelection: selectionLock() })],
   });
   createDnd({
+    resolveTarget,
     platform: {
       ...pointerPlatform,
       userSelectOf: platform.userSelectOf,
@@ -635,6 +680,7 @@ test('createDnd type inference', () => {
     plugins: [pointerSensor({ lockSelection: selectionLock() })],
   });
   createDnd({
+    resolveTarget,
     platform: { ...pointerPlatform, contains: undefined },
     // @ts-expect-error handles still require contains
     plugins: [pointerSensor()],
@@ -649,11 +695,13 @@ test('createDnd type inference', () => {
     }),
   };
   createDnd({
+    resolveTarget,
     platform: keyboardPlatform,
     // @ts-expect-error typed announce requires textContentOf
     plugins: [keyboardSensor(typedKeyboardOptions)],
   });
   createDnd({
+    resolveTarget,
     platform,
     plugins: [keyboardSensor(typedKeyboardOptions)],
   });
@@ -662,11 +710,13 @@ test('createDnd type inference', () => {
     clickSuppression: clickSuppression(),
   };
   createDnd({
+    resolveTarget,
     platform: pointerPlatform,
     // @ts-expect-error typed clickSuppression requires onClick
     plugins: [pointerSensor(typedPointerOptions)],
   });
   createDnd({
+    resolveTarget,
     platform,
     plugins: [pointerSensor(typedPointerOptions)],
   });
@@ -674,7 +724,6 @@ test('createDnd type inference', () => {
   const ghostBasePlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
-    resolveTarget: platform.resolveTarget,
     cloneElement: platform.cloneElement,
     rootElement: platform.rootElement,
     setStyles: platform.setStyles,
@@ -682,16 +731,18 @@ test('createDnd type inference', () => {
     removeElement: platform.removeElement,
     onScroll: platform.onScroll,
   };
-  createDnd({ platform: ghostBasePlatform, plugins: [ghost()] });
+  createDnd({ resolveTarget, platform: ghostBasePlatform, plugins: [ghost()] });
   const typedGhostOptions: GhostPluginOptions = {
     prepareClone: prepareGhostClone(),
   };
   createDnd({
+    resolveTarget,
     platform: ghostBasePlatform,
     // @ts-expect-error typed prepareClone requires clone attribute/class capabilities
     plugins: [ghost(typedGhostOptions)],
   });
   createDnd({
+    resolveTarget,
     platform,
     plugins: [ghost(typedGhostOptions)],
   });
@@ -706,19 +757,26 @@ test('createDnd type inference', () => {
     scrollBy: undefined,
   };
   createDnd({
+    resolveTarget,
     platform: platformWithoutScrollWheel,
     plugins: [pointerSensor()],
   });
   const platformWithoutScroll = { ...platform, onScroll: undefined };
   // The wheel plugin does not need the scroll subscription.
   createDnd({
+    resolveTarget,
     platform: platformWithoutScroll,
     plugins: [dragScrollWheel()],
   });
-  // @ts-expect-error dragScroll requires onScroll
-  createDnd({ platform: platformWithoutScroll, plugins: [dragScroll()] });
+  createDnd({
+    resolveTarget,
+    platform: platformWithoutScroll,
+    // @ts-expect-error dragScroll requires onScroll
+    plugins: [dragScroll()],
+  });
   const platformWithoutWheel = { ...platform, onWheel: undefined };
   createDnd({
+    resolveTarget,
     platform: platformWithoutWheel,
     // @ts-expect-error dragScrollWheel requires onWheel
     plugins: [dragScrollWheel()],
@@ -728,6 +786,7 @@ test('createDnd type inference', () => {
     elementsFromPoint: undefined,
   };
   createDnd({
+    resolveTarget,
     platform: platformWithoutWheelScroll,
     // @ts-expect-error dragScrollWheel requires element/scroll operations
     plugins: [dragScrollWheel()],
@@ -737,6 +796,7 @@ test('createDnd type inference', () => {
     scrollOffsetOf: undefined,
   };
   createDnd({
+    resolveTarget,
     platform: platformWithoutScrollOffset,
     // @ts-expect-error dragScrollWheel requires scrollOffsetOf
     plugins: [dragScrollWheel()],
@@ -746,11 +806,13 @@ test('createDnd type inference', () => {
     scrollingElement: undefined,
   };
   createDnd({
+    resolveTarget,
     platform: platformWithoutScrollingElement,
     // @ts-expect-error dragScrollWheel requires scrollingElement
     plugins: [dragScrollWheel()],
   });
   createDnd({
+    resolveTarget,
     platform: platformWithoutWheelScroll,
     // Scroll retargeting does not need wheel capabilities.
     plugins: [dragScroll()],
@@ -758,6 +820,7 @@ test('createDnd type inference', () => {
 
   // refreshDrag re-resolves targets without moving or re-running modifiers.
   const programmatic = createDnd({
+    resolveTarget,
     plugins: [],
     platform,
     itemType: itemType<Item>(),
@@ -779,6 +842,7 @@ test('createDnd type inference', () => {
   // `onListsChange` (no widening to the union of all item types).
   let hetero: { a: AItem[]; b: BItem[] } = { a: [], b: [] };
   const heteroDnd = createDnd({
+    resolveTarget,
     plugins: [],
     platform,
     itemType: itemType<AItem | BItem>(),
@@ -793,6 +857,7 @@ test('createDnd type inference', () => {
 
 test('drop data typing follows payload optionality', () => {
   const dnd = createDnd({
+    resolveTarget,
     plugins: [],
     platform,
     itemType: itemType<Item>(),
@@ -837,6 +902,7 @@ test('drop data typing follows payload optionality', () => {
   > = { id: 'optional' };
   void optionalData;
   const optionalDnd = createDnd({
+    resolveTarget,
     plugins: [],
     platform,
     itemType: itemType<Item | undefined>(),

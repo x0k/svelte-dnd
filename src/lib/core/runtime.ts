@@ -24,6 +24,7 @@ import {
   stopDragInternal,
   type DragOperation,
   type PointerId,
+  type TargetResolver,
 } from './operations.svelte.ts';
 import type { AnyPlatform, PlatformElement } from './platform.ts';
 
@@ -256,6 +257,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   #modifiers: readonly DragModifier[];
   #disposed = false;
   #platform: Plat;
+  #resolveTarget: TargetResolver<Data, Plat>;
 
   // Listener collections are plain Sets on purpose: they are only iterated
   // during dispatch, never read reactively.
@@ -273,9 +275,14 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
     layoutChange: new Set(),
   };
 
-  constructor(platform: Plat, modifiers: readonly DragModifier[]) {
+  constructor(
+    platform: Plat,
+    modifiers: readonly DragModifier[],
+    resolveTarget: TargetResolver<Data, Plat>
+  ) {
     this.#platform = platform;
     this.#modifiers = modifiers;
+    this.#resolveTarget = resolveTarget;
     this.#entityStore = new EntityStore(platform, (action) =>
       this.assertAlive(action)
     );
@@ -459,8 +466,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   resolveTarget(
     op: DragOperation<Data, Plat>
   ): Droppable<Data, Data, Plat> | undefined {
-    // Method call preserves `this` for method-style platforms.
-    return this.#platform.resolveTarget(this, op);
+    return this.#resolveTarget(this, op);
   }
 
   clear(): void {

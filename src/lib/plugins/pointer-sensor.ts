@@ -442,26 +442,6 @@ export type PointerSensorPlatform<
     | ('isInteractive' extends keyof O ? 'closest' | 'contains' : never)
   >;
 
-/** Internal view of the operations present at runtime (strategy-gated ones are only accessed through the passed strategy). */
-type PointerSensorRuntimePlatform<Plat extends AnyPlatform> = Plat &
-  Pick<
-    PlatformCapabilities<PlatformElement<Plat>>,
-    | 'onPointerDown'
-    | 'onPointerMove'
-    | 'onPointerUp'
-    | 'onPointerCancel'
-    | 'onContextMenu'
-    | 'onClick'
-    | 'contains'
-    | 'capturePointer'
-    | 'releasePointerCapture'
-    | 'onKeyDown'
-    | 'onTouchMove'
-    | 'userSelectOf'
-    | 'setUserSelect'
-    | 'closest'
-  >;
-
 /** Generic pointer sensor plugin type (see `DndPlugin`). */
 export type PointerSensorPlugin<
   O extends PointerSensorOptions = Record<never, never>,
@@ -500,9 +480,10 @@ export function pointerSensor(
     dnd: Dnd<Data, PointerSensorPlatform<Plat, PointerSensorOptions>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = platformOf(
-      dnd
-    ) as unknown as PointerSensorRuntimePlatform<Plat>;
+    const platform = platformOf(dnd) as unknown as PointerSensorPlatform<
+      Plat,
+      PointerSensorOptions
+    >;
     const isInteractive = interactive?.create({ platform }) as
       | ((target: unknown, el: unknown) => boolean)
       | undefined;

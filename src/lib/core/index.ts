@@ -93,7 +93,6 @@ export type {
   ElementFromPoint,
   ElementsFromPoint,
   FocusElement,
-  GenericResolveTarget,
   IsAttached,
   KeyGesture,
   KeySubscriptionOptions,
