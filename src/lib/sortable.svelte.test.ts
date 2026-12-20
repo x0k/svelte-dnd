@@ -2067,4 +2067,47 @@ describe('sortable (locked and disabled items)', () => {
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
   });
+
+  it('reads item option getters on every check', () => {
+    let locked = true;
+    let disabled = false;
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(dnd, {
+      items: () => [{ id: 'a' }],
+      onItemsChange: () => {},
+    });
+    const entities = sortable.item(
+      { id: 'a' },
+      {
+        get locked() {
+          return locked ? () => true : undefined;
+        },
+        get disabled() {
+          return disabled ? () => true : undefined;
+        },
+      }
+    );
+
+    expect(isDisabled(entities.draggable)).toBe(true);
+    expect(isDisabled(entities.droppable)).toBe(false);
+
+    locked = false;
+    expect(isDisabled(entities.draggable)).toBe(false);
+
+    disabled = true;
+    expect(isDisabled(entities.draggable)).toBe(true);
+    expect(isDisabled(entities.droppable)).toBe(true);
+
+    disabled = false;
+    expect(isDisabled(entities.draggable)).toBe(false);
+    expect(isDisabled(entities.droppable)).toBe(false);
+
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+  });
 });

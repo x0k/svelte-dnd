@@ -27,6 +27,7 @@ import {
   moveDrag,
   operation,
   operations,
+  platformOf,
   positionOf,
   refreshDrag,
   shapeOf,
@@ -44,6 +45,7 @@ import {
   restrictToAxis,
   restrictToBounds,
   snapToGrid,
+  type DragModifier,
 } from './helpers/modifiers.ts';
 import { layoutRectOf } from './platforms/dom-layout.ts';
 import * as platform from './platforms/dom.ts';
@@ -58,6 +60,7 @@ import type {
   DroppableOptions,
   NativeEvent,
   Platform,
+  TargetResolver,
 } from './core/index.ts';
 import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.ts';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.ts';
@@ -1050,6 +1053,158 @@ describe('dnd', () => {
     expect(disabledReads).toBe(2);
 
     dnd[Symbol.dispose]();
+  });
+
+  it('should read context option getters live', () => {
+    let currentPlatform: DomPlatform = platform;
+    let currentResolver: TargetResolver<Item, DomPlatform> = resolveTarget;
+    let currentModifiers: DragModifier[] = [];
+    const dnd = createDnd({
+      itemType: itemType<Item>(),
+      plugins: [],
+      get platform() {
+        return currentPlatform;
+      },
+      get resolveTarget() {
+        return currentResolver;
+      },
+      get modifiers() {
+        return currentModifiers;
+      },
+    });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    targetEl.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    document.body.append(sourceEl, targetEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const droppable = createDroppable(dnd, { id: 'dst' });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    expect(platformOf(dnd)).toBe(platform);
+    expect(accepts(droppable, draggable)).toBe(true);
+    currentPlatform = { ...platform, isAttached: () => false };
+    expect(platformOf(dnd)).toBe(currentPlatform);
+    expect(accepts(droppable, draggable)).toBe(false);
+    currentPlatform = platform;
+
+    currentResolver = () => undefined;
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(op)).toBeUndefined();
+    currentResolver = resolveTarget;
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(targetIdOf(op)).toBe('dst');
+
+    currentModifiers = [restrictToAxis('x')];
+    moveDrag(dnd, 1, { x: 260, y: 300 });
+    expect(currentPointOf(op)).toEqual({ x: 260, y: 10 });
+    currentModifiers = [];
+    moveDrag(dnd, 1, { x: 260, y: 300 });
+    expect(currentPointOf(op)).toEqual({ x: 260, y: 300 });
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
+  });
+
+  it('should read entity option getters live', () => {
+    let acceptsSource = true;
+    let score = 10;
+    let priority = 0;
+    let draggableModifiers: DragModifier[] = [];
+    let hook = 'start';
+    const events: string[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
+    const sourceEl = document.createElement('div');
+    const targetEl = document.createElement('div');
+    document.body.append(sourceEl, targetEl);
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+      get modifiers() {
+        return draggableModifiers;
+      },
+      get onStart() {
+        const tag = hook;
+        return () => events.push(tag);
+      },
+    });
+    const droppable = createDroppable(dnd, {
+      id: 'dst',
+      get accepts() {
+        return (
+          _draggable: Draggable<Item, Item, DomPlatform>
+        ): _draggable is Draggable<Item, Item, DomPlatform> => acceptsSource;
+      },
+      get detect() {
+        return () => score;
+      },
+      get priority() {
+        return priority;
+      },
+      get onMove() {
+        const tag = hook;
+        return () => events.push(`move:${tag}`);
+      },
+    });
+    drag(draggable)(sourceEl);
+    drop(droppable)(targetEl);
+
+    expect(accepts(droppable, draggable)).toBe(true);
+    acceptsSource = false;
+    expect(accepts(droppable, draggable)).toBe(false);
+    acceptsSource = true;
+
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    expect(events).toEqual(['start']);
+    events.length = 0;
+
+    expect(collisions(dnd, op)[0]).toMatchObject({ score: 10, priority: 0 });
+    score = 3;
+    priority = 5;
+    expect(collisions(dnd, op)[0]).toMatchObject({ score: 3, priority: 5 });
+
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    expect(events).toEqual(['move:start']);
+    events.length = 0;
+    hook = 'changed';
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    expect(events).toEqual(['move:changed']);
+
+    draggableModifiers = [restrictToAxis('x')];
+    moveDrag(dnd, 1, { x: 100, y: 150 });
+    expect(currentPointOf(op)).toEqual({ x: 100, y: 10 });
+    draggableModifiers = [];
+    moveDrag(dnd, 1, { x: 100, y: 150 });
+    expect(currentPointOf(op)).toEqual({ x: 100, y: 150 });
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    targetEl.remove();
   });
 
   it('should expose ranked collision lists', () => {

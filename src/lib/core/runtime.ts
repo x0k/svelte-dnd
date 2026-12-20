@@ -4,6 +4,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { PACKAGE_NAME } from '../constants.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
 import type {
+  CreateDndOptions,
   Dnd,
   DndEventHandler,
   DndEventMap,
@@ -24,7 +25,6 @@ import {
   stopDragInternal,
   type DragOperation,
   type PointerId,
-  type TargetResolver,
 } from './operations.svelte.ts';
 import type { AnyPlatform, PlatformElement } from './platform.ts';
 
@@ -52,7 +52,7 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
   private readonly droppableOwners = new Map<PlatformElement<Plat>, string>();
 
   constructor(
-    private readonly platform: Plat,
+    private readonly readPlatform: () => Plat,
     private readonly assertAlive: (action: string) => void
   ) {}
 
@@ -161,7 +161,7 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
     const options = asDroppable(current).state.options;
     return (
       !(options.disabled?.() ?? false) &&
-      this.platform.isAttached(element) &&
+      this.readPlatform().isAttached(element) &&
       (options.accepts?.(this.currentDraggable(draggable)) ?? true)
     );
   }
@@ -254,10 +254,8 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   #operationStore: OperationStore<Data, Plat>;
   #handles = new HandleStore<Data, Plat>();
   #cleanups: Unsubscribe[] = [];
-  #modifiers: readonly DragModifier[];
   #disposed = false;
-  #platform: Plat;
-  #resolveTarget: TargetResolver<Data, Plat>;
+  #options: CreateDndOptions<Data, Plat>;
 
   // Listener collections are plain Sets on purpose: they are only iterated
   // during dispatch, never read reactively.
@@ -275,22 +273,17 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
     layoutChange: new Set(),
   };
 
-  constructor(
-    platform: Plat,
-    modifiers: readonly DragModifier[],
-    resolveTarget: TargetResolver<Data, Plat>
-  ) {
-    this.#platform = platform;
-    this.#modifiers = modifiers;
-    this.#resolveTarget = resolveTarget;
-    this.#entityStore = new EntityStore(platform, (action) =>
-      this.assertAlive(action)
+  constructor(options: CreateDndOptions<Data, Plat>) {
+    this.#options = options;
+    this.#entityStore = new EntityStore(
+      () => this.#options.platform,
+      (action) => this.assertAlive(action)
     );
     this.#operationStore = new OperationStore();
   }
 
   get platform(): Plat {
-    return this.#platform;
+    return this.#options.platform;
   }
 
   get handles(): HandleStore<Data, Plat> {
@@ -298,7 +291,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   }
 
   get modifiers(): readonly DragModifier[] {
-    return this.#modifiers;
+    return this.#options.modifiers ?? [];
   }
 
   get disposed(): boolean {
@@ -466,7 +459,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   resolveTarget(
     op: DragOperation<Data, Plat>
   ): Droppable<Data, Data, Plat> | undefined {
-    return this.#resolveTarget(this, op);
+    return this.#options.resolveTarget(this, op);
   }
 
   clear(): void {

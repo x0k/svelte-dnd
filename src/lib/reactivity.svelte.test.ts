@@ -10,6 +10,7 @@ import {
   drop,
   elementOf,
   moveDrag,
+  platformOf,
   resolveTarget,
   startDrag,
   status,
@@ -102,6 +103,34 @@ describe('template reactivity', () => {
     expect(seen).toEqual([el, undefined]);
 
     stop();
+  });
+
+  it('should track context option getters reactively', async () => {
+    const first = platform;
+    const second = { ...platform };
+    let current = $state.raw<typeof platform>(first);
+    const dnd = createDnd({
+      resolveTarget,
+      plugins: [],
+      get platform() {
+        return current;
+      },
+    });
+    const seen: (typeof platform)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(platformOf(dnd));
+      });
+    });
+
+    await tick();
+    expect(seen).toEqual([first]);
+    current = second;
+    await tick();
+    expect(seen).toEqual([first, second]);
+
+    stop();
+    dnd[Symbol.dispose]();
   });
 
   it('should keep drag actions callable from tracking contexts', async () => {

@@ -172,12 +172,8 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
 ): Dnd<Data, Plat> {
-  const { plugins = [], modifiers = options.modifiers ?? [] } = options;
-  const runtime = new DndRuntime<Data, Plat>(
-    options.platform,
-    modifiers,
-    options.resolveTarget
-  );
+  const { plugins = [] } = options;
+  const runtime = new DndRuntime<Data, Plat>(options);
 
   for (const plugin of plugins) {
     // `DndPlugin` requires a cleanup return; no runtime guard.

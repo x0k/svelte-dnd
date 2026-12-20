@@ -48,8 +48,11 @@ Binding the same id to a new node replaces the old registration.
 Handles use `dragHandle(draggable)`. They can be inside or outside the
 draggable's subtree, and a draggable can have several.
 
-Descriptors keep their options live: `data` and `disabled` functions are
-evaluated when read instead of copying values into the descriptor. Detaching
+Descriptors keep their options live: `data`, `disabled`, `accepts`,
+`detect`, `priority`, hooks, and `modifiers` are evaluated when read instead
+of copied into the descriptor. Context `platform`, `resolveTarget`, and
+`modifiers` options are read the same way; plugins are installed once at
+creation. Detaching
 an element does not immediately cancel an active drag. With the default
 targeting strategy, later moves resolve no target and stopping cancels instead
 of dropping.

@@ -27,8 +27,9 @@ export function recipeState(
     };
   }
   return {
-    readLists: options.lists,
-    writeLists: options.onListsChange,
+    readLists: () => options.lists(),
+    writeLists: (lists) =>
+      options.onListsChange(lists as Record<string, Identified<string>[]>),
   };
 }
 

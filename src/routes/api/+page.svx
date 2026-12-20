@@ -54,7 +54,7 @@ plugin cleanups. It is idempotent and works with `using`.
 | `operation(dnd)` | The first active operation, or `undefined`. |
 | `draggables(dnd)` | Reactive map of registered draggables by id. |
 | `droppables(dnd)` | Reactive map of registered droppables by id. |
-| `platformOf(dnd)` | The platform object passed to `createDnd`. |
+| `platformOf(dnd)` | The current platform from `createDnd`. |
 | `inspectDnd(dnd)` | Plain snapshot for logging and tests: status, operations, registered ids. |
 
 ## Drag operations

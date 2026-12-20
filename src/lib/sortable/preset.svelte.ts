@@ -171,7 +171,7 @@ export function createSortableLists<
 ): SortableLists<ItemOfLists<Lists>, Plat> {
   return createSortableCore(
     dnd,
-    options.lists,
+    () => options.lists(),
     (lists) =>
       options.onListsChange(
         lists as { [K in keyof Lists]: Lists[K][number][] }
@@ -196,7 +196,7 @@ function createSortableCore<
   // Method call on the platform object (preserves `this` for method-style
   // platforms). Geometry is measured on demand: no layout cache or private
   // scroll watcher is maintained here.
-  const platform = platformOf(dnd);
+  const platform = $derived(platformOf(dnd));
 
   function locate(
     itemId: string,
@@ -455,14 +455,12 @@ function createSortableCore<
 
   function item(
     item: Item,
-    options?: SortableItemOptions
+    options: SortableItemOptions = {}
   ): {
     draggable: Draggable<Item, Item, Plat>;
     droppable: Droppable<Item, Item, Plat>;
   } {
     const itemId = item.id;
-    const locked = options?.locked;
-    const disabled = options?.disabled;
     const draggable = createDraggable(dnd, {
       id: itemId,
       // Resolve the live item by id so replaced objects stay fresh; a
@@ -476,16 +474,14 @@ function createSortableCore<
         }
         return current;
       },
-      disabled:
-        locked || disabled
-          ? () => (disabled?.() ?? false) || (locked?.() ?? false)
-          : undefined,
+      disabled: () =>
+        (options.disabled?.() ?? false) || (options.locked?.() ?? false),
     });
     const droppableId = itemDroppableId(itemId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
-      disabled,
+      disabled: () => options.disabled?.() ?? false,
       detect: normalDetect,
       // onMove only: moveDrag also fires onMove after onEnter, and placing
       // twice in one synchronous stack would read misaligned DOM/state.

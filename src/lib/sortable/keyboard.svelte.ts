@@ -117,7 +117,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   readAxis: () => 'x' | 'y',
   isDisabledForList: (listId: string) => boolean
 ): KeyboardNavigation {
-  const platform = platformOf(dnd);
+  const platform = $derived(platformOf(dnd));
   let nextDragToken = 0;
   let activeDragToken = 0;
 
