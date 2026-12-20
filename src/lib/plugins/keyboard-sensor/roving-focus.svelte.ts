@@ -138,6 +138,13 @@ function refreshRovingState<El>(
       activeGroups = new Map();
       state.active.set(navigation, activeGroups);
     }
+    // Drop remembered groups the navigation no longer reports, so removed
+    // lists do not accumulate stale keys for the lifetime of the sensor.
+    for (const key of activeGroups.keys()) {
+      if (!navigationGroups.has(key)) {
+        activeGroups.delete(key);
+      }
+    }
     for (const [key, bucket] of navigationGroups) {
       const boundIds = new Set(
         bucket.entries.map((entry) => entry.draggable.id)

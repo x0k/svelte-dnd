@@ -468,6 +468,96 @@ describe('sortable keyboard navigation', () => {
     document.body.replaceChildren();
   });
 
+  it('forgets a roving group tab stop when the group disappears and reappears', () => {
+    const lists: Record<string, Item[]> = {
+      left: [{ id: 'a' }],
+      right: [{ id: 'c' }, { id: 'd' }],
+    };
+    const listOptions = {
+      lists: () => lists,
+      onListsChange: () => {},
+    };
+    const keyboard = sortableKeyboard(listOptions);
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboard.plugin,
+        keyboardSensor({
+          navigation: keyboard.navigation,
+          roving: rovingFocus(),
+        }),
+      ],
+    });
+    const sortable = createSortableLists(dnd, listOptions);
+    const cleanups: (() => void)[] = [];
+    const elements: Record<string, HTMLElement> = {};
+    const rightDraggables: Record<
+      string,
+      Draggable<Item, Item, typeof platform>
+    > = {};
+    const rightDetaches: Record<string, () => void> = {};
+    const rightUnbinds: Record<string, () => void> = {};
+    for (const [listId, listItems] of Object.entries(lists)) {
+      const left = listId === 'left' ? 0 : 200;
+      const { el: container, detach: detachContainer } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      cleanups.push(detachContainer);
+      cleanups.push(drop(sortable.list(listId))(container) as () => void);
+      listItems.forEach((item, i) => {
+        const { el, detach } = box(
+          container,
+          `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+        );
+        elements[item.id] = el;
+        const entities = sortable.item(item);
+        cleanups.push(detach);
+        const unbind = drag(entities.draggable)(el) as () => void;
+        cleanups.push(unbind);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+        if (listId === 'right') {
+          rightDraggables[item.id] = entities.draggable;
+          rightDetaches[item.id] = detach;
+          rightUnbinds[item.id] = unbind;
+        }
+      });
+    }
+
+    // Remember d as the right group's active tab stop.
+    elements['c']!.focus();
+    fireKey(elements['c']!, 'ArrowDown');
+    expect(elements['c']!.getAttribute('tabindex')).toBe('-1');
+    expect(elements['d']!.getAttribute('tabindex')).toBe('0');
+
+    // Remove the whole right group while the left group stays bound.
+    for (const id of ['c', 'd']) {
+      rightUnbinds[id]!();
+      rightDetaches[id]!();
+    }
+
+    // Rebinding the group starts fresh from its first bound item instead of
+    // restoring the forgotten tab stop.
+    const rebound: Record<string, HTMLElement> = {};
+    for (const id of ['c', 'd']) {
+      const { el } = box(
+        document.body,
+        `position:absolute;left:200px;top:${id === 'c' ? 0 : 60}px;width:100px;height:50px;`
+      );
+      rebound[id] = el;
+      cleanups.push(drag(rightDraggables[id]!)(el) as () => void);
+    }
+    expect(rebound['c']!.getAttribute('tabindex')).toBe('0');
+    expect(rebound['d']!.getAttribute('tabindex')).toBe('-1');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('moves items between ordered lists with cross-axis arrows and disables pickup per list', async () => {
     let lists: Record<string, Item[]> = {
       left: [{ id: 'a' }, { id: 'b' }],
