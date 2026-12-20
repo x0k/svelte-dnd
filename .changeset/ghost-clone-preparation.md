@@ -1,5 +1,0 @@
----
-'@x0k/svelte-dnd': minor
----
-
-**Breaking:** `ghost()` now only clones the source, appends the clone to the platform root, moves it with the pointer, and removes it on finish. Clone preparation is an explicit tree-shakeable strategy: pass `prepareClone: prepareGhostClone({ class?, zIndex? })` from `@x0k/svelte-dnd/plugins/ghost` for the previous fixed-position clone behavior (ID stripping, `aria-hidden`, sizing/styles, classes and z-index). The old `ghost({ class, zIndex })` options moved to `prepareGhostClone({ class, zIndex })`. Preparation runs after appending and returns the clone's initial origin. Without `prepareClone`, the clone is left unmodified, its origin is `platform.rectOf(clone)`, and ghost requires only the base clone, root, tree, and style operations (it no longer requires `descendantsWithAttribute`, `setAttribute`, `removeAttribute`, or `addClasses`). Passing a strategy (including `prepareGhostClone()`) additionally requires those attribute/class operations; the strategy receives `(clone, { platform, shape })`.

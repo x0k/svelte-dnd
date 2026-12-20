@@ -1,5 +1,0 @@
----
-'@x0k/svelte-dnd': minor
----
-
-Make DOM layout geometry clip-aware and fix ghost positioning inside transformed portals. `layoutRectOf` now intersects the transform-free layout box with the padding boxes of clipping (`overflow` other than `visible`) ancestors, collapses fully clipped boxes to zero size, honors fixed-position containing blocks (`transform`, `filter`, `contain`, `will-change`, …) and clips absolutely positioned elements only from their containing block outward. The sortable preset skips empty clipped rects when targeting and measures layout rects on demand instead of caching them. `ghost()` measures the clone's fixed-position origin before applying its translate transform, so clones portalled into a transformed/filtered containing block still follow viewport pointer coordinates. `subscribe` now includes a `layoutChange` monitor event, emitted before geometry-sensitive target re-resolution (`refreshDrag` and non-canceled drop stops), and accepts registry events (`draggable`, `droppable`) directly. The redundant `subscribeRegistry` helper and `RegistryEvent`/`RegistryListener` types were removed.
