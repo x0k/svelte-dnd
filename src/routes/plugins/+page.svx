@@ -115,7 +115,7 @@ source, because a plain draggable and a sortable list need different keys.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `createSortableKeyboard()` for structured lists. |
+| `navigation` | required | Decides how a drag moves. Use `pointerNavigation()` for plain draggables or a shared `sortableKeyboard` recipe for structured lists. |
 | `trigger` | `'space_or_enter'` | Key(s) that pick up and drop: `'space'`, `'enter'`, or `'space_or_enter'`. Escape always cancels. |
 | `roving` | none | Roving tabindex strategy for structured groups. Pass `rovingFocus()`. |
 | `announce` | none | Screen-reader announcements. Pass `keyboardAnnouncements({ createAnnouncer })`. |
@@ -144,11 +144,12 @@ import {
 keyboardSensor({ navigation: pointerNavigation() });
 ```
 
-**`createSortableKeyboard({ disabled? })`** — index-based navigation for sortable
-lists. Create one strategy instance and pass the same instance to
-`keyboardSensor({ navigation: keyboard })` and to the sortable's `keyboard`
-option. Arrows reorder within a list, cross-axis arrows move between lists,
-and Home/End jump to the ends. See [Sortable]({resolve('/sortable')}).
+**`sortableKeyboard(listOptions)`** — index-based navigation for
+sortable lists. Pass the same list options as the sortable preset, install
+`keyboard.plugin` in `createDnd({ plugins })` before `keyboardSensor()`,
+and pass `keyboard.navigation` to the sensor. Arrows
+reorder within a list, cross-axis arrows move between lists, and Home/End
+jump to the ends. See [Sortable]({resolve('/sortable')}).
 
 A draggable whose navigation source returns no navigation for it is not
 keyboard-draggable.
@@ -162,7 +163,7 @@ separate modules, so unused helpers are tree-shaken.
 **`rovingFocus()`** — adds one tab stop per navigation group: one item gets
 `tabindex="0"`, the rest get `-1`. While idle, arrows move focus within the
 group and Home/End jump to the first or last item. Use it with structured
-groups such as `createSortableKeyboard()`.
+groups such as a sortable recipe.
 
 **`keyboardAnnouncements({ createAnnouncer, messages? })`** — speaks pickup
 instructions, current target or position, and drop/cancel results through a

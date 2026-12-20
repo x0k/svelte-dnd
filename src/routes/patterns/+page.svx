@@ -172,9 +172,9 @@ full hook order.
 ## Sortable bounds and fallbacks
 
 Clamp a dragged item inside a board, keep a preview when the pointer leaves
-the list, and remove it when released outside. With both `stickyTargets()`
-and `removeOnDropOut()`, drop-out wins outside list bounds, a real target hit
-wins over both, and Escape still restores the item.
+the list, and remove it when released outside. With both recipes, drop-out
+wins outside list bounds, a real target hit wins over both, and Escape still
+restores the item.
 
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
@@ -185,27 +185,30 @@ import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
   createSortableList,
   removeOnDropOut,
+  sortableOptions,
   stickyTargets,
 } from '@x0k/svelte-dnd/sortable';
 
 const platform = { ...domPlatform, layoutRectOf };
 
-const dnd = createDnd({
-  platform,
-  resolveTarget,
-  itemType: itemType<Item>(),
-  plugins: [pointerSensor()],
-  modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
-});
-
-const sortable = createSortableList(dnd, {
+const listOptions = sortableOptions({
   items: () => items,
   onItemsChange: (next) => {
     items = next;
   },
-  sticky: stickyTargets(),
-  dropOut: removeOnDropOut(),
 });
+const sticky = stickyTargets(listOptions);
+const dropOut = removeOnDropOut(listOptions);
+
+const dnd = createDnd({
+  platform,
+  resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+  itemType: itemType<Item>(),
+  plugins: [pointerSensor(), dropOut.plugin],
+  modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
+});
+
+const sortable = createSortableList(dnd, listOptions);
 ```
 
 ## CSS drag state

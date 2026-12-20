@@ -62,46 +62,59 @@ cancels.
 | `lists` / `onListsChange` | required for `createSortableLists` | Read and write a record of list id to items. |
 | `axis` | `'y'` | Layout axis for midpoint placement and keyboard navigation: `'x'` or `'y'`. |
 | `live` | `true` | Reorder pointer drags while dragging. Set `false` to commit pointer reorders only on drop. Keyboard moves apply immediately. |
-| `sticky` | none | Pass `stickyTargets()` to keep the last target when the pointer leaves all targets. |
-| `dropOut` | none | Pass `removeOnDropOut()` to remove the item when released outside every list. |
-| `keyboard` | none | Pass a `createSortableKeyboard()` instance shared with `keyboardSensor()` for index-based keyboard navigation. |
-
-Pass the built-in fallback strategies from `@x0k/svelte-dnd/sortable`. If
-you omit them, their code is not bundled.
 
 ### Sticky targets and drop-out
 
+The behavior recipes live in `@x0k/svelte-dnd/sortable` and work through
+the context's target resolver and plugins. If you do not import them, their
+code is not bundled.
+
 ```ts
+import { createDnd, resolveTarget, itemType } from '@x0k/svelte-dnd';
 import {
   createSortableList,
   removeOnDropOut,
+  sortableOptions,
   stickyTargets,
 } from '@x0k/svelte-dnd/sortable';
 
-const sortable = createSortableList(dnd, {
+const listOptions = sortableOptions({
   items: () => items,
   onItemsChange: (next) => {
     items = next;
   },
-  sticky: stickyTargets(),
-  dropOut: removeOnDropOut(),
 });
+const sticky = stickyTargets(listOptions);
+const dropOut = removeOnDropOut(listOptions);
+
+const dnd = createDnd({
+  platform,
+  resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+  itemType: itemType<Item>(),
+  plugins: [dropOut.plugin],
+});
+
+const sortable = createSortableList(dnd, listOptions);
 ```
 
-- **`stickyTargets()`** keeps the last sortable target and live preview when
-  the pointer leaves every target. Releasing there drops at the last target.
-  With `live: false`, the drop uses the last hovered point instead. Retention
-  clears if the target becomes disabled, detaches, is replaced, disappears
-  from the lists, or rejects the drag. A real target hit always wins.
-- **`removeOnDropOut()`** removes the dragged item on a non-canceled release
-  when the dragged shape no longer intersects any list's measured bounds.
-  Explicit cancellation still restores it. It needs the source item's
-  droppable to be attached, and it takes precedence over `stickyTargets()`
-  outside list bounds.
+- **`stickyTargets(options)`** returns a `resolveTarget` wrapper that keeps
+  the last sortable target and live preview when the pointer leaves every
+  target. Releasing there drops at the last target. With `live: false`, the
+  drop uses the last hovered point instead. Retention clears if the target
+  becomes disabled, detaches, is replaced, disappears from the lists, or
+  rejects the drag. A real target hit always wins.
+- **`removeOnDropOut(options)`** returns a `resolveTarget` wrapper and a
+  `plugin`. The resolver targets the source item when a non-canceled pointer
+  release lands outside every list's measured bounds and no real target is
+  hit; the plugin removes it on drop. Explicit cancellation still restores
+  it. It needs the source item's droppable to be attached, and it takes
+  precedence over `stickyTargets` outside list bounds.
 - Real target hits always win over both fallbacks. Neither applies to
   keyboard drags.
 
-`removeOnDropOut()` measures each list from its `sortable.list(listId)`
+Both recipes take the same list options as the sortable preset so removed
+items and lists invalidate sticky retention and drop-out checks.
+`removeOnDropOut` measures each list from its `sortable.list(listId)`
 container when attached, or from the union of its item rects otherwise.
 
 ### Per-item state
@@ -142,8 +155,9 @@ across the whole column while item midpoints still decide placement.
 
 ## Keyboard navigation
 
-Keyboard sorting is opt-in. Create one `createSortableKeyboard()` instance and pass
-the same instance to the keyboard sensor and to the sortable options:
+Keyboard sorting is opt-in. Create a `sortableKeyboard`
+recipe with the same list options as the sortable preset, install its
+`plugin` in the context before `keyboardSensor()`, and pass the recipe's `navigation` to the sensor:
 
 ```ts
 import {
@@ -152,28 +166,32 @@ import {
 } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import {
   createSortableList,
-  createSortableKeyboard,
+  sortableKeyboard,
+  sortableOptions,
 } from '@x0k/svelte-dnd/sortable';
 
-const keyboard = createSortableKeyboard();
-const dnd = createDnd({
-  platform,
-  resolveTarget,
-  itemType: itemType<Item>(),
-  plugins: [keyboardSensor({ navigation: keyboard, roving: rovingFocus() })],
-});
-
-const sortable = createSortableList(dnd, {
+const listOptions = sortableOptions({
   items: () => items,
   onItemsChange: (next) => {
     items = next;
   },
-  keyboard,
 });
+const keyboard = sortableKeyboard(listOptions);
+const dnd = createDnd({
+  platform,
+  resolveTarget,
+  itemType: itemType<Item>(),
+  plugins: [
+    keyboard.plugin,
+    keyboardSensor({ navigation: keyboard.navigation, roving: rovingFocus() }),
+  ],
+});
+
+const sortable = createSortableList(dnd, listOptions);
 ```
 
-The sensor owns key handling. The `keyboard` option is only used when
-`keyboardSensor()` is installed in the context. With both connected:
+The sensor owns key handling. The recipe's `navigationOf` only resolves
+items present in its configured lists. With both connected:
 
 - The trigger key (Space/Enter by default) picks up the focused item and
   drops it. Escape cancels and restores the original slot.
@@ -191,18 +209,20 @@ for screen-reader feedback; in multi-list mode, list labels come from the list
 container's `aria-label`, falling back to the list id. See
 [Plugins and modifiers]({resolve('/plugins')}) for the sensor options.
 
-Use `createSortableKeyboard({ disabled })` to disable keyboard pickup for selected
-lists. Dropping into a disabled list from another list still works.
+Use `sortableKeyboard({ ...listOptions, disabled })` to disable keyboard
+pickup for selected lists. Dropping into a disabled list from another list
+still works.
 
 ```ts
-const keyboard = createSortableKeyboard({
+const keyboard = sortableKeyboard({
+  ...listOptions,
   disabled: (listId) => listId === 'archive',
 });
 ```
 
-In single-list mode the list id passed to `disabled` is `''`. Without a
-`keyboard` option, sortable items can still use whatever navigation source
-the sensor was given, such as `pointerNavigation()`.
+In single-list mode the list id passed to `disabled` is `''`. Without this
+recipe, sortable items can still use whatever navigation source the sensor
+was given, such as `pointerNavigation()`.
 
 ## Rules and assumptions
 
@@ -215,15 +235,9 @@ the sensor was given, such as `pointerNavigation()`.
 - **No `out:` transitions on sortable items.** Removed items must detach
   promptly. An element kept alive by a transition can still be measured as a
   target and still affects list bounds.
-- **Reserved droppable ids.** Do not use `sortable-item:<itemId>` or
-  `sortable-list:<listId>` for your own droppables. The preset reserves those
-  ids and throws if one is already registered when it creates an item or list
-  target.
 
-Layout rects are cached during a drag and invalidated on list mutations,
-registry changes, `refreshDrag`, and—when the platform provides
-`onScroll`—scroll events. If layout changes under a stationary pointer, call
-`refreshDrag` after the change.
+Layout rects are measured on demand. If layout changes under a stationary
+pointer, call `refreshDrag` after the change.
 
 Dispose the sortable when its list surface unmounts, before its context:
 
@@ -232,10 +246,9 @@ sortable[Symbol.dispose]();
 dnd[Symbol.dispose]();
 ```
 
-Sortable disposal unsubscribes its context listeners, removes its scroll
-listener, and clears the layout cache. Context disposal does not unsubscribe
-the sortable, so skip disposal only when the sortable lives as long as its
-context until page unload.
+Sortable disposal unsubscribes its context listeners. Context disposal does
+not unsubscribe the sortable, so skip disposal only when the sortable lives as
+long as its context until page unload.
 
 ## Without the preset
 

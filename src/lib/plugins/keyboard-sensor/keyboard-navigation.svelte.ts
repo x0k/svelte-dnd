@@ -55,7 +55,7 @@ export interface KeyboardRovingGroup {
 /**
  * Keyboard navigation adapter for draggables: resolves pickup eligibility,
  * optional roving tabindex groups, and handles movement keys during an active
- * drag (e.g. `pointerNavigation()` or `createSortableKeyboard()`).
+ * drag (e.g. the `pointerNavigation` or `sortableKeyboard` recipes).
  */
 export interface KeyboardNavigation {
   /** Whether keyboard dragging is currently disabled for this draggable. */
@@ -67,8 +67,8 @@ export interface KeyboardNavigation {
 
 /**
  * Resolves keyboard navigation for draggables (e.g. `pointerNavigation()`
- * for virtual-pointer movement, or a `createSortableKeyboard()` instance shared
- * with the sortable and the sensor from user space).
+ * for virtual-pointer movement, or a `sortableKeyboard` recipe shared
+ * with its plugin and the sensor from user space).
  */
 export interface KeyboardNavigationSource {
   navigationOf(draggable: Identified<string>): KeyboardNavigation | undefined;

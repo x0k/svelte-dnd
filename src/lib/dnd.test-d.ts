@@ -62,9 +62,15 @@ import {
   createSortableList,
   createSortableLists,
   removeOnDropOut,
-  createSortableKeyboard,
+  sortableKeyboard,
+  sortableOptions,
   stickyTargets,
-} from './sortable.ts';
+  type DropOutRecipe,
+  type SortableKeyboard,
+  type SortableMultiOptions,
+  type SortableSingleOptions,
+  type StickyRecipe,
+} from './sortable/index.ts';
 
 const platform = { ...domPlatform, layoutRectOf };
 
@@ -328,67 +334,83 @@ test('createDnd type inference', () => {
     KeyGesture<HTMLElement>['target']
   >().toEqualTypeOf<HTMLElement | null>();
 
-  // Sortable keyboard navigation is an opt-in strategy instance shared
-  // from user space between `keyboardSensor({ navigation })` and the
-  // sortable's `keyboard` option. Options disable pickup per list.
-  const keyboardStrategy = createSortableKeyboard({
+  // Sortable keyboard navigation is an opt-in recipe created with the same
+  // list options as the sortable preset. Install `plugin` before
+  // `keyboardSensor({ navigation })`; options disable pickup per list.
+  let inferredItems: Item[] = [];
+  const keyboardListOptions = sortableOptions({
+    items: () => inferredItems,
+    onItemsChange: (next) => {
+      expectTypeOf(next).toEqualTypeOf<Item[]>();
+      inferredItems = next;
+    },
+  });
+  expectTypeOf(keyboardListOptions).toEqualTypeOf<
+    SortableSingleOptions<Item>
+  >();
+  const keyboardStrategy = sortableKeyboard({
+    ...keyboardListOptions,
+    axis: 'y',
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<string>();
       return listId === 'archive';
     },
   });
+  expectTypeOf(keyboardStrategy).toEqualTypeOf<SortableKeyboard>();
+  // @ts-expect-error list options are required
+  sortableKeyboard();
   // @ts-expect-error disabled must be a predicate, not a boolean
-  createSortableKeyboard({ disabled: true });
+  sortableKeyboard({ ...keyboardListOptions, disabled: true });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
-  // the returned entities stay attachable. The `keyboard` strategy is
-  // accepted regardless of the context's installed plugins; it is only
-  // acted on when `keyboardSensor({ navigation })` is installed.
-  let inferredItems: Item[] = [];
+  // the returned entities stay attachable.
   const keyboardDnd = createDnd({
     resolveTarget,
     platform,
     itemType: itemType<Item>(),
-    plugins: [keyboardSensor({ navigation: keyboardStrategy })],
+    plugins: [
+      keyboardStrategy.plugin,
+      keyboardSensor({ navigation: keyboardStrategy.navigation }),
+    ],
   });
-  const inferredSortable = createSortableList(keyboardDnd, {
-    items: () => inferredItems,
-    onItemsChange: (next) => {
-      inferredItems = next;
-    },
+  const inferredSortable = createSortableList(keyboardDnd, keyboardListOptions);
+  createSortableList(keyboardDnd, {
+    ...keyboardListOptions,
+    // @ts-expect-error keyboard is installed as a plugin, not a preset option
     keyboard: keyboardStrategy,
   });
-  createSortableList(keyboardDnd, {
-    items: () => inferredItems,
-    onItemsChange: (next) => {
-      inferredItems = next;
-    },
-    keyboard: createSortableKeyboard(),
+
+  const sticky = stickyTargets(keyboardListOptions);
+  const dropOut = removeOnDropOut(keyboardListOptions);
+  expectTypeOf(sticky).toEqualTypeOf<StickyRecipe>();
+  expectTypeOf(dropOut).toEqualTypeOf<DropOutRecipe>();
+  createDnd({
+    resolveTarget: dropOut.resolveTarget(sticky.resolveTarget(resolveTarget)),
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [dropOut.plugin],
   });
-  createSortableList(keyboardDnd, {
-    items: () => inferredItems,
-    onItemsChange: (next) => {
-      inferredItems = next;
-    },
-    // @ts-expect-error keyboard must be a keyboard strategy instance
-    keyboard: false,
-  });
-  createSortableList(pinned, {
-    items: () => inferredItems,
-    onItemsChange: (next) => {
-      inferredItems = next;
-    },
-    keyboard: keyboardStrategy,
-    sticky: stickyTargets(),
-    dropOut: removeOnDropOut(),
-  });
-  createSortableLists(pinned, {
-    lists: () => ({ items: inferredItems }),
+  createSortableList(pinned, keyboardListOptions);
+
+  let keyboardLists: Record<'left' | 'right', Item[]> = {
+    left: [],
+    right: [],
+  };
+  const multiListOptions = sortableOptions({
+    lists: () => keyboardLists,
     onListsChange: (next) => {
-      inferredItems = next.items;
+      expectTypeOf(next).toEqualTypeOf<Record<'left' | 'right', Item[]>>();
+      keyboardLists = next;
     },
-    keyboard: keyboardStrategy,
   });
+  expectTypeOf(multiListOptions).toEqualTypeOf<
+    SortableMultiOptions<Record<'left' | 'right', Item[]>>
+  >();
+  sortableKeyboard(multiListOptions);
+  stickyTargets(multiListOptions);
+  removeOnDropOut(multiListOptions);
+  createSortableLists(pinned, multiListOptions);
+
   drag(inferredSortable.item(sampleItem).draggable);
   drop(inferredSortable.item(sampleItem).droppable);
 

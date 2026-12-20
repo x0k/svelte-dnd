@@ -27,7 +27,7 @@
     selectionLock,
     touchPointer,
   } from '#lib/plugins/pointer-sensor/index.js';
-  import { createSortableLists } from '#lib/sortable.js';
+  import { createSortableLists } from '#lib/sortable/index.js';
 
   import canvasRenderer, {
     capturePointer,

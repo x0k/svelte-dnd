@@ -31,8 +31,9 @@
   } from '#lib/plugins/pointer-sensor/index.js';
   import {
     createSortableLists,
-    createSortableKeyboard,
-  } from '#lib/sortable.js';
+    sortableKeyboard,
+    sortableOptions,
+  } from '#lib/sortable/index.js';
 
   interface Item {
     id: string;
@@ -47,31 +48,6 @@
   ];
 
   const platform = { ...domPlatform, layoutRectOf };
-  const keyboard = createSortableKeyboard();
-  const dnd = createDnd({
-    resolveTarget,
-    itemType: itemType<Item>(),
-    platform,
-    plugins: [
-      pointerSensor({
-        clickSuppression: clickSuppression(),
-        touch: touchPointer(),
-        lockSelection: selectionLock(),
-      }),
-      dragScroll(),
-      dragScrollWheel(),
-      keyboardSensor({
-        navigation: keyboard,
-        roving: rovingFocus(),
-        announce: keyboardAnnouncements({
-          createAnnouncer: platform.createAnnouncer,
-        }),
-      }),
-      ghost({ prepareClone: prepareGhostClone() }),
-      autoscroll(),
-    ],
-  });
-
   let columns = $state<Record<ColumnId, Item[]>>({
     first: [
       { id: 'item-1', label: 'Alpha' },
@@ -83,16 +59,41 @@
       { id: 'item-5', label: 'Epsilon' },
     ],
   });
-
-  // Multi-list sortable preset: live precise reorder across and within
-  // columns, with per-drag cancel restore handled by the preset.
-  const sortable = createSortableLists(dnd, {
+  const listOptions = sortableOptions({
     lists: () => columns,
     onListsChange: (next) => {
       columns = next;
     },
-    keyboard,
   });
+  const keyboard = sortableKeyboard(listOptions);
+  const dnd = createDnd({
+    resolveTarget,
+    itemType: itemType<Item>(),
+    platform,
+    plugins: [
+      keyboard.plugin,
+      pointerSensor({
+        clickSuppression: clickSuppression(),
+        touch: touchPointer(),
+        lockSelection: selectionLock(),
+      }),
+      dragScroll(),
+      dragScrollWheel(),
+      keyboardSensor({
+        navigation: keyboard.navigation,
+        roving: rovingFocus(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+      }),
+      ghost({ prepareClone: prepareGhostClone() }),
+      autoscroll(),
+    ],
+  });
+
+  // Multi-list sortable preset: live precise reorder across and within
+  // columns, with per-drag cancel restore handled by the preset.
+  const sortable = createSortableLists(dnd, listOptions);
 
   onDestroy(() => {
     sortable[Symbol.dispose]();

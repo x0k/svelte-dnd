@@ -184,7 +184,7 @@ const ROVING_KEYS = [
  * `tabindex="0"` (the remembered active item, else the first bound item)
  * and the rest `-1`; idle arrows/Home/End move focus between items in the
  * group. Pass it to `keyboardSensor({ roving })` alongside structured
- * navigation such as `createSortableKeyboard()`; omitting it keeps roving tabindex
+ * navigation from a recipe such as `sortableKeyboard`; omitting it keeps roving tabindex
  * code out of the bundle.
  */
 export function rovingFocus(): RovingFocusStrategy {

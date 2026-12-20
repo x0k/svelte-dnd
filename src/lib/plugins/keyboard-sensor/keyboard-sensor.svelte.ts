@@ -42,8 +42,8 @@ import type {
 export interface KeyboardSensorOptions {
   /**
    * Navigation source shared from user space: `pointerNavigation()` for
-   * virtual-pointer movement, or a `createSortableKeyboard()` instance also passed
-   * as the sortable's `keyboard` option.
+   * virtual-pointer movement, or a `sortableKeyboard` recipe also
+   * installed through its `plugin`.
    */
   navigation: KeyboardNavigationSource;
   /**
@@ -107,8 +107,8 @@ export type KeyboardSensorPlugin<O extends KeyboardSensorOptions> = <
  * focused draggable to pick it up, move with arrow keys, press the trigger
  * to drop and Escape to cancel. Movement and position announcements are
  * delegated to the required `navigation` adapter: `pointerNavigation()`
- * moves a virtual pointer (±step, Shift = ×4), while `createSortableKeyboard()`
- * reorders by item index. Optional `roving` (`rovingFocus()`) supplies
+ * moves a virtual pointer (±step, Shift = ×4), while `sortableKeyboard`
+ * is a recipe that reorders by item index. Optional `roving` (`rovingFocus()`) supplies
  * roving tabindex groups; optional `announce` (e.g.
  * `keyboardAnnouncements({ createAnnouncer })`) speaks announcements through
  * the strategy-owned announcer. Nested controls keep their own keys through

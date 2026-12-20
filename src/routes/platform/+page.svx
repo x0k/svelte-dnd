@@ -150,12 +150,9 @@ requires.
 | `ghost({ prepareClone })` | Adds `descendantsWithAttribute`, `setAttribute`, `removeAttribute`, `addClasses` |
 | `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
 | `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement` |
-| Sortable presets | `layoutRectOf`; optional `onScroll` clears its layout cache during drags |
+| Sortable presets | `layoutRectOf` |
 
-Conditional entries apply only when that strategy is configured. The sortable
-preset caches measured layout rects and clears the cache on `refreshDrag`,
-list changes, registry changes, and scroll events when the platform provides
-`onScroll`.
+Conditional entries apply only when that strategy is configured.
 
 ## Writing a custom platform
 
