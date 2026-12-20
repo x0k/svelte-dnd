@@ -115,7 +115,8 @@ const sortable = createSortableList(dnd, listConfig);
   resolver targets the source item when a non-canceled release lands outside
   every list's measured bounds and the wrapped resolver returns no target; the
   plugin removes it on drop. Explicit cancel still restores it. The source
-  item's droppable must be attached.
+  item's droppable must be attached. While over the drop-out fallback, a live
+  preview reverts to the origin until a real target is hit again.
 
 A wrapped resolver's target always wins. Wrap `removeOnDropOut` closest to the
 base resolver and `stickyTargets` outside it so drop-out beats sticky

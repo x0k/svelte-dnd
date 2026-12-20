@@ -2124,6 +2124,8 @@ describe('sortable (remove on drop out)', () => {
     expect(ids(items)).toEqual(['b', 'c', 'a']);
     moveDrag(dnd, 1, { x: 500, y: 500 });
     expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
+    // Drop-out is not a real target: revert the live preview to the origin.
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['b', 'c']);
     expect(finishes).toEqual(['drop']);

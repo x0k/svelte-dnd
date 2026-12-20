@@ -408,7 +408,12 @@ function createSortableCore<
     }
   });
   const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
-    if (!live || targetId !== undefined || op.kind !== 'pointer') {
+    if (!live || op.kind !== 'pointer') {
+      return;
+    }
+    // No real target, or the source item's own droppable used as a
+    // drop-out fallback: revert the live preview to the original slot.
+    if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
       return;
     }
     const origin = origins.get(op.pointerId);
