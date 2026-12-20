@@ -518,12 +518,14 @@ export function updateShape<T, Plat extends AnyPlatform>(
 
 // ── Accessors ──
 
+/** The source entity of an operation. */
 export function sourceOf<Data, Plat extends AnyPlatform>(
   op: DragOperation<Data, Plat>
 ): Draggable<Data, Data, Plat> | undefined {
   return asOperation(op).owner.draggables.get(op.sourceId);
 }
 
+/** The current target entity of an operation. */
 export function targetOf<Data, Plat extends AnyPlatform>(
   op: DragOperation<Data, Plat>
 ): Droppable<Data, Data, Plat> | undefined {
@@ -533,6 +535,7 @@ export function targetOf<Data, Plat extends AnyPlatform>(
     : undefined;
 }
 
+/** The current target id, or `undefined`. */
 export function targetIdOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): string | undefined {
@@ -549,6 +552,7 @@ export function currentPointOf<T, Plat extends AnyPlatform>(
   return asOperation(op).state.current;
 }
 
+/** Snapshot of `{ initial, current }` points. */
 export function positionOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): PositionSnapshot {
@@ -559,6 +563,7 @@ export function positionOf<T, Plat extends AnyPlatform>(
   };
 }
 
+/** Snapshot of `{ x, y }` movement from the initial point. */
 export function deltaOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Point {
@@ -569,6 +574,7 @@ export function deltaOf<T, Plat extends AnyPlatform>(
   };
 }
 
+/** Snapshot of the dragged shape rect. */
 export function shapeOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Shape {

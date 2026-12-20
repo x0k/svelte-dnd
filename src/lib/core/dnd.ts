@@ -20,36 +20,47 @@ import { DndRuntime } from './runtime.ts';
 // ── Events ──
 
 export interface DndEventMap<Data, Plat extends AnyPlatform> {
+  /** `{ op, preventDefault }` before registration. Call `preventDefault()` to veto the drag start. */
   beforeStart: { op: DragOperation<Data, Plat>; preventDefault(): void };
+  /** `{ op }` after the operation is registered. */
   start: { op: DragOperation<Data, Plat> };
+  /** `{ op, event? }` after modifiers, before target hooks. */
   move: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  /** `{ op, targetId }` when the resolved target changes. */
   over: { op: DragOperation<Data, Plat>; targetId: string | undefined };
+  /** `{ op, preventDefault }` before drop delivery. Call `preventDefault()` to downgrade to a cancel. */
   beforeDrop: { op: DragOperation<Data, Plat>; preventDefault(): void };
+  /**
+   * `{ op, data, event? }` after a drop is accepted. `data` is the live
+   * payload from the source's `data()`.
+   */
   drop: {
     op: DragOperation<Data, Plat>;
     data: Data;
     event?: NativeEvent;
   };
+  /** `{ op, event? }` when a drag is canceled. */
   cancel: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  /** `{ op, reason: 'drop' | 'cancel', event? }` once the operation has ended. */
   finish: {
     op: DragOperation<Data, Plat>;
     reason: StopReason;
     event?: NativeEvent;
   };
   /**
-   * Geometry may have changed under an active operation, before
-   * `refreshDrag` or drop-time target re-resolution.
+   * `{ op, event? }` before `refreshDrag` and before drop-time target
+   * re-resolution.
    */
   layoutChange: { op: DragOperation<Data, Plat>; event?: NativeEvent };
   /**
-   * A draggable attached or detached. Only one node is expected to be
-   * live per entity id: binding a descriptor for an existing id on
-   * another node replaces the previous registration and emits
+   * `{ entity, added }` when a draggable attaches or detaches. Only one node
+   * is expected to be live per entity id: binding a descriptor for an
+   * existing id on another node replaces the previous registration and emits
    * `added: true` for the new entity without an `added: false` for the
    * replaced one; track entries by id, not entity identity.
    */
   draggable: { entity: Draggable<Data, Data, Plat>; added: boolean };
-  /** A droppable attached or detached. */
+  /** `{ entity, added }` when a droppable attaches or detaches. */
   droppable: { entity: Droppable<Data, Data, Plat>; added: boolean };
 }
 
@@ -149,14 +160,14 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
    */
   resolveTarget: TargetResolver<Data, Plat>;
   /**
-   * Type-only carrier for `Data` (see {@linkcode itemType}): pass
+   * Type-only carrier for `Data` (see `itemType`): pass
    * `itemType: itemType<Item>()` to pin the payload type while the
    * platform type is inferred. Never invoked.
    */
   itemType?: (item: Data) => void;
-  /** Plugins installed on this context (in order). */
+  /** Plugins installed on this context, in order. @default [] */
   plugins?: DndPlugin<Data, Plat>[];
-  /** Context-level modifiers, applied to every move before collision. */
+  /** Context-level move modifiers, applied before each draggable's own modifiers. @default [] */
   modifiers?: DragModifier[];
 }
 
@@ -203,6 +214,7 @@ export function platformOf<Data, Plat extends AnyPlatform>(
   return asRuntime(dnd).platform;
 }
 
+/** Reactive map of active operations by `PointerId`. */
 export function operations<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<PointerId, DragOperation<Data, Plat>> {
@@ -216,18 +228,21 @@ export function operation<Data, Plat extends AnyPlatform>(
   return asRuntime(dnd).operations.values().next().value;
 }
 
+/** Reactive `'idle'` or `'dragging'`. */
 export function status<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): DragStatus {
   return asRuntime(dnd).operations.size > 0 ? 'dragging' : 'idle';
 }
 
+/** Reactive map of registered draggables by id. */
 export function draggables<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<string, Draggable<Data, Data, Plat>> {
   return asRuntime(dnd).draggables;
 }
 
+/** Reactive map of registered droppables by id. */
 export function droppables<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
 ): ReadonlyMap<string, Droppable<Data, Data, Plat>> {
@@ -237,7 +252,7 @@ export function droppables<Data, Plat extends AnyPlatform>(
 /**
  * Plain-data snapshot of a context (disposed flag, active operations with
  * target/points, registered entity ids), for logging and tests — the
- * opaque records themselves are deliberately uninspectable.
+ * opaque records themselves are deliberately not exposed.
  */
 export function inspectDnd<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>
@@ -264,6 +279,7 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
 
 // ── Monitor ──
 
+/** Subscribes to monitor and registry events; returns an unsubscribe function. */
 export function subscribe<
   K extends DndEventType,
   Data,

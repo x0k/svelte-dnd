@@ -64,13 +64,7 @@ Create one config with `sortableConfig()` and pass that same object to the
 sortable preset and every recipe. List state and shared options such as `axis`
 then have one source of truth instead of being repeated per factory.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `items` / `onItemsChange` | required for single list | Read the current items and write the next array. |
-| `lists` / `onListsChange` | required for `createSortableLists` | Read and write a record of list id to items. |
-| `axis` | `'y'` | Layout axis shared by pointer midpoint placement and keyboard navigation: `'x'` or `'y'`. |
-| `live` | `true` | Reorder pointer drags while dragging. Set `false` to commit pointer reorders only on drop. Keyboard moves apply immediately. |
-| `disabled` | none | Disable keyboard pickup for selected lists; disabled lists can still receive drops. The list id is `''` in single-list mode. |
+<!-- gen:options SortableSingleOptions, SortableMultiOptions, SortableCommonOptions, SortableKeyboardOptions -->
 
 ### Sticky targets and drop-out
 
