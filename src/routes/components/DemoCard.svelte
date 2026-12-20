@@ -38,7 +38,7 @@
       </a>
     {/if}
   </div>
-  <div class="px-4 py-6">
+  <div class="px-3 py-4 sm:px-4 sm:py-6">
     {@render children()}
   </div>
   {#if code}

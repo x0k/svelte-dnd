@@ -16,8 +16,6 @@ tree-shakeable modules.
 npm install @x0k/svelte-dnd
 ```
 
-Requires Svelte 5.
-
 ## Quick start
 
 A sortable list with pointer dragging and a ghost preview:

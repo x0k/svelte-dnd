@@ -61,3 +61,16 @@
 .prose :where(h2, h3, h4) {
   scroll-margin-top: 5rem;
 }
+
+/* Mobile overflow handling for generated docs tables/code. */
+@media (width < 40rem) {
+  .prose table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .prose :not(pre) > code {
+    overflow-wrap: anywhere;
+  }
+}

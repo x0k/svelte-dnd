@@ -406,7 +406,7 @@
 
 <div
   bind:this={container}
-  class="relative w-full max-w-40 min-w-0 transition-[max-width] duration-150 focus-within:max-w-56 sm:max-w-52 sm:focus-within:max-w-72"
+  class="relative w-full min-w-0 transition-[max-width] duration-150 sm:max-w-52 sm:focus-within:max-w-72"
   onfocusout={handleFocusOut}
 >
   <input
@@ -423,7 +423,7 @@
     aria-autocomplete="list"
     autocomplete="off"
     spellcheck={false}
-    class="h-9 w-full min-w-0 rounded-md border border-neutral-200 bg-white px-3 pr-12 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100 dark:focus:border-neutral-600"
+    class="h-9 w-full min-w-0 rounded-md border border-neutral-200 bg-white px-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none sm:pr-12 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100 dark:focus:border-neutral-600"
     onfocus={handleFocus}
     oninput={handleInput}
     onkeydown={handleKeydown}
@@ -440,7 +440,7 @@
       id={LISTBOX_ID}
       role="listbox"
       aria-label="Search results"
-      class="absolute top-full left-1/2 z-20 mt-2 max-h-96 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 overflow-y-auto rounded-md border border-neutral-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+      class="absolute top-full left-1/2 z-20 mt-2 max-h-96 w-[min(24rem,calc(100vw_-_2rem))] -translate-x-1/2 overflow-y-auto rounded-md border border-neutral-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
     >
       {#if showLoading}
         <div class="px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">

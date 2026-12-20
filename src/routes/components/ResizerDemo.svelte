@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
 
   import {
     createDnd,
@@ -32,9 +32,16 @@
 
   let paneWidth = $state(320);
   let startWidth = 320;
+  let container: HTMLDivElement | undefined = $state();
 
+  // Keep the left pane inside the card: the resizer takes 12px and the
+  // right pane needs roughly 100px to stay legible.
   function clampWidth(value: number): number {
-    return Math.min(640, Math.max(120, value));
+    const maxWidth = Math.min(
+      640,
+      Math.max(120, (container?.clientWidth ?? 640) - 12 - 100)
+    );
+    return Math.min(maxWidth, Math.max(120, value));
   }
 
   const resizer = createDraggable(resizerDnd, {
@@ -47,6 +54,22 @@
     },
   });
 
+  onMount(() => {
+    if (!container) return;
+    // Desktop keeps 320px; narrow cards start at half of the available
+    // width instead of overflowing.
+    paneWidth = clampWidth(
+      Math.min(320, Math.round((container.clientWidth - 12) / 2))
+    );
+    startWidth = paneWidth;
+
+    const observer = new ResizeObserver(() => {
+      paneWidth = clampWidth(paneWidth);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  });
+
   onDestroy(() => {
     resizerDnd[Symbol.dispose]();
   });
@@ -57,6 +80,7 @@
 </p>
 
 <div
+  bind:this={container}
   class="flex h-[180px] overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
 >
   <div
@@ -70,5 +94,9 @@
     aria-hidden="true"
     {@attach drag(resizer)}
   ></div>
-  <div class="flex-1 bg-neutral-50 p-4 dark:bg-neutral-900">Right pane</div>
+  <div
+    class="min-w-0 flex-1 overflow-hidden bg-neutral-50 p-4 dark:bg-neutral-900"
+  >
+    Right pane
+  </div>
 </div>

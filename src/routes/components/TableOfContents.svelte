@@ -112,7 +112,7 @@
 </script>
 
 <aside
-  class="hidden xl:sticky xl:top-20 xl:block xl:max-h-[calc(100vh-5rem)] xl:self-start xl:overflow-y-auto"
+  class="hidden xl:sticky xl:top-[calc(6rem_+_1px)] xl:block xl:max-h-[calc(100vh_-_6rem_-_1px)] xl:self-start xl:overflow-y-auto"
 >
   {#if headings.length > 0}
     <nav aria-label="On this page">

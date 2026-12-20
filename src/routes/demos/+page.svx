@@ -51,7 +51,7 @@ Three live examples, each with a link to its source:
     {@html canvasDemo.content}
   {/snippet}
   <canvas
-    class="block h-[360px] w-full touch-none rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950"
+    class="block h-[300px] w-full touch-none sm:h-[360px] rounded-lg border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950"
     width="680"
     height="360"
   >

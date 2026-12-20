@@ -30,7 +30,7 @@
     { href: '/api', label: 'API reference' },
     { href: '/platform', label: 'Platform' },
     { href: '/plugins', label: 'Plugins & modifiers' },
-    { href: '/sortable', label: 'Sortable' },
+    { href: '/sortable', label: 'Sortable preset' },
     { href: '/collision-targeting', label: 'Collision & targeting' },
     { href: '/patterns', label: 'Patterns' },
     { href: '/changelog', label: 'Changelog' },
@@ -39,6 +39,8 @@
   function isActive(href: (typeof links)[number]['href']): boolean {
     return page.route.id === href;
   }
+
+  let menuOpen = $state(false);
 
   // The inline script in app.html applies the persisted/system theme
   // to <html> before first paint; mirror it here for the toggle icon.
@@ -68,19 +70,84 @@
   ></script>
 </svelte:head>
 
+{#snippet navLinks()}
+  {#each links as link (link.href)}
+    <a
+      href={resolve(link.href)}
+      aria-current={isActive(link.href) ? 'page' : undefined}
+      class={[
+        'rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors',
+        isActive(link.href)
+          ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100'
+          : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-100',
+      ]}
+      onclick={() => (menuOpen = false)}
+    >
+      {link.label}
+    </a>
+  {/each}
+{/snippet}
+
 <header
   class="sticky top-0 z-10 border-b border-neutral-200 bg-white/90 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/90"
 >
   <div
-    class="mx-auto flex h-14 w-full max-w-[1400px] items-center justify-between gap-4 px-4"
+    class="mx-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:h-14 sm:flex-nowrap sm:gap-4 sm:py-0"
   >
-    <a
-      href={resolve('/')}
-      class="shrink-0 font-semibold text-neutral-900 dark:text-neutral-100"
+    <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+      <button
+        type="button"
+        onclick={() => (menuOpen = !menuOpen)}
+        aria-label={menuOpen
+          ? 'Close documentation menu'
+          : 'Open documentation menu'}
+        aria-expanded={menuOpen}
+        aria-controls="mobile-docs-nav"
+        class="shrink-0 rounded-md p-2 text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 xl:hidden dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+      >
+        {#if menuOpen}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-5 w-5"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        {:else}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-5 w-5"
+            aria-hidden="true"
+          >
+            <path d="M4 6h16" />
+            <path d="M4 12h16" />
+            <path d="M4 18h16" />
+          </svg>
+        {/if}
+      </button>
+      <a
+        href={resolve('/')}
+        class="shrink-0 font-semibold text-neutral-900 dark:text-neutral-100"
+      >
+        @x0k/svelte-dnd
+      </a>
+    </div>
+    <div
+      class="order-last flex w-full min-w-0 justify-center sm:order-none sm:w-auto sm:flex-1"
     >
-      @x0k/svelte-dnd
-    </a>
-    <div class="flex min-w-0 flex-1 justify-center">
       <Search />
     </div>
     <div class="flex shrink-0 items-center gap-1">
@@ -149,36 +216,33 @@
       </button>
     </div>
   </div>
+  {#if menuOpen}
+    <nav
+      id="mobile-docs-nav"
+      aria-label="Documentation"
+      class="absolute inset-x-0 top-full z-20 max-h-[calc(100vh_-_4rem)] overflow-y-auto border-b border-neutral-200 bg-white px-4 py-3 shadow-lg xl:hidden dark:border-neutral-800 dark:bg-neutral-950"
+    >
+      <div class="mx-auto flex max-w-[1400px] flex-col gap-1">
+        {@render navLinks()}
+      </div>
+    </nav>
+  {/if}
 </header>
 
 <div
-  class="relative mx-auto grid w-full max-w-[1200px] grid-cols-1 gap-8 px-4 py-10 xl:grid-cols-[200px_minmax(0,700px)_200px] xl:justify-center"
+  class="relative mx-auto grid w-full max-w-[1400px] grid-cols-1 gap-5 px-4 py-6 sm:gap-6 sm:py-8 xl:grid-cols-[200px_minmax(0,1fr)_200px] xl:gap-8 xl:py-10"
 >
-  <aside class="min-w-0">
-    <nav
-      aria-label="Documentation"
-      class="flex gap-1 overflow-x-auto xl:sticky xl:top-20 xl:flex-col xl:overflow-visible"
-    >
-      {#each links as link (link.href)}
-        <a
-          href={resolve(link.href)}
-          aria-current={isActive(link.href) ? 'page' : undefined}
-          class={[
-            'rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors',
-            isActive(link.href)
-              ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100'
-              : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-100',
-          ]}
-        >
-          {link.label}
-        </a>
-      {/each}
+  <aside
+    class="hidden min-w-0 xl:sticky xl:top-[calc(6rem_+_1px)] xl:block xl:self-start"
+  >
+    <nav aria-label="Documentation" class="flex flex-col gap-1">
+      {@render navLinks()}
     </nav>
   </aside>
 
   <main
     bind:this={content}
-    class="prose prose-code:before:content-none prose-code:after:content-none dark:prose-invert mx-auto w-full max-w-[700px] min-w-0"
+    class="prose prose-code:before:content-none prose-code:after:content-none dark:prose-invert mx-auto w-full max-w-[800px] min-w-0"
   >
     {@render children()}
   </main>
