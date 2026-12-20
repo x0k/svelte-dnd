@@ -87,14 +87,15 @@ export type Unsubscribe = () => void;
  * `createDnd` plugins position so it can be created before any context
  * exists.
  *
- * Contract: the factory must clean up resources it acquires before
- * throwing (setup failure is fatal — earlier plugins are not rolled back),
- * and the returned cleanup must be idempotent and must not throw. Disposal
- * stops active operations while the context is still alive, marks it
- * disposed, then runs cleanups in plugin order without isolating failures.
+ * Contract: the factory must clean up resources it acquires before throwing
+ * (setup failure is fatal — earlier plugins are not rolled back), and the
+ * returned cleanup must be idempotent. Disposal always marks the context
+ * disposed and clears registrations even if stopping a drag or a cleanup
+ * throws; errors propagate to the caller.
  *
  * Consumer callbacks (`subscribe` handlers and entity hooks) must not
- * throw either; errors propagate to the caller of
+ * throw either. Event dispatch is fail-fast: the first throwing handler
+ * aborts dispatch and propagates to the caller of
  * `startDrag`/`moveDrag`/`stopDrag` (for `startDrag`, recover with
  * `stopDrag` or disposal).
  */
@@ -178,7 +179,6 @@ export function createDnd<Data, Plat extends AnyPlatform>(
   const runtime = new DndRuntime<Data, Plat>(options);
 
   for (const plugin of plugins) {
-    // `DndPlugin` requires a cleanup return; no runtime guard.
     runtime.addCleanup(plugin(runtime));
   }
 

@@ -415,15 +415,21 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
       if (this.#disposed) {
         return;
       }
-      // Stop operations before marking disposed (see `DndPlugin`).
-      for (const pointerId of this.operations.keys()) {
-        stopDragInternal(this, pointerId, { canceled: true });
+      try {
+        // Stop operations before marking disposed (see `DndPlugin`).
+        for (const pointerId of [...this.operations.keys()]) {
+          stopDragInternal(this, pointerId, { canceled: true });
+        }
+      } finally {
+        this.#disposed = true;
+        try {
+          for (const cleanup of this.#cleanups.splice(0)) {
+            cleanup();
+          }
+        } finally {
+          this.clear();
+        }
       }
-      this.#disposed = true;
-      for (const cleanup of this.#cleanups.splice(0)) {
-        cleanup();
-      }
-      this.clear();
     });
   }
 

@@ -3477,6 +3477,90 @@ describe('dnd', () => {
     );
   });
 
+  it('should clear and mark disposed when a cleanup throws', () => {
+    const order: string[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [
+        () => () => {
+          order.push('a');
+          throw new Error('cleanup boom');
+        },
+        () => () => order.push('b'),
+      ],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.append(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    expect(() => dnd[Symbol.dispose]()).toThrow('cleanup boom');
+    expect(order).toEqual(['a']);
+    expect(inspectDnd(dnd).disposed).toBe(true);
+    expect(draggables(dnd).size).toBe(0);
+    expect(() => subscribe(dnd, 'start', () => {})).toThrow(/disposed/);
+
+    // Disposal remains idempotent after a throwing cleanup.
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+  });
+
+  it('should finish disposal when a cancel handler throws', () => {
+    const order: string[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [() => () => order.push('cleanup')],
+    });
+    subscribe(dnd, 'cancel', () => {
+      throw new Error('cancel boom');
+    });
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'missing',
+      point: { x: 0, y: 0 },
+      shape: { left: 0, top: 0, width: 10, height: 10 },
+    });
+
+    expect(() => dnd[Symbol.dispose]()).toThrow('cancel boom');
+    expect(status(dnd)).toBe('idle');
+    expect(order).toEqual(['cleanup']);
+    expect(inspectDnd(dnd).disposed).toBe(true);
+  });
+
+  it('should keep event dispatch fail-fast', () => {
+    const seen: string[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [],
+    });
+    subscribe(dnd, 'start', () => {
+      seen.push('first');
+      throw new Error('handler boom');
+    });
+    subscribe(dnd, 'start', () => seen.push('second'));
+
+    expect(() =>
+      startDrag(dnd, {
+        pointerId: 1,
+        kind: 'pointer',
+        sourceId: 'missing',
+        point: { x: 0, y: 0 },
+        shape: { left: 0, top: 0, width: 10, height: 10 },
+      })
+    ).toThrow('handler boom');
+    expect(seen).toEqual(['first']);
+
+    dnd[Symbol.dispose]();
+  });
+
   it('should not register a drag when a beforeStart handler throws', () => {
     // `beforeStart` is emitted before registration, so a throw there
     // propagates with nothing to clean up. (Throws from `start`/`onStart`

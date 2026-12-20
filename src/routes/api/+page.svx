@@ -240,7 +240,10 @@ cleanups. Errors propagate to the caller of `startDrag`, `moveDrag`, or
   `start` subscriber or `onStart`), recover with `stopDrag` or dispose the
   context.
 
-Plugin factories must clean up anything they acquired before throwing, and
-returned cleanups must be idempotent and not throw. During disposal, active
-drags are canceled first, then plugin cleanups run in plugin order. A throwing
-cleanup stops the remaining teardown.
+Plugin factories must clean up anything they acquired before throwing (setup
+failure is fatal; earlier plugins are not rolled back). Returned cleanups must
+be idempotent. Disposal cancels active drags, then runs plugin cleanups and
+clears registrations; it still marks the context disposed and clears
+registrations if stopping a drag or a cleanup throws. Errors propagate. Event
+dispatch is fail-fast: the first throwing subscriber aborts dispatch and
+propagates.
