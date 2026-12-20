@@ -62,13 +62,13 @@ import {
   createSortableList,
   createSortableLists,
   removeOnDropOut,
+  sortableConfig,
   sortableKeyboard,
-  sortableOptions,
   stickyTargets,
   type DropOutRecipe,
   type SortableKeyboard,
-  type SortableMultiOptions,
-  type SortableSingleOptions,
+  type SortableMultiConfig,
+  type SortableSingleConfig,
   type StickyRecipe,
 } from './sortable/index.ts';
 
@@ -334,34 +334,43 @@ test('createDnd type inference', () => {
     KeyGesture<HTMLElement>['target']
   >().toEqualTypeOf<HTMLElement | null>();
 
-  // Sortable keyboard navigation is an opt-in recipe created with the same
-  // list options as the sortable preset. Install `plugin` before
-  // `keyboardSensor({ navigation: keyboard.navigation })`; options disable
-  // pickup per list.
+  // Sortable presets and recipes share one config created by
+  // `sortableConfig()`, so list state and options such as `axis` have a
+  // single source of truth. Install `keyboard.plugin` before
+  // `keyboardSensor({ navigation: keyboard.navigation })`.
   let inferredItems: Item[] = [];
-  const keyboardListOptions = sortableOptions({
+  const keyboardListConfig = sortableConfig({
     items: () => inferredItems,
     onItemsChange: (next) => {
       expectTypeOf(next).toEqualTypeOf<Item[]>();
       inferredItems = next;
     },
-  });
-  expectTypeOf(keyboardListOptions).toEqualTypeOf<
-    SortableSingleOptions<Item>
-  >();
-  const keyboardStrategy = sortableKeyboard({
-    ...keyboardListOptions,
     axis: 'y',
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<string>();
       return listId === 'archive';
     },
   });
+  expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig>();
+  // @ts-expect-error configs must be created by sortableConfig()
+  const manualConfig: SortableSingleConfig = {
+    kind: 'single',
+    axis: 'y',
+    live: true,
+  };
+  void manualConfig;
+  const keyboardStrategy = sortableKeyboard(keyboardListConfig);
   expectTypeOf(keyboardStrategy).toEqualTypeOf<SortableKeyboard>();
-  // @ts-expect-error list options are required
+  // @ts-expect-error a sortable config is required
   sortableKeyboard();
-  // @ts-expect-error disabled must be a predicate, not a boolean
-  sortableKeyboard({ ...keyboardListOptions, disabled: true });
+  sortableConfig({
+    items: () => inferredItems,
+    onItemsChange: () => {},
+    // @ts-expect-error disabled must be a predicate, not a boolean
+    disabled: true,
+  });
+  // @ts-expect-error raw list options are not a sortable config
+  sortableKeyboard({ items: () => inferredItems, onItemsChange: () => {} });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
   // the returned entities stay attachable.
@@ -374,15 +383,15 @@ test('createDnd type inference', () => {
       keyboardSensor({ navigation: keyboardStrategy.navigation }),
     ],
   });
-  const inferredSortable = createSortableList(keyboardDnd, keyboardListOptions);
+  const inferredSortable = createSortableList(keyboardDnd, keyboardListConfig);
   createSortableList(keyboardDnd, {
-    ...keyboardListOptions,
+    ...keyboardListConfig,
     // @ts-expect-error keyboard is installed as a plugin, not a preset option
     keyboard: keyboardStrategy,
   });
 
-  const sticky = stickyTargets(keyboardListOptions);
-  const dropOut = removeOnDropOut(keyboardListOptions);
+  const sticky = stickyTargets(keyboardListConfig);
+  const dropOut = removeOnDropOut(keyboardListConfig);
   expectTypeOf(sticky).toEqualTypeOf<StickyRecipe>();
   expectTypeOf(dropOut).toEqualTypeOf<DropOutRecipe>();
   createDnd({
@@ -391,26 +400,28 @@ test('createDnd type inference', () => {
     itemType: itemType<Item>(),
     plugins: [dropOut.plugin],
   });
-  createSortableList(pinned, keyboardListOptions);
+  createSortableList(pinned, keyboardListConfig);
 
   let keyboardLists: Record<'left' | 'right', Item[]> = {
     left: [],
     right: [],
   };
-  const multiListOptions = sortableOptions({
+  const multiListConfig = sortableConfig({
     lists: () => keyboardLists,
     onListsChange: (next) => {
       expectTypeOf(next).toEqualTypeOf<Record<'left' | 'right', Item[]>>();
       keyboardLists = next;
     },
   });
-  expectTypeOf(multiListOptions).toEqualTypeOf<
-    SortableMultiOptions<Record<'left' | 'right', Item[]>>
-  >();
-  sortableKeyboard(multiListOptions);
-  stickyTargets(multiListOptions);
-  removeOnDropOut(multiListOptions);
-  createSortableLists(pinned, multiListOptions);
+  expectTypeOf(multiListConfig).toEqualTypeOf<SortableMultiConfig>();
+  sortableKeyboard(multiListConfig);
+  stickyTargets(multiListConfig);
+  removeOnDropOut(multiListConfig);
+  createSortableLists(pinned, multiListConfig);
+  // @ts-expect-error single-list config cannot configure a multi-list preset
+  createSortableLists(pinned, keyboardListConfig);
+  // @ts-expect-error multi-list config cannot configure a single-list preset
+  createSortableList(pinned, multiListConfig);
 
   drag(inferredSortable.item(sampleItem).draggable);
   drop(inferredSortable.item(sampleItem).droppable);
@@ -429,12 +440,15 @@ test('createDnd type inference', () => {
     itemType: itemType<Item>(),
   });
   let cherryItems: Item[] = [];
-  createSortableList(cherryPicked, {
-    items: () => cherryItems,
-    onItemsChange: (next) => {
-      cherryItems = next;
-    },
-  });
+  createSortableList(
+    cherryPicked,
+    sortableConfig({
+      items: () => cherryItems,
+      onItemsChange: (next) => {
+        cherryItems = next;
+      },
+    })
+  );
   // Entities read from the properly-typed context are typed as such.
   expectTypeOf(droppables(cherryPicked).get('x')).toExtend<
     Droppable<Item, Item, typeof cherryPlatform> | undefined
@@ -817,12 +831,15 @@ test('createDnd type inference', () => {
   // Multi-list: the lists record shape is inferred from `lists()`, so
   // `onListsChange` needs no cast to assign back to typed state.
   let columns: Record<'first' | 'second', Item[]> = { first: [], second: [] };
-  createSortableLists(cherryPicked, {
-    lists: () => columns,
-    onListsChange: (next) => {
-      columns = next;
-    },
-  });
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => columns,
+      onListsChange: (next) => {
+        columns = next;
+      },
+    })
+  );
 
   // Heterogeneous lists: each list keeps its own item type in
   // `onListsChange` (no widening to the union of all item types).
@@ -833,12 +850,15 @@ test('createDnd type inference', () => {
     platform,
     itemType: itemType<AItem | BItem>(),
   });
-  createSortableLists(heteroDnd, {
-    lists: () => hetero,
-    onListsChange: (next) => {
-      hetero = next;
-    },
-  });
+  createSortableLists(
+    heteroDnd,
+    sortableConfig({
+      lists: () => hetero,
+      onListsChange: (next) => {
+        hetero = next;
+      },
+    })
+  );
 });
 
 test('drop data typing follows payload optionality', () => {

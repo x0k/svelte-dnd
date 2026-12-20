@@ -31,8 +31,8 @@
   } from '#lib/plugins/pointer-sensor/index.js';
   import {
     createSortableLists,
+    sortableConfig,
     sortableKeyboard,
-    sortableOptions,
   } from '#lib/sortable/index.js';
 
   interface Item {
@@ -59,13 +59,13 @@
       { id: 'item-5', label: 'Epsilon' },
     ],
   });
-  const listOptions = sortableOptions({
+  const listConfig = sortableConfig({
     lists: () => columns,
     onListsChange: (next) => {
       columns = next;
     },
   });
-  const keyboard = sortableKeyboard(listOptions);
+  const keyboard = sortableKeyboard(listConfig);
   const dnd = createDnd({
     resolveTarget,
     itemType: itemType<Item>(),
@@ -93,7 +93,7 @@
 
   // Multi-list sortable preset: live precise reorder across and within
   // columns, with per-drag cancel restore handled by the preset.
-  const sortable = createSortableLists(dnd, listOptions);
+  const sortable = createSortableLists(dnd, listConfig);
 
   onDestroy(() => {
     sortable[Symbol.dispose]();

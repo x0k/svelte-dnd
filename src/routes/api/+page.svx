@@ -25,7 +25,7 @@ adapters on [Platform]({resolve('/platform')}).
 | `@x0k/svelte-dnd/plugins/drag-scroll` | `dragScroll` |
 | `@x0k/svelte-dnd/plugins/drag-scroll-wheel` | `dragScrollWheel` |
 | `@x0k/svelte-dnd/plugins/drag-state` | `dragState` |
-| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableOptions`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
+| `@x0k/svelte-dnd/sortable` | `createSortableList`, `createSortableLists`, `sortableConfig`, `stickyTargets`, `removeOnDropOut`, `sortableKeyboard` |
 | `@x0k/svelte-dnd/lib/collision` | `rectContains`, `rectIntersection`, `closestCenter`, `midpoint`, `insertionIndex` |
 | `@x0k/svelte-dnd/lib/modifiers` | `restrictToAxis`, `snapToGrid`, `restrictToBounds` |
 | `@x0k/svelte-dnd/lib/list` | `moveItem`, `insertItem`, `removeItem` |

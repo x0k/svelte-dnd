@@ -182,20 +182,20 @@ import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
   createSortableList,
   removeOnDropOut,
-  sortableOptions,
+  sortableConfig,
   stickyTargets,
 } from '@x0k/svelte-dnd/sortable';
 
 const platform = { ...domPlatform, layoutRectOf };
 
-const listOptions = sortableOptions({
+const listConfig = sortableConfig({
   items: () => items,
   onItemsChange: (next) => {
     items = next;
   },
 });
-const sticky = stickyTargets(listOptions);
-const dropOut = removeOnDropOut(listOptions);
+const sticky = stickyTargets(listConfig);
+const dropOut = removeOnDropOut(listConfig);
 
 const dnd = createDnd({
   platform,
@@ -205,7 +205,7 @@ const dnd = createDnd({
   modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
 });
 
-const sortable = createSortableList(dnd, listOptions);
+const sortable = createSortableList(dnd, listConfig);
 ```
 
 ## CSS drag state

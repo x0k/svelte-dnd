@@ -35,36 +35,14 @@ import {
   locateItem,
   itemDroppableId,
   listDroppableId,
-  SINGLE_LIST,
   type Located,
 } from './ids.ts';
-
-export interface SortableSingleOptions<Item> {
-  /** Single-list mode: the current items, read on every move. */
-  items: () => readonly Item[];
-  /** Called with the next items array on every (live) reorder. */
-  onItemsChange: (items: Item[]) => void;
-}
-
-/** The shape of a multi-list record: list id -> identified items. */
-export type SortableListsRecord = Readonly<
-  Record<string, readonly Identified<string>[]>
->;
-
-/** The item type carried by a lists record (see `SortableMultiOptions`). */
-export type ItemOfLists<Lists extends SortableListsRecord> =
-  Lists[keyof Lists][number];
-
-export interface SortableMultiOptions<Lists extends SortableListsRecord> {
-  /** Multi-list mode: list id -> current items, read on every move. */
-  lists: () => Lists;
-  /**
-   * Called with the next lists record on every (live) reorder, typed per
-   * key from `lists()` so a state variable holding that shape assigns
-   * directly without a cast.
-   */
-  onListsChange: (lists: { [K in keyof Lists]: Lists[K][number][] }) => void;
-}
+import {
+  sortableConfigState,
+  type SortableConfig,
+  type SortableMultiConfig,
+  type SortableSingleConfig,
+} from './state.ts';
 
 /**
  * The platform operations sortable requires: the core `Platform` plus
@@ -72,18 +50,6 @@ export interface SortableMultiOptions<Lists extends SortableListsRecord> {
  */
 export type LayoutPlatform<Plat extends AnyPlatform> = Plat &
   Pick<PlatformCapabilities<PlatformElement<Plat>>, 'layoutRectOf'>;
-
-export interface SortableCommonOptions {
-  /** Scroll axis of the lists. @default 'y' */
-  axis?: 'x' | 'y';
-  /**
-   * Reorder live while dragging (default) or only at drop. Live, the
-   * preview reverts the dragged item to its origin when over no droppable.
-   * A cancel restores only the canceled drag's item, preserving other
-   * concurrent reorders.
-   */
-  live?: boolean;
-}
 
 /**
  * Optional behavior for a sortable item, read lazily on every check so state
@@ -151,32 +117,31 @@ export function createSortableList<
   Plat extends AnyPlatform,
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
-  options: SortableSingleOptions<Item> & SortableCommonOptions
+  config: SortableSingleConfig
 ): SortableList<Item, Plat> {
+  const state = sortableConfigState(config);
   return createSortableCore(
     dnd,
-    () => ({ [SINGLE_LIST]: options.items() }),
-    (lists) => options.onItemsChange([...(lists[SINGLE_LIST] ?? [])]),
-    options
+    config,
+    () => state.readLists() as Record<string, readonly Item[]>,
+    (lists) => state.writeLists(lists)
   );
 }
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
 export function createSortableLists<
-  Lists extends SortableListsRecord,
+  Item extends Identified<string>,
   Plat extends AnyPlatform,
 >(
-  dnd: Dnd<ItemOfLists<Lists>, LayoutPlatform<Plat>>,
-  options: SortableMultiOptions<Lists> & SortableCommonOptions
-): SortableLists<ItemOfLists<Lists>, Plat> {
+  dnd: Dnd<Item, LayoutPlatform<Plat>>,
+  config: SortableMultiConfig
+): SortableLists<Item, Plat> {
+  const state = sortableConfigState(config);
   return createSortableCore(
     dnd,
-    () => options.lists(),
-    (lists) =>
-      options.onListsChange(
-        lists as { [K in keyof Lists]: Lists[K][number][] }
-      ),
-    options
+    config,
+    () => state.readLists() as Record<string, readonly Item[]>,
+    (lists) => state.writeLists(lists)
   );
 }
 
@@ -185,13 +150,13 @@ function createSortableCore<
   Plat extends AnyPlatform,
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
+  config: SortableConfig,
   readLists: () => Record<string, readonly Item[]>,
-  emitLists: (lists: Record<string, readonly Item[]>) => void,
-  common: SortableCommonOptions
+  emitLists: (lists: Record<string, readonly Item[]>) => void
 ): SortableLists<Item, Plat> {
   type El = PlatformElement<Plat>;
-  const axis = $derived(common.axis ?? 'y');
-  const live = $derived(common.live ?? true);
+  const axis = $derived(config.axis);
+  const live = $derived(config.live);
 
   // Method call on the platform object (preserves `this` for method-style
   // platforms). Geometry is measured on demand: no layout cache or private

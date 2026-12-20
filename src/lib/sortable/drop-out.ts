@@ -19,20 +19,19 @@ import type { Rect } from '../helpers/collision.ts';
 import type { Identified } from '../helpers/list.ts';
 import { removeItem } from '../helpers/list.ts';
 import { isPointerId, itemDroppableId, listDroppableId } from './ids.ts';
-import type {
-  LayoutPlatform,
-  SortableListsRecord,
-  SortableMultiOptions,
-  SortableSingleOptions,
-} from './preset.svelte.ts';
-import { recipeState, type SortableRecipeOptions } from './state.ts';
+import type { LayoutPlatform } from './preset.svelte.ts';
+import {
+  sortableConfigState,
+  type SortableConfig,
+  type SortableConfigState,
+} from './state.ts';
 
 /** Generic drop-out recipe plugin type (see `DndPlugin`). */
 export type DropOutPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, LayoutPlatform<Plat>>
 ) => Unsubscribe;
 
-/** Drop-out recipe created by `removeOnDropOut(options)`. */
+/** Drop-out recipe created by `removeOnDropOut(config)`. */
 export interface DropOutRecipe {
   /**
    * Wrap a base target resolver so releasing outside every list targets the
@@ -45,22 +44,14 @@ export interface DropOutRecipe {
   readonly plugin: DropOutPlugin;
 }
 
-type RecipeLists = ReturnType<typeof recipeState>;
-
 /**
  * Drop-out recipe: removes the dragged item when a non-canceled pointer
  * release lands outside every list's measured bounds and no real target is
- * hit. Pass the same list options as the sortable preset, wrap the resolver,
- * and install `dropOut.plugin` in the context plugins.
+ * hit. Pass the same `sortableConfig()` as the sortable preset, wrap the
+ * resolver, and install `dropOut.plugin` in the context plugins.
  */
-export function removeOnDropOut<Item extends Identified<string>>(
-  options: SortableSingleOptions<Item>
-): DropOutRecipe;
-export function removeOnDropOut<Lists extends SortableListsRecord>(
-  options: SortableMultiOptions<Lists>
-): DropOutRecipe;
-export function removeOnDropOut(options: SortableRecipeOptions): DropOutRecipe {
-  const state = recipeState(options);
+export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
+  const state = sortableConfigState(config);
 
   function removeSource(sourceId: string): void {
     const lists = state.readLists();
@@ -122,7 +113,7 @@ export function removeOnDropOut(options: SortableRecipeOptions): DropOutRecipe {
 
 function isWithinListBounds<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
-  state: RecipeLists,
+  state: SortableConfigState,
   op: DragOperation<Data, LayoutPlatform<Plat>>
 ): boolean {
   const platform = platformOf(dnd);

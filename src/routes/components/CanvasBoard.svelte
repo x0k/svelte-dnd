@@ -27,7 +27,7 @@
     selectionLock,
     touchPointer,
   } from '#lib/plugins/pointer-sensor/index.js';
-  import { createSortableLists } from '#lib/sortable/index.js';
+  import { createSortableLists, sortableConfig } from '#lib/sortable/index.js';
 
   import canvasRenderer, {
     capturePointer,
@@ -121,12 +121,15 @@
     ],
   });
 
-  const sortable = createSortableLists(dnd, {
-    lists: () => columns,
-    onListsChange: (next) => {
-      columns = next;
-    },
-  });
+  const sortable = createSortableLists(
+    dnd,
+    sortableConfig({
+      lists: () => columns,
+      onListsChange: (next) => {
+        columns = next;
+      },
+    })
+  );
 
   onDestroy(() => {
     sortable[Symbol.dispose]();

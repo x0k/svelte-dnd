@@ -34,6 +34,7 @@ import {
 import {
   createSortableList,
   createSortableLists,
+  sortableConfig,
   removeOnDropOut,
   sortableKeyboard,
   stickyTargets,
@@ -75,13 +76,16 @@ describe('sortable (single list)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-        changes.push(ids(next).join(','));
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+          changes.push(ids(next).join(','));
+        },
+      })
+    );
 
     const cleanups: (() => void)[] = [];
     const draggablesById = new Map<
@@ -164,12 +168,15 @@ describe('sortable (multi list)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableLists(dnd, {
-      lists: () => lists,
-      onListsChange: (next) => {
-        lists = next;
-      },
-    });
+    const sortable = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => lists,
+        onListsChange: (next) => {
+          lists = next;
+        },
+      })
+    );
 
     const cleanups: (() => void)[] = [];
     const containers: Record<string, HTMLElement> = {};
@@ -260,12 +267,12 @@ describe('sortable (multi list)', () => {
 describe('sortable keyboard navigation', () => {
   it('reorders by index with arrows and Home/End, drops, cancels and announces positions', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -352,10 +359,10 @@ describe('sortable keyboard navigation', () => {
 
   it('leaves items individually tabbable and ignores idle arrows without rovingFocus', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: () => {},
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -401,10 +408,10 @@ describe('sortable keyboard navigation', () => {
 
   it('uses one roving tab stop per list and moves focus with arrows, Home/End and interactive checks', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: () => {},
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -473,10 +480,10 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }],
       right: [{ id: 'c' }, { id: 'd' }],
     };
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: () => {},
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -563,16 +570,14 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: (next: Record<string, Item[]>) => {
         lists = next;
       },
-    };
-    const keyboard = sortableKeyboard({
-      ...listOptions,
       disabled: (listId) => listId === 'right',
     });
+    const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
       platform,
@@ -671,12 +676,12 @@ describe('sortable keyboard navigation', () => {
       hidden: [{ id: 'h' }],
       first: [{ id: 'f' }],
     };
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: (next: Record<string, Item[]>) => {
         lists = next;
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -733,13 +738,13 @@ describe('sortable keyboard navigation', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: (next: Record<string, Item[]>) => {
         lists = next;
         scheduleRender();
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -843,7 +848,7 @@ describe('sortable keyboard navigation', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
@@ -854,7 +859,7 @@ describe('sortable keyboard navigation', () => {
           });
         });
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -915,14 +920,14 @@ describe('sortable keyboard navigation', () => {
       right: [{ id: 'c' }],
     };
     let render = () => {};
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: (next: Record<string, Item[]>) => {
         lists = next;
         // Mirror a Svelte render: layout updates asynchronously after state.
         queueMicrotask(render);
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const dnd = createDnd({
       resolveTarget,
@@ -993,6 +998,65 @@ describe('sortable keyboard navigation', () => {
     portal.remove();
     document.body.replaceChildren();
   });
+
+  it('shares the configured axis between the preset and keyboard navigation', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const listOptions = sortableConfig({
+      items: () => items,
+      onItemsChange: (next: Item[]) => {
+        items = next;
+      },
+      axis: 'x',
+    });
+    const keyboard = sortableKeyboard(listOptions);
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboard.plugin,
+        keyboardSensor({ navigation: keyboard.navigation }),
+      ],
+    });
+    const sortable = createSortableList(dnd, listOptions);
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    items.forEach((item, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:${i * 60}px;top:0;width:50px;height:50px;`
+      );
+      elements[item.id] = el;
+      const entities = sortable.item(item);
+      cleanups.push(detach);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    fireKey(elements['a']!, ' ');
+    fireKey(elements['a']!, 'ArrowRight');
+    expect(ids(items)).toEqual(['b', 'a', 'c']);
+    fireKey(elements['a']!, 'ArrowLeft');
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+    fireKey(elements['a']!, 'Escape');
+
+    // The pointer preset reads the same config: past b's midpoint (x=85)
+    // places a after b along the horizontal axis.
+    startDrag(dnd, {
+      pointerId: 1,
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 105, y: 10 });
+    expect(ids(items)).toEqual(['b', 'a', 'c']);
+    stopDrag(dnd, 1);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
 });
 
 describe('sortable descriptors', () => {
@@ -1004,12 +1068,15 @@ describe('sortable descriptors', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const el = document.createElement('div');
     el.style.cssText =
       'position:absolute;left:0;top:0;width:100px;height:50px;';
@@ -1058,12 +1125,15 @@ describe('sortable (removed item)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1134,12 +1204,15 @@ describe('sortable clipping', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const { el: scroller, detach: detachScroller } = box(
       document.body,
       'position:absolute;left:0;top:0;width:120px;height:100px;overflow:hidden;'
@@ -1184,13 +1257,16 @@ describe('sortable (horizontal axis)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-      axis: 'x',
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+        axis: 'x',
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1238,13 +1314,16 @@ describe('sortable (live: false)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-      live: false,
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+        live: false,
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1294,12 +1373,15 @@ describe('sortable (multi list, transfer then reorder)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableLists(dnd, {
-      lists: () => lists,
-      onListsChange: (next) => {
-        lists = next;
-      },
-    });
+    const sortable = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => lists,
+        onListsChange: (next) => {
+          lists = next;
+        },
+      })
+    );
 
     const cleanups: (() => void)[] = [];
     for (const [listId, listItems] of Object.entries(lists)) {
@@ -1367,13 +1449,16 @@ describe('sortable (cancel interactions)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-        changes.push(ids(next).join(','));
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+          changes.push(ids(next).join(','));
+        },
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1411,12 +1496,15 @@ describe('sortable (cancel interactions)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1462,12 +1550,15 @@ describe('sortable (cancel interactions)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1514,12 +1605,12 @@ describe('sortable (sticky targets)', () => {
 
   it('retains the last target and live placement when sticky', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
       resolveTarget: sticky.resolveTarget(resolveTarget),
@@ -1564,12 +1655,13 @@ describe('sortable (sticky targets)', () => {
 
   it('places a live: false sticky drop at the last hovered point', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+      live: false,
+    });
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
       resolveTarget: sticky.resolveTarget(resolveTarget),
@@ -1577,7 +1669,7 @@ describe('sortable (sticky targets)', () => {
       plugins: [],
       platform,
     });
-    const sortable = createSortableList(dnd, { ...listOptions, live: false });
+    const sortable = createSortableList(dnd, listOptions);
     const cleanups = attachItems(
       document.body,
       sortable,
@@ -1621,12 +1713,12 @@ describe('sortable (sticky targets)', () => {
   it('clears retention when the last target is disabled or removed from the lists', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     let disabledB = false;
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
       resolveTarget: sticky.resolveTarget(resolveTarget),
@@ -1689,10 +1781,10 @@ describe('sortable (sticky targets)', () => {
 
   it('clears retention when the last target descriptor is detached or replaced', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: () => {},
-    };
+    });
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
       resolveTarget: sticky.resolveTarget(resolveTarget),
@@ -1767,12 +1859,12 @@ describe('sortable (sticky targets)', () => {
       left: [{ id: 'a' }, { id: 'b' }],
       right: [{ id: 'c' }],
     };
-    const listOptions = {
+    const listOptions = sortableConfig({
       lists: () => lists,
       onListsChange: (next: Record<string, Item[]>) => {
         lists = next;
       },
-    };
+    });
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
       resolveTarget: sticky.resolveTarget(resolveTarget),
@@ -1838,12 +1930,12 @@ describe('sortable (sticky targets)', () => {
 
   it('does not apply sticky retention to keyboard-driven drags', async () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const keyboard = sortableKeyboard(listOptions);
     const sticky = stickyTargets(listOptions);
     const dnd = createDnd({
@@ -1893,12 +1985,12 @@ describe('sortable (sticky targets)', () => {
 describe('sortable (remove on drop out)', () => {
   it('removes the dragged item on release outside every list and restores on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const dropOut = removeOnDropOut(listOptions);
     const dnd = createDnd({
       resolveTarget: dropOut.resolveTarget(resolveTarget),
@@ -1950,12 +2042,12 @@ describe('sortable (remove on drop out)', () => {
 
   it('takes precedence over sticky outside list bounds but still restores on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const sticky = stickyTargets(listOptions);
     const dropOut = removeOnDropOut(listOptions);
     const dnd = createDnd({
@@ -2009,12 +2101,12 @@ describe('sortable (remove on drop out)', () => {
 
   it('is prevented when restrictToBounds keeps the pointer over the list', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const listOptions = {
+    const listOptions = sortableConfig({
       items: () => items,
       onItemsChange: (next: Item[]) => {
         items = next;
       },
-    };
+    });
     const dropOut = removeOnDropOut(listOptions);
     const dnd = createDnd({
       resolveTarget: dropOut.resolveTarget(resolveTarget),
@@ -2067,12 +2159,15 @@ describe('sortable (locked and disabled items)', () => {
       itemType: itemType<Item>(),
       plugins: [keyboardSensor({ navigation: pointerNavigation() })],
     });
-    const sortable = createSortableList(dnd, {
-      items: () => items,
-      onItemsChange: (next) => {
-        items = next;
-      },
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
     const elements: Record<string, HTMLElement> = {};
     const draggables: Record<
       string,
@@ -2167,10 +2262,13 @@ describe('sortable (locked and disabled items)', () => {
       itemType: itemType<Item>(),
       plugins: [],
     });
-    const sortable = createSortableList(dnd, {
-      items: () => [{ id: 'a' }],
-      onItemsChange: () => {},
-    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => [{ id: 'a' }],
+        onItemsChange: () => {},
+      })
+    );
     const entities = sortable.item(
       { id: 'a' },
       {

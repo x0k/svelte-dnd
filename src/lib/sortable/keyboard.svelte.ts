@@ -9,7 +9,7 @@ import {
   type Unsubscribe,
 } from '../core/index.ts';
 import { midpoint, type Rect } from '../helpers/collision.ts';
-import { removeItem, type Identified } from '../helpers/list.ts';
+import { removeItem } from '../helpers/list.ts';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
@@ -18,23 +18,12 @@ import type {
   KeyboardPosition,
 } from '../plugins/keyboard-sensor/keyboard-navigation.svelte.ts';
 import { locateItem, listDroppableId, SINGLE_LIST } from './ids.ts';
-import type {
-  LayoutPlatform,
-  SortableListsRecord,
-  SortableMultiOptions,
-  SortableSingleOptions,
-} from './preset.svelte.ts';
-import { recipeState, type SortableRecipeState } from './state.ts';
-
-export interface SortableKeyboardOptions {
-  /** Scroll axis of the lists. @default 'y' */
-  axis?: 'x' | 'y';
-  /**
-   * Disable keyboard pickup for selected lists. Receives the list id
-   * (`''` in single-list mode); disabled lists can still receive drops.
-   */
-  disabled?: (listId: string) => boolean;
-}
+import type { LayoutPlatform } from './preset.svelte.ts';
+import {
+  sortableConfigState,
+  type SortableConfig,
+  type SortableConfigState,
+} from './state.ts';
 
 /** Generic sortable keyboard plugin type (see `DndPlugin`). */
 export type SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
@@ -43,7 +32,7 @@ export type SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
 
 /**
  * Item-index keyboard navigation recipe created by
- * `sortableKeyboard(options)`. Install `plugin` in the context (before
+ * `sortableKeyboard(config)`. Install `plugin` in the context (before
  * `keyboardSensor()`) and pass `navigation` to the sensor.
  */
 export interface SortableKeyboard {
@@ -53,30 +42,18 @@ export interface SortableKeyboard {
   readonly navigation: KeyboardNavigationSource;
 }
 
-type KeyboardRecipeOptions =
-  | (SortableSingleOptions<Identified<string>> & SortableKeyboardOptions)
-  | (SortableMultiOptions<SortableListsRecord> & SortableKeyboardOptions);
-
 /**
- * Index-based keyboard navigation for sortable lists. Pass the same list
- * options as the sortable preset, install `keyboard.plugin` in the context
- * plugins before `keyboardSensor({ navigation: keyboard.navigation })`. Along-axis
- * arrows reorder within a list, cross-axis arrows move between lists, and
- * Home/End jump to the ends. Keyboard moves update lists immediately.
+ * Index-based keyboard navigation for sortable lists. Pass the same
+ * `sortableConfig()` as the sortable preset, install `keyboard.plugin` in the
+ * context plugins before `keyboardSensor({ navigation: keyboard.navigation })`.
+ * Along-axis arrows reorder within a list, cross-axis arrows move between
+ * lists, and Home/End jump to the ends. Keyboard moves update lists
+ * immediately.
  */
-export function sortableKeyboard<Item extends Identified<string>>(
-  options: SortableSingleOptions<Item> & SortableKeyboardOptions
-): SortableKeyboard;
-export function sortableKeyboard<Lists extends SortableListsRecord>(
-  options: SortableMultiOptions<Lists> & SortableKeyboardOptions
-): SortableKeyboard;
-export function sortableKeyboard(
-  options: KeyboardRecipeOptions
-): SortableKeyboard {
-  const state = recipeState(options);
-  const axis = $derived(options.axis ?? 'y');
-  const isDisabledForList = (listId: string) =>
-    options.disabled?.(listId) ?? false;
+export function sortableKeyboard(config: SortableConfig): SortableKeyboard {
+  const state = sortableConfigState(config);
+  const axis = $derived(config.axis);
+  const isDisabledForList = (listId: string) => state.isDisabledForList(listId);
   let navigation: KeyboardNavigation | undefined;
   let installed = false;
   const plugin: SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
@@ -113,7 +90,7 @@ export function sortableKeyboard(
 
 function createNavigation<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
-  state: SortableRecipeState,
+  state: SortableConfigState,
   readAxis: () => 'x' | 'y',
   isDisabledForList: (listId: string) => boolean
 ): KeyboardNavigation {

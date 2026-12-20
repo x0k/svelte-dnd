@@ -10,14 +10,9 @@ import {
 } from '../core/index.ts';
 import type { Identified } from '../helpers/list.ts';
 import { ITEM_PREFIX, LIST_PREFIX, isPointerId, locateItem } from './ids.ts';
-import type {
-  SortableListsRecord,
-  SortableMultiOptions,
-  SortableSingleOptions,
-} from './preset.svelte.ts';
-import { recipeState, type SortableRecipeOptions } from './state.ts';
+import { sortableConfigState, type SortableConfig } from './state.ts';
 
-/** Sticky-target recipe created by `stickyTargets(options)`; wrap a resolver. */
+/** Sticky-target recipe created by `stickyTargets(config)`; wrap a resolver. */
 export interface StickyRecipe {
   resolveTarget<Data, Plat extends AnyPlatform>(
     base: TargetResolver<Data, Plat>
@@ -27,17 +22,11 @@ export interface StickyRecipe {
 /**
  * Sticky target recipe: keeps the last real target when the pointer leaves
  * every target. Wrap `resolveTarget` and install the returned resolver as
- * the context option. Pass the same list options as the sortable preset so
- * removed items and lists invalidate retention.
+ * the context option. Pass the same `sortableConfig()` as the sortable
+ * preset so removed items and lists invalidate retention.
  */
-export function stickyTargets<Item extends Identified<string>>(
-  options: SortableSingleOptions<Item>
-): StickyRecipe;
-export function stickyTargets<Lists extends SortableListsRecord>(
-  options: SortableMultiOptions<Lists>
-): StickyRecipe;
-export function stickyTargets(options: SortableRecipeOptions): StickyRecipe {
-  const state = recipeState(options);
+export function stickyTargets(config: SortableConfig): StickyRecipe {
+  const state = sortableConfigState(config);
   return {
     resolveTarget<Data, Plat extends AnyPlatform>(
       base: TargetResolver<Data, Plat>

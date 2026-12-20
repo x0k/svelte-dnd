@@ -139,8 +139,8 @@ import {
 keyboardSensor({ navigation: pointerNavigation() });
 ```
 
-**`sortableKeyboard(listOptions)`** — index-based navigation for sortable
-lists. Pass the same list options as the sortable preset, install
+**`sortableKeyboard(config)`** — index-based navigation for sortable
+lists. Pass the `sortableConfig()` shared with the preset, install
 `keyboard.plugin` in `createDnd({ plugins })` before `keyboardSensor()`, and
 pass `keyboard.navigation` to the sensor. Arrows reorder within a list,
 cross-axis arrows move between lists, and Home/End jump to the ends. See
