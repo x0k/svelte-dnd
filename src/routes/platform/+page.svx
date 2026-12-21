@@ -24,10 +24,11 @@ The DOM adapter provides the core port and plugin capabilities:
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
 const dnd = createDnd({
-  platform: { ...platform, layoutRectOf },
+  platform: { ...platform, layoutRectOf, prepareGhostClone },
   resolveTarget,
   plugins: [/* … */],
 });
@@ -148,25 +149,26 @@ operation names.
 | `clickSuppression: clickSuppression()` | Adds `onClick` |
 | `touch: touchPointer()` | Adds `onTouchMove` (pointer capture is already required) |
 | `lockSelection: selectionLock()` | Adds `lockSelection` |
-| `dragScroll()` | `onScroll` |
-| `layoutChange()` | `onLayoutChange` |
+| `dragScroll()` | `onScroll`, `requestFrame` |
+| `layoutChange()` | `onLayoutChange`, `requestFrame` |
 | `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `scrollOffsetOf`, `scrollingElement`, `contains` |
 | `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `focusElement`, `isInteractive`, `tabIndexOf`, `setTabIndex`, `scheduleTimeout` |
 | `announce: keyboardAnnouncements(...)` | Adds `textContentOf`, `labelOf` |
 | `ghost()` | `cloneElement`, `prepareGhostClone`, `rootElement`, `appendChild`, `removeElement`, `translateElement` |
 | `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
-| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement` |
+| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement`, `requestFrame` |
 | Sortable presets | `layoutRectOf` |
 
 Conditional entries apply only when that strategy is configured.
 
 Scheduling and clock reads go through `requestFrame`, `now` and
 `scheduleTimeout` rather than host globals, so a custom platform can supply
-its own frame loop and monotonic clock. Selection locking is a single
+its own frame loop and monotonic clock. Deferred notification microtasks still
+use the standard `queueMicrotask`. Selection locking is a single
 `lockSelection(element)` operation that returns a release function: the
 platform decides what "locked" means and what to restore, instead of
-exposing user-select getters and setters. Keyboard tab order uses
-`tabIndexOf`/`setTabIndex`, and announcement labels use `labelOf`.
+exposing user-select getters and setters. Keyboard tab order uses `tabIndexOf`/`setTabIndex` with integer values, and
+announcement labels use `labelOf`.
 
 `prepareGhostClone` is a platform capability: after appending the clone,
 ghost calls `platform.prepareGhostClone(clone, shape)` to configure the clone

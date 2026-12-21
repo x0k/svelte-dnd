@@ -243,8 +243,8 @@ export type FocusElement<El> = (element: El) => void;
  */
 export type LabelOf<El> = (element: El) => string | null;
 /**
- * Current tab/focus order of an element, or `null` when not explicitly set
- * (the DOM adapter reads `tabindex`).
+ * Current tab/focus order of an element as an integer, or `null` when not
+ * explicitly set or invalid (the DOM adapter parses `tabindex`).
  */
 export type TabIndexOf<El> = (element: El) => number | null;
 /** Sets the tab/focus order; `null` removes it (the DOM adapter writes `tabindex`). */

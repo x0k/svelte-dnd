@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDnd,
+  createDraggable,
   createDroppable,
   currentPointOf,
   elementOf,
@@ -1347,6 +1348,206 @@ describe('sortable (shared context)', () => {
     for (const cleanup of cleanups) cleanup();
     items[Symbol.dispose]();
     columnSortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('keeps targets eligible when a shared-context source is removed mid-drag', () => {
+    interface Card {
+      id: string;
+      title: string;
+    }
+    const isItem = (value: unknown): value is Item =>
+      typeof value === 'object' && value !== null && 'tag' in value;
+    const isCard = (value: unknown): value is Card =>
+      typeof value === 'object' && value !== null && 'title' in value;
+    let lists: Record<'left', Item[]> = {
+      left: [{ id: 'a', tag: 'item' }],
+    };
+    let cards: Card[] = [{ id: 'c1', title: 'One' }];
+    const listConfig = sortableConfig({
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+      },
+      accepts: isItem,
+    });
+    const cardConfig = sortableConfig({
+      items: () => cards,
+      onItemsChange: (next) => {
+        cards = next;
+      },
+      accepts: isCard,
+    });
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item | Card>(),
+      plugins: [],
+    });
+    const itemSortable = createSortableLists(dnd, listConfig);
+    const cardSortable = createSortableList(dnd, cardConfig);
+    const cleanups: (() => void)[] = [];
+
+    const { el: listEl, detach: detachList } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:150px;height:200px;'
+    );
+    cleanups.push(detachList);
+    cleanups.push(drop(itemSortable.list('left'))(listEl) as () => void);
+    const { el: itemEl, detach: detachItem } = box(
+      listEl,
+      'position:absolute;left:10px;top:10px;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const itemEntities = itemSortable.item(lists['left']![0]!);
+    cleanups.push(drag(itemEntities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(itemEntities.droppable)(itemEl) as () => void);
+
+    const { el: cardEl, detach: detachCard } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachCard);
+    const cardEntities = cardSortable.item(cards[0]!);
+    cleanups.push(drag(cardEntities.draggable)(cardEl) as () => void);
+    cleanups.push(drop(cardEntities.droppable)(cardEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'c1',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    cards = [];
+    // The foreign card no longer has a live payload; targeting must not
+    // invoke its throwing provider, so the removed-source error still
+    // surfaces from drop delivery instead.
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 120 })).not.toThrow();
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
+    expect(() => stopDrag(dnd, 1)).toThrow(/no longer in the lists/);
+    expect(operation(dnd)).toBeUndefined();
+
+    for (const cleanup of cleanups) cleanup();
+    itemSortable[Symbol.dispose]();
+    cardSortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('accepts every source without resolving payloads when no predicate is configured', () => {
+    let items: Item[] = [{ id: 'a' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const { el: itemEl, detach: detachItem } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const entities = sortable.item(items[0]!);
+    cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+
+    const { el: sourceEl, detach: detachSource } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachSource);
+    const source = createDraggable<Item, Item, typeof platform>(dnd, {
+      id: 'src',
+      data: () => {
+        throw new Error('payload must not be read during targeting');
+      },
+    });
+    cleanups.push(drag(source)(sourceEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 20 })).not.toThrow();
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
+    stopDrag(dnd, 1, { canceled: true });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('rethrows unrelated source payload errors during targeting', () => {
+    let items: Item[] = [{ id: 'a' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+        accepts: () => true,
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const { el: itemEl, detach: detachItem } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const entities = sortable.item(items[0]!);
+    cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+
+    const { el: sourceEl, detach: detachSource } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachSource);
+    const source = createDraggable<Item, Item, typeof platform>(dnd, {
+      id: 'src',
+      data: () => {
+        throw new Error('payload provider failed');
+      },
+    });
+    cleanups.push(drag(source)(sourceEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 20 })).toThrow(
+      'payload provider failed'
+    );
+    stopDrag(dnd, 1, { canceled: true });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
   });

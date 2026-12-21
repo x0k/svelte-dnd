@@ -99,6 +99,8 @@ export interface SortableConfigState {
   readLists(): Record<string, readonly Identified<string>[]>;
   writeLists(lists: Record<string, readonly Identified<string>[]>): void;
   isDisabledForList(listId: string): boolean;
+  /** Whether an explicit `accepts` predicate is configured. */
+  hasAccepts(): boolean;
 }
 
 type SortableSingleConfigRuntime = Omit<
@@ -147,6 +149,7 @@ export function sortableConfig(
         return options.live ?? true;
       },
       accepts: (data) => (options.accepts ?? acceptAll)(data),
+      hasAccepts: () => options.accepts !== undefined,
       readLists: () => ({ [SINGLE_LIST]: options.items() }),
       writeLists: (lists) => {
         options.onItemsChange([...(lists[SINGLE_LIST] ?? [])]);
@@ -164,6 +167,7 @@ export function sortableConfig(
       return options.live ?? true;
     },
     accepts: (data) => (options.accepts ?? acceptAll)(data),
+    hasAccepts: () => options.accepts !== undefined,
     readLists: () => options.lists(),
     writeLists: (lists) => {
       options.onListsChange(lists as Record<string, Identified<string>[]>);

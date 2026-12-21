@@ -13,9 +13,8 @@
 // The ghost plugin itself is platform-agnostic; this helper implements the
 // `prepareGhostClone` platform capability with DOM APIs and CSS styling.
 
-import type { Shape } from '#lib/helpers/collision.js';
-
 import type { GhostClonePreparer } from '../../core/index.js';
+import type { Shape } from '../../helpers/collision.ts';
 
 /** Options for {@linkcode createGhostClonePreparer}. */
 export interface PrepareGhostCloneOptions {

@@ -147,6 +147,9 @@ export function createSortableLists<
   );
 }
 
+/** Error raised when a sortable item was removed from its lists mid-drag. */
+class SortableItemMissingError extends Error {}
+
 function createSortableCore<
   Item extends Identified<string>,
   Plat extends AnyPlatform,
@@ -157,28 +160,34 @@ function createSortableCore<
   emitLists: (lists: Record<string, readonly Item[]>) => void
 ): SortableLists<Item, Plat> {
   type El = PlatformElement<Plat>;
+  const state = sortableConfigState(config);
   const axis = $derived(config.axis);
   const live = $derived(config.live);
-
-  // Draggables created by this sortable. Their payload is resolved through
-  // `lookupItem` so a source removed mid-drag can be handled without
-  // invoking the throwing `data()` provider during targeting.
-  const ownDraggables = new WeakSet<Draggable<Item, Item, Plat>>();
 
   // Only sources whose payload the config accepts may target this
   // sortable's items and lists. This lets several sortable setups share one
   // context (e.g. sortable cards inside sortable columns) without their
-  // droppables competing.
+  // droppables competing. Without a predicate every source is accepted, so
+  // skip payload resolution entirely.
   const acceptsSource = (
     draggable: Draggable<Item, Item, Plat>
   ): draggable is Draggable<Item, Item, Plat> => {
-    if (ownDraggables.has(draggable)) {
-      const item = lookupItem(draggable.id);
-      // A removed item has no live payload. Keep targets eligible so drop
-      // delivery surfaces the removed-item error as before.
-      return item === undefined || config.accepts(item);
+    if (!state.hasAccepts()) {
+      return true;
     }
-    return config.accepts(payloadOf(draggable));
+    let data: unknown;
+    try {
+      data = payloadOf(draggable);
+    } catch (error) {
+      if (error instanceof SortableItemMissingError) {
+        // Removed sortable sources (including foreign ones in a shared
+        // context) have no live payload. Keep targets eligible so drop
+        // delivery surfaces the source error as before.
+        return true;
+      }
+      throw error;
+    }
+    return config.accepts(data);
   };
 
   // Method call on the platform object (preserves `this` for method-style
@@ -436,7 +445,7 @@ function createSortableCore<
     layoutRefreshed.delete(op);
     // Defer until after this move's target resolution: if the pointer
     // reaches a real target, its move hook re-places the item instead.
-    void Promise.resolve().then(() => {
+    queueMicrotask(() => {
       if (operations(dnd).get(op.pointerId) !== op) {
         return;
       }
@@ -495,7 +504,7 @@ function createSortableCore<
       data: () => {
         const current = lookupItem(itemId);
         if (current === undefined) {
-          throw new Error(
+          throw new SortableItemMissingError(
             `sortable item "${itemId}" is no longer in the lists`
           );
         }
@@ -504,7 +513,6 @@ function createSortableCore<
       disabled: () =>
         (options.disabled?.() ?? false) || (options.locked?.() ?? false),
     });
-    ownDraggables.add(draggable);
     const droppableId = itemDroppableId(itemId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {

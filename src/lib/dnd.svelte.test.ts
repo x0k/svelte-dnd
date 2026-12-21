@@ -521,6 +521,92 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should handle a synchronous scheduleTimeout during click suppression', async () => {
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+    const syncPlatform: DomPlatform = {
+      ...platform,
+      scheduleTimeout: (callback) => {
+        callback();
+        return () => {};
+      },
+    };
+    const { sourceEl, dispose } = setup(
+      [pointerSensor({ clickSuppression: clickSuppression() })],
+      {},
+      syncPlatform
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    fire(window, 'pointerup', 80, 80);
+    // The suppression callback ran before `scheduleTimeout` returned, so
+    // the window is already closed and the following click passes through.
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(clicks).toEqual(['click']);
+
+    document.body.removeEventListener('click', onClick);
+    dispose();
+  });
+
+  it('should route frame, clock and timer work through the platform', async () => {
+    const frames: { callback: (time: number) => void; cancelled: boolean }[] =
+      [];
+    const timeouts: {
+      callback: () => void;
+      delay: number;
+      cancelled: boolean;
+    }[] = [];
+    let clock = 0;
+    const timedPlatform: DomPlatform = {
+      ...platform,
+      now: () => clock,
+      requestFrame: (callback) => {
+        const frame = { callback, cancelled: false };
+        frames.push(frame);
+        return () => {
+          frame.cancelled = true;
+        };
+      },
+      scheduleTimeout: (callback, delay) => {
+        const timeout = { callback, delay, cancelled: false };
+        timeouts.push(timeout);
+        return () => {
+          timeout.cancelled = true;
+        };
+      },
+    };
+    const { dnd, sourceEl, dispose } = setup(
+      [pointerSensor({ delay: 25 })],
+      {},
+      timedPlatform
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]?.delay).toBe(25);
+
+    fire(window, 'pointermove', 80, 80);
+    expect(frames).toHaveLength(1);
+    // Without running the platform frame callback the pending move has not
+    // been processed and the delayed gesture has not activated.
+    expect(status(dnd)).toBe('idle');
+
+    clock = 30;
+    frames.shift()!.callback(clock);
+    expect(status(dnd)).toBe('dragging');
+
+    fire(window, 'pointermove', 100, 100);
+    expect(frames).toHaveLength(1);
+    fire(window, 'pointerup', 100, 100);
+    expect(status(dnd)).toBe('idle');
+    expect(frames[0]?.cancelled).toBe(true);
+    expect(timeouts[0]?.cancelled).toBe(true);
+
+    dispose();
+  });
+
   it('should delegate click suppression to a custom strategy and dispose it', async () => {
     let suppressed = 0;
     const disposeStrategy = vi.fn();
@@ -731,6 +817,24 @@ describe('dnd', () => {
     dnd[Symbol.dispose]();
     sourceEl.remove();
     portal.remove();
+  });
+
+  it('should clone elements from another realm', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    try {
+      const foreignDocument = iframe.contentDocument;
+      if (!foreignDocument) {
+        throw new Error('missing iframe document');
+      }
+      const foreign = foreignDocument.createElement('div');
+      foreign.id = 'foreign';
+      const clone = platform.cloneElement(foreign);
+      expect(clone).not.toBe(foreign);
+      expect(clone.id).toBe('foreign');
+    } finally {
+      iframe.remove();
+    }
   });
 
   it('should translate DOM elements without touching transform or rotation', () => {
@@ -2954,6 +3058,49 @@ describe('dnd', () => {
 
     dnd[Symbol.dispose]();
     el.remove();
+  });
+
+  it('should normalize non-canonical tabindex values on cleanup', () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [keyboardSensor({ navigation: pointerNavigation() })],
+    });
+    const el = document.createElement('div');
+    el.setAttribute('tabindex', '-01');
+    document.body.appendChild(el);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const detach = drag(draggable)(el) as () => void;
+    expect(el.getAttribute('tabindex')).toBe('0');
+
+    detach();
+    // Invalid/non-canonical input normalizes to its integer form.
+    expect(el.getAttribute('tabindex')).toBe('-1');
+
+    dnd[Symbol.dispose]();
+    el.remove();
+  });
+
+  it('should parse tabindex semantically through the DOM adapter', () => {
+    const el = document.createElement('div');
+    expect(platform.tabIndexOf(el)).toBeNull();
+
+    el.setAttribute('tabindex', '01');
+    expect(platform.tabIndexOf(el)).toBe(1);
+    el.setAttribute('tabindex', 'invalid');
+    expect(platform.tabIndexOf(el)).toBeNull();
+    el.setAttribute('tabindex', '-1');
+    expect(platform.tabIndexOf(el)).toBe(-1);
+
+    platform.setTabIndex(el, 0);
+    expect(el.getAttribute('tabindex')).toBe('0');
+    platform.setTabIndex(el, null);
+    expect(el.hasAttribute('tabindex')).toBe(false);
   });
 
   it('should support sharing one sensor instance across contexts', () => {

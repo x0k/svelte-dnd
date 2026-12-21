@@ -472,17 +472,18 @@ export const focusElement: FocusElement<HTMLElement> = (element) => {
 export const labelOf: LabelOf<HTMLElement> = (element) =>
   element.getAttribute('aria-label');
 
-/** Current `tabindex` of an element as a number, or `null` when unset. */
-export const tabIndexOf: TabIndexOf<HTMLElement> = (element) => {
-  const raw = element.getAttribute('tabindex');
-  if (raw === null) {
+function parseTabIndex(raw: string | null): number | null {
+  if (raw === null || !/^\s*[+-]?\d+\s*$/.test(raw)) {
     return null;
   }
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
-};
+  return Number(raw);
+}
 
-/** Sets or removes an element's `tabindex`. */
+/** Current `tabindex` of an element as an integer, or `null` when unset/invalid. */
+export const tabIndexOf: TabIndexOf<HTMLElement> = (element) =>
+  parseTabIndex(element.getAttribute('tabindex'));
+
+/** Sets or removes an element's `tabindex` as an integer attribute. */
 export const setTabIndex: SetTabIndex<HTMLElement> = (element, value) => {
   if (value === null) {
     element.removeAttribute('tabindex');
@@ -509,10 +510,12 @@ export const scheduleTimeout: ScheduleTimeout = (callback, delay) => {
 /** Deep-clones an element (ghost capability). */
 export const cloneElement: CloneElement<HTMLElement> = (element) => {
   const clone = element.cloneNode(true);
-  if (!(clone instanceof HTMLElement)) {
+  // Avoid `instanceof HTMLElement`: elements created in another realm (for
+  // example an iframe) are still valid HTML elements but fail the check.
+  if (clone.nodeType !== Node.ELEMENT_NODE) {
     throw new Error('@x0k/svelte-dnd: cloned node is not an HTMLElement');
   }
-  return clone;
+  return clone as HTMLElement;
 };
 
 /**

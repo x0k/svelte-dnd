@@ -597,7 +597,11 @@ test('canvas demo draws the ghost while dragging outside the columns', async ({
   await page.mouse.move(firstCard.x, firstCard.y);
   await page.mouse.down();
   await page.mouse.move(target.x, target.y, { steps: 20 });
-  await page.waitForTimeout(100);
+  await expect
+    .poll(async () => (await pixelAt(target))[3], {
+      message: 'ghost should paint at the pointer',
+    })
+    .toBe(255);
 
   const ghostPixel = await pixelAt(target);
   expect(ghostPixel[3]).toBe(255);

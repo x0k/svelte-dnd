@@ -442,7 +442,7 @@ export function keyboardSensor(
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
       const navigation = findNavigation(draggable);
-      // Remember the exact value so cleanup restores it precisely.
+      // Remember the previous value so cleanup restores it precisely.
       const previousTabIndex = platform.tabIndexOf(el);
       const binding = Symbol('binding');
       let rovingItem: RovingFocusItemContext<PlatformElement<Plat>> | undefined;

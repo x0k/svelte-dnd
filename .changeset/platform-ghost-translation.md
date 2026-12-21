@@ -25,10 +25,14 @@ loop, clock, selection locking, focus order and layout offsets.
 - The optional DOM platform helpers moved under
   `@x0k/svelte-dnd/platforms/dom/*`: import them directly from
   `platforms/dom/ghost`, `platforms/dom/layout`, and `platforms/dom/touch`
-  instead of the old `platforms/dom-ghost`, `platforms/dom-layout`, and
-  `platforms/dom-touch` paths. The core DOM adapter remains at
+  instead of `platforms/dom-layout` and `platforms/dom-touch` (and
+  `prepareGhostClone` from `plugins/ghost`). The core DOM adapter remains at
   `@x0k/svelte-dnd/platforms/dom` and does not re-export the optional
-  helpers.
+  helpers. `PrepareGhostCloneOptions` now lives in `platforms/dom/ghost`,
+  its `class` option was renamed to `classes`, and `prepareGhostClone(options)`
+  became the `createGhostClonePreparer(options)` factory alongside the
+  zero-configuration `prepareGhostClone` capability. `GhostPluginOptions`,
+  `GhostCloneContext`, and `GhostClonePlatform` were removed.
 - `userSelectOf`/`setUserSelect` were replaced by a single
   `lockSelection(element) => Unsubscribe` capability. The DOM adapter
   captures the previous inline `user-select`, locks selection, and restores
@@ -39,8 +43,8 @@ loop, clock, selection locking, focus order and layout offsets.
   `scheduleTimeout` capabilities. Keyboard focus/announcements and every
   frame/timer/clock call in the pointer sensor, autoscroll, drag scroll and
   layout-change plugins now go through the platform instead of
-  `requestAnimationFrame`, `performance.now`, `setTimeout` or
-  `queueMicrotask`.
+  `requestAnimationFrame`, `performance.now` or `setTimeout`. Deferred
+  notification microtasks still use `queueMicrotask`.
 - `ghost()` has no options and no longer requires `setStyles`, attribute
   traversal/write, or class capabilities: it calls `prepareGhostClone` together
   with the clone, root, tree and translation capabilities.

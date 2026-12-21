@@ -208,7 +208,7 @@ export function rovingFocus(): RovingFocusStrategy {
     };
 
     function scheduleRefresh(): void {
-      void Promise.resolve().then(() => {
+      queueMicrotask(() => {
         if (!state.disposed) {
           refreshRovingState(state, platform);
         }
@@ -304,7 +304,7 @@ export function rovingFocus(): RovingFocusStrategy {
         }
         if (!pending.has(context.id)) {
           pending.add(context.id);
-          void Promise.resolve().then(() => {
+          queueMicrotask(() => {
             pending.delete(context.id);
             if (!state.disposed) {
               rememberRovingItem(state, platform, context.id);
