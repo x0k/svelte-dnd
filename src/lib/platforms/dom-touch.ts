@@ -34,7 +34,7 @@ import {
   type PointerGesture,
   type ReleasePointerCapture,
   type Unsubscribe,
-} from "../core/index.ts";
+} from '../core/index.ts';
 
 /**
  * Synthetic touch pointer ids start well above the small integers browsers
@@ -49,13 +49,13 @@ type TouchMoveHandler = (gesture: ActivationGesture) => void;
 /** Pointer input operations provided by {@linkcode createTouchInput}. */
 export type TouchInput = Pick<
   PlatformCapabilities<HTMLElement>,
-  | "onPointerDown"
-  | "onPointerMove"
-  | "onPointerUp"
-  | "onPointerCancel"
-  | "onTouchMove"
-  | "capturePointer"
-  | "releasePointerCapture"
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'onPointerCancel'
+  | 'onTouchMove'
+  | 'capturePointer'
+  | 'releasePointerCapture'
 >;
 
 interface TouchRecord {
@@ -102,14 +102,14 @@ function touchPointerOf(
   event: TouchEvent,
   touch: Touch,
   record: TouchRecord,
-  button: number,
+  button: number
 ): PointerGesture<HTMLElement> {
   return {
     ...activationOf(event),
     pointerId: record.pointerId,
     button,
     isPrimary: record.isPrimary,
-    pointerType: "touch",
+    pointerType: 'touch',
     point: { x: touch.clientX, y: touch.clientY },
     target: (record.target instanceof Element
       ? record.target
@@ -120,9 +120,9 @@ function touchPointerOf(
 
 function isMissingPointerError(error: unknown): boolean {
   return (
-    typeof DOMException !== "undefined" &&
+    typeof DOMException !== 'undefined' &&
     error instanceof DOMException &&
-    (error.name === "NotFoundError" || error.name === "InvalidStateError")
+    (error.name === 'NotFoundError' || error.name === 'InvalidStateError')
   );
 }
 
@@ -140,7 +140,7 @@ export function createTouchInput(): TouchInput {
   const touchMoveHandlers = new Set<TouchMoveHandler>();
   // Without Touch Events there is no lower-level stream to normalize
   // through; keep native touch pointers instead of dropping them.
-  const hasTouchEvents = typeof TouchEvent !== "undefined";
+  const hasTouchEvents = typeof TouchEvent !== 'undefined';
   let nextPointerId = SYNTHETIC_POINTER_ID_BASE;
   let primaryIdentifier: number | undefined;
 
@@ -149,21 +149,21 @@ export function createTouchInput(): TouchInput {
 
   /** Whether a native pointer event belongs to the normalized touch path. */
   const isNormalizedTouch = (event: PointerEvent) =>
-    hasTouchEvents && event.pointerType === "touch";
+    hasTouchEvents && event.pointerType === 'touch';
 
   function releaseBinding(binding: TouchBinding): void {
     bindings.delete(binding.target);
     binding.target.removeEventListener(
-      "touchmove",
-      binding.onMove as EventListener,
+      'touchmove',
+      binding.onMove as EventListener
     );
     binding.target.removeEventListener(
-      "touchend",
-      binding.onEnd as EventListener,
+      'touchend',
+      binding.onEnd as EventListener
     );
     binding.target.removeEventListener(
-      "touchcancel",
-      binding.onCancel as EventListener,
+      'touchcancel',
+      binding.onCancel as EventListener
     );
   }
 
@@ -183,11 +183,11 @@ export function createTouchInput(): TouchInput {
     // started even after it is detached, so the listeners live on that
     // node rather than on `window`. `touchmove` is non-passive so an armed
     // touch strategy can suppress scrolling on the same dispatch.
-    target.addEventListener("touchmove", binding.onMove as EventListener, {
+    target.addEventListener('touchmove', binding.onMove as EventListener, {
       passive: false,
     });
-    target.addEventListener("touchend", binding.onEnd as EventListener);
-    target.addEventListener("touchcancel", binding.onCancel as EventListener);
+    target.addEventListener('touchend', binding.onEnd as EventListener);
+    target.addEventListener('touchcancel', binding.onCancel as EventListener);
     bindings.set(target, binding);
     return binding;
   }
@@ -242,7 +242,7 @@ export function createTouchInput(): TouchInput {
   function dispatchEnd(
     binding: TouchBinding,
     event: TouchEvent,
-    canceled: boolean,
+    canceled: boolean
   ): void {
     const handlers = canceled ? cancelHandlers : upHandlers;
     for (const touch of event.changedTouches) {
@@ -266,9 +266,9 @@ export function createTouchInput(): TouchInput {
   }
 
   function subscribe(
-    type: "pointermove" | "pointerup" | "pointercancel",
+    type: 'pointermove' | 'pointerup' | 'pointercancel',
     handlers: Set<PointerHandler>,
-    handler: PointerHandler,
+    handler: PointerHandler
   ): Unsubscribe {
     const listener = (event: PointerEvent) => {
       if (!isNormalizedTouch(event)) {
@@ -295,22 +295,22 @@ export function createTouchInput(): TouchInput {
         handler(touchPointerOf(event, touch, record, 0));
       }
     };
-    element.addEventListener("pointerdown", onNativePointerDown);
-    element.addEventListener("touchstart", onTouchStart as EventListener);
+    element.addEventListener('pointerdown', onNativePointerDown);
+    element.addEventListener('touchstart', onTouchStart as EventListener);
     return () => {
-      element.removeEventListener("pointerdown", onNativePointerDown);
-      element.removeEventListener("touchstart", onTouchStart as EventListener);
+      element.removeEventListener('pointerdown', onNativePointerDown);
+      element.removeEventListener('touchstart', onTouchStart as EventListener);
     };
   };
 
   const onPointerMove: OnPointerMove<HTMLElement> = (handler) =>
-    subscribe("pointermove", moveHandlers, handler);
+    subscribe('pointermove', moveHandlers, handler);
 
   const onPointerUp: OnPointerUp<HTMLElement> = (handler) =>
-    subscribe("pointerup", upHandlers, handler);
+    subscribe('pointerup', upHandlers, handler);
 
   const onPointerCancel: OnPointerCancel<HTMLElement> = (handler) =>
-    subscribe("pointercancel", cancelHandlers, handler);
+    subscribe('pointercancel', cancelHandlers, handler);
 
   const onTouchMove: OnTouchMove = (handler) => {
     touchMoveHandlers.add(handler);
@@ -334,7 +334,7 @@ export function createTouchInput(): TouchInput {
 
   const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
     element,
-    pointerId,
+    pointerId
   ) => {
     if (isSynthetic(pointerId) || !element.hasPointerCapture(pointerId)) {
       return;
