@@ -58,6 +58,12 @@ dragged item's length and aligned on the cross axis—still targets the nearest
 end; releasing farther away or outside the cross axis has no target and
 cancels.
 
+Live moves across lists destroy and recreate the dragged item's node. On
+touch devices the browser cancels the native pointer stream when that
+happens, so add `createTouchInput()` from
+`@x0k/svelte-dnd/platforms/dom-touch` to keep the gesture alive; see
+[Platform]({resolve('/platform')}).
+
 ## Options
 
 Create one config with `sortableConfig()` and pass that same object to the

@@ -13,6 +13,7 @@
     resolveTarget,
   } from '#lib/core/index.js';
   import { layoutRectOf } from '#lib/platforms/dom-layout.js';
+  import { createTouchInput } from '#lib/platforms/dom-touch.js';
   import * as domPlatform from '#lib/platforms/dom.js';
   import { autoscroll } from '#lib/plugins/autoscroll.svelte.js';
   import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.svelte.js';
@@ -47,7 +48,9 @@
     { id: 'second', title: 'Second' },
   ];
 
-  const platform = { ...domPlatform, layoutRectOf };
+  // Touch input is normalized so a live cross-column move keeps its
+  // gesture when the source node is destroyed and recreated.
+  const platform = { ...domPlatform, ...createTouchInput(), layoutRectOf };
   let columns = $state<Record<ColumnId, Item[]>>({
     first: [
       { id: 'item-1', label: 'Alpha' },
