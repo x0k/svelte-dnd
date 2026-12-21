@@ -6,7 +6,7 @@ cs:
   pnpm changeset
 
 d:
-  pnpm run dev
+  pnpm run dev $@
 
 b:
   pnpm run build
