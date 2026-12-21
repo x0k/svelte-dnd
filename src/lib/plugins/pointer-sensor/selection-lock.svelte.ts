@@ -11,7 +11,7 @@ import type { Identified } from '../../helpers/list.ts';
 /** Platform operations available to selection locking. */
 export type SelectionLockPlatform<El> = Pick<
   PlatformCapabilities<El>,
-  'userSelectOf' | 'setUserSelect'
+  'lockSelection'
 >;
 
 /** Per-binding context passed to a selection lock strategy. */
@@ -28,18 +28,19 @@ export interface SelectionLockHooks<El> extends Disposable {
 }
 
 /**
- * Optional `user-select` lock strategy created by `selectionLock()`. Omitting
- * `lockSelection` from `pointerSensor()` keeps user-select handling out of
- * the bundle and requires no `userSelectOf`/`setUserSelect` operations.
+ * Optional selection lock strategy created by `selectionLock()`. Omitting
+ * `lockSelection` from `pointerSensor()` keeps selection locking out of the
+ * bundle and requires no `lockSelection` platform operation.
  */
 export type SelectionLockStrategy = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat & SelectionLockPlatform<PlatformElement<Plat>>>
 ) => SelectionLockHooks<PlatformElement<Plat>>;
 
 /**
- * Selection lock strategy: sets `user-select: none` on the bound draggable
- * and its handles while bound, restoring on detach only values it set and
- * that are still unchanged.
+ * Selection lock strategy: asks the platform to lock selection on the bound
+ * draggable and its handles while bound, releasing the locks on detach. The
+ * DOM adapter sets `user-select: none` and restores the previous inline value
+ * only when it is still unchanged.
  */
 export function selectionLock(): SelectionLockStrategy {
   return (dnd) => {
@@ -53,18 +54,10 @@ export function selectionLock(): SelectionLockStrategy {
             targets.push(handle);
           }
         }
-        const previous = targets.map((target) => platform.userSelectOf(target));
-        for (const target of targets) {
-          platform.setUserSelect(target, 'none');
-        }
+        const unlocks = targets.map((target) => platform.lockSelection(target));
         return () => {
-          // Restore only the values we set; leave consumer changes made
-          // while bound untouched.
-          for (let i = 0; i < targets.length; i++) {
-            const target = targets[i]!;
-            if (platform.userSelectOf(target) === 'none') {
-              platform.setUserSelect(target, previous[i] ?? '');
-            }
+          for (const unlock of unlocks) {
+            unlock();
           }
         };
       },

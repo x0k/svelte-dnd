@@ -580,6 +580,19 @@ function exportedValueNames(file, state, seen = new Set()) {
             add(element.name.text);
           }
         }
+      } else if (
+        !statement.exportClause &&
+        statement.moduleSpecifier &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text.startsWith('.')
+      ) {
+        const target = path.resolve(
+          path.dirname(file),
+          statement.moduleSpecifier.text
+        );
+        for (const name of exportedValueNames(target, state, seen)) {
+          add(name);
+        }
       }
     }
   }
@@ -587,7 +600,9 @@ function exportedValueNames(file, state, seen = new Set()) {
 }
 
 async function exportSourceEntries(exportsField, libDir) {
-  const entries = [];
+  const explicitFiles = new Set();
+  const explicitEntries = [];
+  const wildcardEntries = [];
   for (const [key, value] of Object.entries(exportsField)) {
     if (key === './package.json') {
       continue;
@@ -608,30 +623,39 @@ async function exportSourceEntries(exportsField, libDir) {
       if (!wildcard) {
         continue;
       }
-      const prefix = wildcard.slice(0, wildcard.indexOf('*'));
-      const suffix = wildcard.slice(wildcard.indexOf('*') + 1);
-      const files = (await readdir(dir, { withFileTypes: true }))
-        .filter(
-          (entry) =>
-            entry.isFile() &&
-            entry.name.startsWith(prefix) &&
-            entry.name.endsWith(suffix) &&
-            !entry.name.includes('.test.') &&
-            !entry.name.includes('.test-d.') &&
-            !entry.name.includes('.spec.')
-        )
-        .map((entry) => entry.name)
-        .sort();
-      for (const file of files) {
-        const match = file.slice(prefix.length, file.length - suffix.length);
-        const publicKey = key.replace('*', match);
-        entries.push({
-          key: publicKey,
-          file: path.join(dir, file),
-        });
-      }
+      wildcardEntries.push({ key, dir, wildcard });
     } else {
-      entries.push({ key, file: sourcePattern });
+      explicitFiles.add(sourcePattern);
+      explicitEntries.push({ key, file: sourcePattern });
+    }
+  }
+  const entries = [...explicitEntries];
+  for (const { key, dir, wildcard } of wildcardEntries) {
+    const prefix = wildcard.slice(0, wildcard.indexOf('*'));
+    const suffix = wildcard.slice(wildcard.indexOf('*') + 1);
+    const files = (await readdir(dir, { withFileTypes: true }))
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.startsWith(prefix) &&
+          entry.name.endsWith(suffix) &&
+          !entry.name.includes('.test.') &&
+          !entry.name.includes('.test-d.') &&
+          !entry.name.includes('.spec.')
+      )
+      .map((entry) => entry.name)
+      .sort();
+    for (const file of files) {
+      const sourceFile = path.join(dir, file);
+      if (explicitFiles.has(sourceFile)) {
+        continue;
+      }
+      const match = file.slice(prefix.length, file.length - suffix.length);
+      const publicKey = key.replace('*', match);
+      entries.push({
+        key: publicKey,
+        file: sourceFile,
+      });
     }
   }
   return entries;

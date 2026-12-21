@@ -1,4 +1,4 @@
-import type { Point, Rect } from '../helpers/collision.ts';
+import type { Point, Rect, Shape } from '../helpers/collision.ts';
 import type { Unsubscribe } from './dnd.ts';
 
 // ── Platform ──
@@ -170,14 +170,14 @@ export type OnScroll = (
   handler: (gesture: ActivationGesture) => void
 ) => Unsubscribe;
 
-/** Resize or DOM-mutation notification from a layout observer. */
+/** Resize or tree-mutation notification from a layout observer. */
 export interface LayoutChangeGesture {
   kind: 'resize' | 'mutation';
   /** Underlying notification (e.g. a resize entry, record list, or event). */
   nativeEvent: NativeEvent;
 }
 
-/** Global layout-change subscription (resize or DOM mutation). */
+/** Global layout-change subscription (resize or tree mutation). */
 export type OnLayoutChange = (
   handler: (gesture: LayoutChangeGesture) => void
 ) => Unsubscribe;
@@ -221,8 +221,12 @@ export type ReleasePointerCapture<El> = (
   element: El,
   pointerId: number
 ) => void;
-export type UserSelectOf<El> = (element: El) => string;
-export type SetUserSelect<El> = (element: El, value: string) => void;
+/**
+ * Locks text/element selection on `element`; returns a function that
+ * releases the lock. Platforms restore whatever selection state they changed,
+ * leaving consumer changes made while locked untouched.
+ */
+export type LockSelection<El> = (element: El) => Unsubscribe;
 
 export type AttributeOf<El> = (element: El, name: string) => string | null;
 export type SetAttribute<El> = (
@@ -233,15 +237,46 @@ export type SetAttribute<El> = (
 export type RemoveAttribute<El> = (element: El, name: string) => void;
 export type TextContentOf<El> = (element: El) => string | null;
 export type FocusElement<El> = (element: El) => void;
+/**
+ * Explicit accessibility label of an element (the DOM adapter reads
+ * `aria-label`), or `null` when none is set.
+ */
+export type LabelOf<El> = (element: El) => string | null;
+/**
+ * Current tab/focus order of an element, or `null` when not explicitly set
+ * (the DOM adapter reads `tabindex`).
+ */
+export type TabIndexOf<El> = (element: El) => number | null;
+/** Sets the tab/focus order; `null` removes it (the DOM adapter writes `tabindex`). */
+export type SetTabIndex<El> = (element: El, value: number | null) => void;
+
+/** Schedules a callback for the next animation frame; returns a cancel function. */
+export type RequestFrame = (callback: (time: number) => void) => Unsubscribe;
+/** Monotonic clock in milliseconds. */
+export type Now = () => number;
+/** Schedules a callback after `delay` ms; returns a cancel function. */
+export type ScheduleTimeout = (
+  callback: () => void,
+  delay: number
+) => Unsubscribe;
+
+/**
+ * Clone preparation capability: configures a clone after it is appended to
+ * the platform root and returns its initial origin for pointer translations.
+ * Platform-specific helpers implement this contract, so the ghost plugin
+ * stays independent of host APIs.
+ */
+export type GhostClonePreparer<El> = (clone: El, shape: Shape) => Rect;
 
 export type CloneElement<El> = (element: El) => El;
-export type DescendantsWithAttribute<El> = (element: El, name: string) => El[];
-export type AddClasses<El> = (element: El, classes: readonly string[]) => void;
-export type SetStyles<El> = (
-  element: El,
-  /** Inline declarations keyed by CSS property name (`'pointer-events'`, `'--accent'`). */
-  styles: Readonly<Record<string, string>>
-) => void;
+/**
+ * Moves an element visually from its measured layout position by `(x, y)`
+ * pixels without changing its layout box or size. The DOM adapter uses the
+ * CSS `translate` property so consumer transforms such as `rotate` compose
+ * around `transform-origin` without rotating the translation; custom
+ * platforms can update their own layout offset.
+ */
+export type TranslateElement<El> = (element: El, x: number, y: number) => void;
 export type CreateAnnouncer = () => Announcer;
 
 export type AppendChild<El> = (parent: El, child: El) => void;
@@ -281,17 +316,21 @@ export interface PlatformCapabilities<El> {
   isInteractive: IsInteractive<El>;
   capturePointer: CapturePointer<El>;
   releasePointerCapture: ReleasePointerCapture<El>;
-  userSelectOf: UserSelectOf<El>;
-  setUserSelect: SetUserSelect<El>;
+  lockSelection: LockSelection<El>;
   attributeOf: AttributeOf<El>;
   setAttribute: SetAttribute<El>;
   removeAttribute: RemoveAttribute<El>;
   textContentOf: TextContentOf<El>;
   focusElement: FocusElement<El>;
+  labelOf: LabelOf<El>;
+  tabIndexOf: TabIndexOf<El>;
+  setTabIndex: SetTabIndex<El>;
+  requestFrame: RequestFrame;
+  now: Now;
+  scheduleTimeout: ScheduleTimeout;
   cloneElement: CloneElement<El>;
-  descendantsWithAttribute: DescendantsWithAttribute<El>;
-  addClasses: AddClasses<El>;
-  setStyles: SetStyles<El>;
+  prepareGhostClone: GhostClonePreparer<El>;
+  translateElement: TranslateElement<El>;
   appendChild: AppendChild<El>;
   rootElement: RootElement<El>;
   removeElement: RemoveElement<El>;

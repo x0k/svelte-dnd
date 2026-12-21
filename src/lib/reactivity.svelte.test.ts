@@ -19,7 +19,7 @@ import {
 } from './core/index.ts';
 import HandleProbe from './fixtures/HandleProbe.svelte';
 import ReactiveProbe from './fixtures/ReactiveProbe.svelte';
-import * as platform from './platforms/dom.ts';
+import * as platform from './platforms/dom/dom.ts';
 
 function fire(
   el: EventTarget,

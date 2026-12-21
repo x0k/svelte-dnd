@@ -436,7 +436,7 @@ function createSortableCore<
     layoutRefreshed.delete(op);
     // Defer until after this move's target resolution: if the pointer
     // reaches a real target, its move hook re-places the item instead.
-    queueMicrotask(() => {
+    void Promise.resolve().then(() => {
       if (operations(dnd).get(op.pointerId) !== op) {
         return;
       }

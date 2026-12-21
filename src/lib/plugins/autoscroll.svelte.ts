@@ -62,7 +62,8 @@ export function autoscrollSpeed({
 
 /**
  * The platform operations autoscroll requires: hit-testing, finding
- * scrollable ancestors, scrolling, viewport bounds and root-scroller lookup.
+ * scrollable ancestors, scrolling, viewport bounds, root-scroller lookup and
+ * frame scheduling.
  */
 export type AutoscrollPlatform<Plat extends AnyPlatform> = Plat &
   Pick<
@@ -72,6 +73,7 @@ export type AutoscrollPlatform<Plat extends AnyPlatform> = Plat &
     | 'scrollBy'
     | 'viewportRect'
     | 'scrollingElement'
+    | 'requestFrame'
   >;
 
 /** Generic autoscroll plugin type (see `DndPlugin`). */
@@ -94,7 +96,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
     const platform = $derived(platformOf(dnd));
-    let raf = 0;
+    let cancelFrame: Unsubscribe | undefined;
     let lastTime: number | null = null;
     let running = false;
 
@@ -108,7 +110,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       if (!running) {
         running = true;
         lastTime = null;
-        raf = requestAnimationFrame(tick);
+        cancelFrame = platform.requestFrame(tick);
       }
     }
 
@@ -198,12 +200,13 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
     }
 
     function tick(now: number) {
+      cancelFrame = undefined;
       if (lastTime === null) {
-        // rAF timestamps can predate the `performance.now()` at which the
-        // loop started; establish the clock on the first frame instead of
-        // deriving a negative/zero dt that looks like a scroll limit.
+        // Frame timestamps can predate the clock at which the loop started;
+        // establish the clock on the first frame instead of deriving a
+        // negative/zero dt that looks like a scroll limit.
         lastTime = now;
-        raf = requestAnimationFrame(tick);
+        cancelFrame = platform.requestFrame(tick);
         return;
       }
       const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
@@ -263,7 +266,7 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
         running = false;
         return;
       }
-      raf = requestAnimationFrame(tick);
+      cancelFrame = platform.requestFrame(tick);
     }
 
     return () => {
@@ -271,7 +274,8 @@ export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
       // Avoid touching browser globals during SSR disposal.
       if (running) {
         running = false;
-        cancelAnimationFrame(raf);
+        cancelFrame?.();
+        cancelFrame = undefined;
       }
     };
   };

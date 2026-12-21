@@ -31,10 +31,11 @@ A sortable list with pointer dragging and a ghost preview:
     resolveTarget,
   } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-  import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
+  import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList, sortableConfig } from '@x0k/svelte-dnd/sortable';
   import * as platform from '@x0k/svelte-dnd/platforms/dom';
-  import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+  import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
+  import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
   interface Item {
     id: string;
@@ -42,10 +43,14 @@ A sortable list with pointer dragging and a ghost preview:
   }
 
   const dnd = createDnd({
-    platform: { ...platform, layoutRectOf },
+    platform: {
+      ...platform,
+      layoutRectOf,
+      prepareGhostClone,
+    },
     resolveTarget,
     itemType: itemType<Item>(),
-    plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
+    plugins: [pointerSensor(), ghost()],
   });
 
   let items = $state<Item[]>([

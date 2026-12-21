@@ -13,10 +13,13 @@ import {
 
 /**
  * The platform operations drag-scroll retargeting requires: a global scroll
- * subscription.
+ * subscription and frame scheduling.
  */
 export type DragScrollPlatform<Plat extends AnyPlatform> = Plat &
-  Pick<PlatformCapabilities<PlatformElement<Plat>>, 'onScroll'>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    'onScroll' | 'requestFrame'
+  >;
 
 /** Generic drag-scroll plugin type (see `DndPlugin`). */
 export type DragScrollPlugin = <Data, Plat extends AnyPlatform>(
@@ -38,17 +41,15 @@ export function dragScroll(): DragScrollPlugin {
     const platform = $derived(platformOf(dnd));
     const activePointers = new Set<PointerId>();
     let offScroll: Unsubscribe | undefined;
-    let scrollRafId = 0;
+    let cancelFrame: Unsubscribe | undefined;
     let hasPendingScrollEvent = false;
     let pendingScrollEvent: NativeEvent;
 
     function stopListening() {
       offScroll?.();
       offScroll = undefined;
-      if (scrollRafId) {
-        cancelAnimationFrame(scrollRafId);
-        scrollRafId = 0;
-      }
+      cancelFrame?.();
+      cancelFrame = undefined;
       hasPendingScrollEvent = false;
       pendingScrollEvent = undefined;
     }
@@ -60,11 +61,11 @@ export function dragScroll(): DragScrollPlugin {
       offScroll = platform.onScroll((event) => {
         pendingScrollEvent = event.nativeEvent;
         hasPendingScrollEvent = true;
-        if (scrollRafId) {
+        if (cancelFrame) {
           return;
         }
-        scrollRafId = requestAnimationFrame(() => {
-          scrollRafId = 0;
+        cancelFrame = platform.requestFrame(() => {
+          cancelFrame = undefined;
           if (!hasPendingScrollEvent) {
             return;
           }

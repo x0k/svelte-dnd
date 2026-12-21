@@ -29,11 +29,9 @@
 import type { Renderer, RendererNodes } from 'svelte/renderer';
 
 import type {
-  AddClasses,
   AppendChild,
   AttributeOf,
   Contains,
-  DescendantsWithAttribute,
   IsAttached,
   OnPointerDown,
   Platform,
@@ -218,27 +216,16 @@ export function rendererText<N extends RendererNodes>(
   return { textContentOf };
 }
 
-/** Containment and descendant traversal derived from the renderer tree API. */
+/** Containment derived from the renderer tree API. */
 export function rendererTraversal<N extends RendererNodes>(
   renderer: Renderer<N>
-): Pick<
-  PlatformCapabilities<N['element']>,
-  'contains' | 'descendantsWithAttribute'
-> {
+): Pick<PlatformCapabilities<N['element']>, 'contains'> {
   type El = N['element'];
   type AnyNode = N[keyof RendererNodes];
   const nodes = renderer;
 
   function isFragment(node: AnyNode): node is N['fragment'] {
     return nodes.getNodeType(node) === 'fragment';
-  }
-
-  function isElement(node: AnyNode): node is N['element'] {
-    return nodes.getNodeType(node) === 'element';
-  }
-
-  function nextSibling(node: AnyNode): AnyNode | null {
-    return isFragment(node) ? null : nodes.getNextSibling(node);
   }
 
   const contains: Contains<El> = (ancestor, element) => {
@@ -255,50 +242,7 @@ export function rendererTraversal<N extends RendererNodes>(
     return false;
   };
 
-  const descendantsWithAttribute: DescendantsWithAttribute<El> = (
-    element,
-    name
-  ) => {
-    const result: El[] = [];
-    const visit = (node: El | N['fragment']): void => {
-      let child = nodes.getFirstChild(node);
-      while (child) {
-        if (isElement(child) && nodes.hasAttribute(child, name)) {
-          result.push(child);
-        }
-        if (isElement(child) || isFragment(child)) {
-          visit(child);
-        }
-        child = nextSibling(child);
-      }
-    };
-    visit(element);
-    return result;
-  };
-
-  return { contains, descendantsWithAttribute };
-}
-
-/** `addClasses` derived from the renderer attribute API. */
-export function rendererClasses<N extends RendererNodes>(
-  renderer: Renderer<N>
-): Pick<PlatformCapabilities<N['element']>, 'addClasses'> {
-  type El = N['element'];
-  const nodes = renderer;
-  const addClasses: AddClasses<El> = (element, classes) => {
-    if (classes.length === 0) {
-      return;
-    }
-    const current = nodes.getAttribute(element, 'class') ?? '';
-    const tokens = current.split(/\s+/).filter(Boolean);
-    for (const cls of classes) {
-      if (!tokens.includes(cls)) {
-        tokens.push(cls);
-      }
-    }
-    nodes.setAttribute(element, 'class', tokens.join(' '));
-  };
-  return { addClasses };
+  return { contains };
 }
 
 /** Tree edits (`appendChild` / `removeElement`) derived from the renderer API. */

@@ -190,7 +190,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     token: number,
     moveTo: (point: { x: number; y: number }) => void
   ): void {
-    queueMicrotask(() => {
+    void Promise.resolve().then(() => {
       if (activeDragToken !== token) {
         return;
       }

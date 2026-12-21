@@ -12,7 +12,7 @@ import type { KeyboardNavigation } from './keyboard-navigation.svelte.ts';
 /** Platform operations available to a roving focus strategy. */
 export type RovingFocusPlatform<El> = Pick<
   PlatformCapabilities<El>,
-  'attributeOf' | 'setAttribute' | 'removeAttribute' | 'focusElement'
+  'tabIndexOf' | 'setTabIndex' | 'focusElement'
 >;
 
 /** A draggable bound to a sensor using a roving focus strategy. */
@@ -71,9 +71,9 @@ interface InternalRovingEntry<El> {
   navigation: KeyboardNavigation;
   draggable: Identified<string>;
   element: El;
-  previousTabIndex: string | null;
-  /** The exact value last written to `tabindex`, for safe restoration. */
-  writtenTabIndex: string | undefined;
+  previousTabIndex: number | null;
+  /** The exact value last written to the tab index, for safe restoration. */
+  writtenTabIndex: number | undefined;
 }
 
 interface InternalRovingState<El> {
@@ -167,9 +167,9 @@ function refreshRovingState<El>(
           : (bucket.ids.find((id) => boundIds.has(id)) ??
             bucket.entries[0]?.draggable.id);
       for (const entry of bucket.entries) {
-        const want = entry.draggable.id === tabStop ? '0' : '-1';
-        if (platform.attributeOf(entry.element, 'tabindex') !== want) {
-          platform.setAttribute(entry.element, 'tabindex', want);
+        const want = entry.draggable.id === tabStop ? 0 : -1;
+        if (platform.tabIndexOf(entry.element) !== want) {
+          platform.setTabIndex(entry.element, want);
           entry.writtenTabIndex = want;
         }
       }
@@ -208,7 +208,7 @@ export function rovingFocus(): RovingFocusStrategy {
     };
 
     function scheduleRefresh(): void {
-      queueMicrotask(() => {
+      void Promise.resolve().then(() => {
         if (!state.disposed) {
           refreshRovingState(state, platform);
         }
@@ -220,10 +220,7 @@ export function rovingFocus(): RovingFocusStrategy {
         if (context.navigation.rovingGroup?.(context.draggable) === undefined) {
           return false;
         }
-        const previousTabIndex = platform.attributeOf(
-          context.element,
-          'tabindex'
-        );
+        const previousTabIndex = platform.tabIndexOf(context.element);
         const entry: InternalRovingEntry<El> = {
           binding: context.binding,
           navigation: context.navigation,
@@ -244,18 +241,9 @@ export function rovingFocus(): RovingFocusStrategy {
         state.entries.delete(context.draggable.id);
         if (
           entry.writtenTabIndex !== undefined &&
-          platform.attributeOf(entry.element, 'tabindex') ===
-            entry.writtenTabIndex
+          platform.tabIndexOf(entry.element) === entry.writtenTabIndex
         ) {
-          if (entry.previousTabIndex !== null) {
-            platform.setAttribute(
-              entry.element,
-              'tabindex',
-              entry.previousTabIndex
-            );
-          } else {
-            platform.removeAttribute(entry.element, 'tabindex');
-          }
+          platform.setTabIndex(entry.element, entry.previousTabIndex);
         }
         if (!state.disposed) {
           refreshRovingState(state, platform);
@@ -316,7 +304,7 @@ export function rovingFocus(): RovingFocusStrategy {
         }
         if (!pending.has(context.id)) {
           pending.add(context.id);
-          queueMicrotask(() => {
+          void Promise.resolve().then(() => {
             pending.delete(context.id);
             if (!state.disposed) {
               rememberRovingItem(state, platform, context.id);

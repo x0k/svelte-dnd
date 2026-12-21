@@ -13,163 +13,44 @@ import {
   type PointerId,
   type Unsubscribe,
 } from '../core/index.ts';
-import type { Rect, Shape } from '../helpers/collision.ts';
-
-/** Platform operations available to clone preparation. */
-export type GhostClonePlatform<Plat extends AnyPlatform> = Plat &
-  Pick<
-    PlatformCapabilities<PlatformElement<Plat>>,
-    | 'descendantsWithAttribute'
-    | 'setAttribute'
-    | 'removeAttribute'
-    | 'addClasses'
-    | 'setStyles'
-  >;
-
-/** Context passed to a `prepareClone` strategy for each spawned clone. */
-export interface GhostCloneContext<Plat extends AnyPlatform> {
-  readonly platform: GhostClonePlatform<Plat>;
-  /** The dragged source's activation shape. */
-  readonly shape: Shape;
-}
+import type { Rect } from '../helpers/collision.ts';
 
 /**
- * Clone preparation strategy: configures a clone after it is appended to the
- * platform root and returns its initial origin for pointer translations.
- * Omit `prepareClone` to keep preparation code and attribute/class
- * capabilities out of the bundle.
- */
-export type GhostClonePreparer = <Plat extends AnyPlatform>(
-  clone: PlatformElement<Plat>,
-  context: GhostCloneContext<Plat>
-) => Rect;
-
-/** Options for `prepareGhostClone()`. */
-export interface PrepareGhostCloneOptions {
-  /** Extra classes added to every clone. */
-  class?: string[];
-  /** Inline `z-index` applied to every clone. @default 9999 */
-  zIndex?: number;
-}
-
-function defaultPrepare<Plat extends AnyPlatform>(
-  clone: PlatformElement<Plat>,
-  { platform }: GhostCloneContext<Plat>
-): Rect {
-  return platform.rectOf(clone);
-}
-
-/**
- * Creates the built-in ghost clone preparation: strips duplicated ids,
- * marks the clone `aria-hidden`, applies fixed-position sizing/styles, adds
- * optional classes and returns the clone's measured origin. Requires
- * attribute traversal/write, class, style and rect measurement capabilities
- * through the context platform.
- */
-export function prepareGhostClone(
-  options: PrepareGhostCloneOptions = {}
-): GhostClonePreparer {
-  const classes = $derived(options.class ?? []);
-  const zIndex = $derived(String(options.zIndex ?? 9999));
-  return (clone, { platform, shape }) => {
-    // Strip ids from the whole subtree so the clone cannot shadow the
-    // still-mounted source in label references or `#id` selectors.
-    platform.removeAttribute(clone, 'id');
-    for (const descendant of platform.descendantsWithAttribute(clone, 'id')) {
-      platform.removeAttribute(descendant, 'id');
-    }
-    platform.setAttribute(clone, 'aria-hidden', 'true');
-    platform.setStyles(clone, {
-      position: 'fixed',
-      left: '0',
-      top: '0',
-      margin: '0',
-      // Explicit px size means the measured border-box rect regardless of
-      // the host app's box-sizing defaults.
-      'box-sizing': 'border-box',
-      width: `${shape.width}px`,
-      height: `${shape.height}px`,
-      transform: 'none',
-      // CSS transitions on the source (for example `transition: all`)
-      // would otherwise animate the ghost's transform and make it lag.
-      transition: 'none',
-      'pointer-events': 'none',
-      'z-index': zIndex,
-    });
-    platform.addClasses(clone, classes);
-    return platform.rectOf(clone);
-  };
-}
-
-export interface GhostPluginOptions {
-  /**
-   * Optional clone preparation strategy (e.g. `prepareGhostClone()`), run
-   * after appending the clone and returning its initial origin. Omit to
-   * append an unmodified clone and default the origin to
-   * `platform.rectOf(clone)`.
-   */
-  prepareClone?: GhostClonePreparer;
-}
-
-/**
- * The platform capabilities ghost requires: cloning, root lookup, style
- * mutation (for pointer-following) and tree mutation. Clones are appended to
+ * The platform capabilities ghost requires: cloning, root lookup, clone
+ * preparation, pointer translation and tree mutation. Clones are appended to
  * the platform's `rootElement()`; override it to use a custom portal.
- * Passing `prepareClone` additionally requires attribute traversal/write and
- * class capabilities for the strategy.
  */
-export type GhostPlatform<
-  Plat extends AnyPlatform,
-  O extends GhostPluginOptions = Record<never, never>,
-> = Plat &
+export type GhostPlatform<Plat extends AnyPlatform> = Plat &
   Pick<
     PlatformCapabilities<PlatformElement<Plat>>,
     | 'cloneElement'
+    | 'prepareGhostClone'
     | 'rootElement'
     | 'appendChild'
     | 'removeElement'
-    | 'setStyles'
-    | ('prepareClone' extends keyof O
-        ? | 'descendantsWithAttribute'
-          | 'setAttribute'
-          | 'removeAttribute'
-          | 'addClasses'
-        : never)
+    | 'translateElement'
   >;
 
 /** Generic ghost plugin type (see `DndPlugin`). */
-export type GhostPlugin<O extends GhostPluginOptions = Record<never, never>> = <
-  Data,
-  Plat extends AnyPlatform,
->(
-  dnd: Dnd<Data, GhostPlatform<Plat, O>>
+export type GhostPlugin = <Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, GhostPlatform<Plat>>
 ) => Unsubscribe;
 
 /**
  * Ghost feedback: clones the source on drag start, appends it to the platform
- * root, optionally prepares it and measures its origin through
- * `prepareClone` (e.g. `prepareGhostClone()`), moves it with the pointer
- * (preserving grab offset), and removes it on finish. Without `prepareClone`,
- * the clone's origin defaults to `platform.rectOf(clone)`. The original is
- * untouched — hide or fade it via `isDragged` if desired.
+ * root, prepares it and measures its origin through the platform's
+ * `prepareGhostClone` capability (e.g. `prepareGhostClone` from
+ * `@x0k/svelte-dnd/platforms/dom/ghost`), moves it with the pointer via the
+ * platform's `translateElement` capability (preserving grab offset), and
+ * removes it on finish. The original is untouched — hide or fade it via
+ * `isDragged` if desired.
  */
-export function ghost(): GhostPlugin<Record<never, never>>;
-export function ghost<const O extends GhostPluginOptions>(
-  options: O &
-    GhostPluginOptions &
-    Record<Exclude<keyof O, keyof GhostPluginOptions>, never>
-): GhostPlugin<O>;
-export function ghost(
-  options: GhostPluginOptions = {}
-): GhostPlugin<GhostPluginOptions> {
+export function ghost(): GhostPlugin {
   return <Data, Plat extends AnyPlatform>(
-    dnd: Dnd<Data, GhostPlatform<Plat, GhostPluginOptions>>
+    dnd: Dnd<Data, GhostPlatform<Plat>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = $derived(
-      platformOf(dnd) as unknown as GhostPlatform<Plat, GhostPluginOptions>
-    );
-    const prepare = $derived(options.prepareClone ?? defaultPrepare);
+    const platform = $derived(platformOf(dnd));
     const clones = new Map<PointerId, { clone: El; offMove: Unsubscribe }>();
 
     function removeEntry(pointerId: PointerId): void {
@@ -196,7 +77,7 @@ export function ghost(
       platform.appendChild(portal, clone);
       let origin: Rect;
       try {
-        origin = prepare(clone, { platform, shape: opShape });
+        origin = platform.prepareGhostClone(clone, opShape);
       } catch (error) {
         platform.removeElement(clone);
         throw error;
@@ -218,12 +99,7 @@ export function ghost(
         hasApplied = true;
         appliedX = nextX;
         appliedY = nextY;
-        platform.setStyles(clone, {
-          // Use the individual `translate` property, not `transform`, so
-          // drag-state CSS such as `rotate` composes around transform-origin
-          // without rotating the translation itself.
-          translate: `${nextX}px ${nextY}px`,
-        });
+        platform.translateElement(clone, nextX, nextY);
       };
       applyPosition();
 

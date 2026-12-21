@@ -24,9 +24,16 @@ import {
   type Draggable,
 } from './core/index.ts';
 import { restrictToBounds } from './helpers/modifiers.ts';
-import { layoutRectOf as domLayoutRectOf } from './platforms/dom-layout.ts';
-import * as domPlatform from './platforms/dom.ts';
-import { ghost, prepareGhostClone } from './plugins/ghost.svelte.ts';
+import * as dom from './platforms/dom/dom.ts';
+import { prepareGhostClone } from './platforms/dom/ghost.ts';
+import { layoutRectOf } from './platforms/dom/layout.ts';
+import { ghost } from './plugins/ghost.svelte.ts';
+
+const platform = {
+  ...dom,
+  layoutRectOf,
+  prepareGhostClone: prepareGhostClone,
+};
 import {
   keyboardAnnouncements,
   keyboardSensor,
@@ -42,8 +49,6 @@ import {
   stickyTargets,
   type SortableList,
 } from './sortable/index.ts';
-
-const platform = { ...domPlatform, layoutRectOf: domLayoutRectOf };
 
 interface Item {
   id: string;
@@ -1041,7 +1046,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost({ prepareClone: prepareGhostClone() }),
+        ghost(),
       ],
     });
     const sortable = createSortableList(dnd, listOptions);
@@ -1109,7 +1114,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost({ prepareClone: prepareGhostClone() }),
+        ghost(),
       ],
     });
     const sortable = createSortableLists(dnd, listOptions);

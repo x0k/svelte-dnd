@@ -16,14 +16,14 @@
     operation,
     resolveTarget,
   } from '#lib/core/index.js';
-  import { layoutRectOf } from '#lib/platforms/dom-layout.js';
-  import { createTouchInput } from '#lib/platforms/dom-touch.js';
-  import * as domPlatform from '#lib/platforms/dom.js';
+  import * as domPlatform from '#lib/platforms/dom/dom.js';
+  import { createGhostClonePreparer } from '#lib/platforms/dom/ghost.js';
+  import { layoutRectOf } from '#lib/platforms/dom/layout.js';
+  import { createTouchInput } from '#lib/platforms/dom/touch.js';
   import { autoscroll } from '#lib/plugins/autoscroll.svelte.js';
   import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.svelte.js';
   import { dragScroll } from '#lib/plugins/drag-scroll.svelte.js';
-  import { dragState } from '#lib/plugins/drag-state.svelte.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
+  import { ghost } from '#lib/plugins/ghost.svelte.js';
   import {
     keyboardAnnouncements,
     keyboardSensor,
@@ -51,7 +51,12 @@
   } from './board-data.js';
   import ColumnHandle from './ColumnHandle.svelte';
 
-  const platform = { ...domPlatform, ...createTouchInput(), layoutRectOf };
+  const platform = {
+    ...domPlatform,
+    ...createTouchInput(),
+    layoutRectOf,
+    prepareGhostClone: createGhostClonePreparer({ classes: ['board-ghost'] }),
+  };
   let columnOrder = $state(COLUMN_DEFS);
   let itemsByColumn = $state(createInitialColumns());
 
@@ -75,9 +80,9 @@
   });
   const keyboard = sortableKeyboard(itemConfig, columnConfig);
   const dnd = createDnd({
+    platform,
     resolveTarget,
     itemType: itemType<BoardEntity>(),
-    platform,
     plugins: [
       keyboard.plugin,
       pointerSensor({
@@ -94,9 +99,7 @@
           createAnnouncer: platform.createAnnouncer,
         }),
       }),
-      // Before ghost so the clone inherits the drag-state attribute.
-      dragState(),
-      ghost({ prepareClone: prepareGhostClone() }),
+      ghost(),
       autoscroll(),
     ],
   });
@@ -111,7 +114,7 @@
     if (!op || op.kind !== 'pointer' || !element) {
       return undefined;
     }
-    const rect = platform.layoutRectOf(element);
+    const rect = layoutRectOf(element);
     return currentPointOf(op).x < rect.left + rect.width / 2
       ? 'before'
       : 'after';
@@ -125,7 +128,7 @@
 </script>
 
 <div
-  class="board h-[360px] [scrollbar-width:thin] overflow-x-auto overflow-y-hidden pb-3"
+  class="board h-90 scrollbar-thin overflow-x-auto overflow-y-hidden pb-3"
 >
   <div class="flex h-full w-max items-stretch gap-4 px-4">
     {#each columnOrder as column (column.id)}
@@ -158,8 +161,6 @@
           <span
             class={[
               'column-indicator pointer-events-none absolute inset-y-0 z-10 w-1 rounded-full bg-neutral-800 dark:bg-neutral-200',
-              // gap-4 is 16px: center the 4px line 8px from the border box,
-              // plus the 1px border that insets the absolute containing block.
               columnIndicator === 'before' ? '-left-[11px]' : '-right-[11px]',
             ]}
             data-side={columnIndicator}
@@ -215,8 +216,7 @@
 </div>
 
 <style>
-  /* The ghost clone appended to body inherits the drag-state attribute. */
-  :global(body > [data-drag-state='dragging']) {
+  :global(body > .board-ghost) {
     rotate: 4deg;
     animation: board-ghost-tilt 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
@@ -231,14 +231,12 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :global(body > [data-drag-state='dragging']) {
+    :global(body > .board-ghost) {
       animation: none;
     }
   }
 
-  /* Pivot columns on their handle (1px border + 12px padding + 12px half
-     handle) so the handle stays under the pointer while tilting. */
-  :global(body > .column[data-drag-state='dragging']) {
+  :global(body > .board-ghost.column) {
     transform-origin: calc(100% - 25px) 25px;
   }
 </style>

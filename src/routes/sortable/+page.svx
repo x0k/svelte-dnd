@@ -9,7 +9,7 @@ several lists. It is a factory, not a plugin: create one per list setup and
 attach the descriptors it returns for each item.
 
 Sortable presets require `layoutRectOf` on the context platform. For DOM apps,
-add it from `@x0k/svelte-dnd/platforms/dom-layout`; see
+it is exported from `@x0k/svelte-dnd/platforms/dom/layout`; see
 [Platform]({resolve('/platform')}).
 
 ## Single list
@@ -63,7 +63,7 @@ hit.
 Live moves across lists destroy and recreate the dragged item's node. On
 touch devices the browser cancels the native pointer stream when that
 happens, so add `createTouchInput()` from
-`@x0k/svelte-dnd/platforms/dom-touch` to keep the gesture alive; see
+`@x0k/svelte-dnd/platforms/dom/touch` to keep the gesture alive; see
 [Platform]({resolve('/platform')}).
 
 ## Options

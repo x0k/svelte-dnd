@@ -10,7 +10,7 @@ import {
 /** Platform operations available to click suppression hooks. */
 export type ClickSuppressionPlatform<El> = Pick<
   PlatformCapabilities<El>,
-  'onClick'
+  'onClick' | 'scheduleTimeout'
 >;
 
 /** Installation-scoped hooks returned by `clickSuppression()`. */
@@ -28,6 +28,11 @@ export type ClickSuppressionStrategy = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat & ClickSuppressionPlatform<PlatformElement<Plat>>>
 ) => ClickSuppressionHooks;
 
+interface PendingSuppression {
+  cancel: Unsubscribe | undefined;
+  released: boolean;
+}
+
 /**
  * Click suppression: after `suppress()`, swallow the next click in the
  * capture phase within a short bounded window (a pointerup compatibility
@@ -40,13 +45,15 @@ export function clickSuppression(): ClickSuppressionStrategy {
   return (dnd) => {
     const platform = $derived(platformOf(dnd));
     let off: Unsubscribe | undefined;
-    const pending = new Set<ReturnType<typeof setTimeout>>();
+    const pending = new Set<PendingSuppression>();
 
-    function removeTimer(timer: ReturnType<typeof setTimeout>) {
-      if (!pending.delete(timer)) {
+    function release(entry: PendingSuppression) {
+      if (!pending.delete(entry)) {
         return;
       }
-      clearTimeout(timer);
+      entry.released = true;
+      entry.cancel?.();
+      entry.cancel = undefined;
       if (pending.size === 0) {
         off?.();
         off = undefined;
@@ -55,11 +62,20 @@ export function clickSuppression(): ClickSuppressionStrategy {
 
     return {
       suppress() {
-        const timer = setTimeout(
-          () => removeTimer(timer),
+        const entry: PendingSuppression = {
+          cancel: undefined,
+          released: false,
+        };
+        pending.add(entry);
+        const cancel = platform.scheduleTimeout(
+          () => release(entry),
           CLICK_SUPPRESSION_MS
         );
-        pending.add(timer);
+        if (entry.released || !pending.has(entry)) {
+          cancel();
+        } else {
+          entry.cancel = cancel;
+        }
         if (!off) {
           off = platform.onClick(
             (event) => {
@@ -67,7 +83,7 @@ export function clickSuppression(): ClickSuppressionStrategy {
               if (next === undefined) {
                 return;
               }
-              removeTimer(next);
+              release(next);
               event.stopImmediatePropagation();
               event.preventDefault();
             },
@@ -76,8 +92,10 @@ export function clickSuppression(): ClickSuppressionStrategy {
         }
       },
       [Symbol.dispose]() {
-        for (const timer of pending) {
-          clearTimeout(timer);
+        for (const entry of pending) {
+          entry.released = true;
+          entry.cancel?.();
+          entry.cancel = undefined;
         }
         pending.clear();
         off?.();
