@@ -105,3 +105,52 @@ test('touch dragging live-moves an item across columns and drops it', async ({
     /opacity-35/
   );
 });
+
+test('touch dragging across scrolled columns keeps the page scroll position', async ({
+  page,
+}) => {
+  await page.goto('/demos');
+  await page.evaluate(() => window.scrollTo(0, 354));
+  await expect
+    .poll(() => page.evaluate(() => Math.round(window.scrollY)))
+    .toBe(354);
+
+  const board = page.locator('.board');
+  await board.evaluate((el) => {
+    el.scrollLeft = 524;
+  });
+  const columns = page.locator('.column');
+  const third = columns.nth(2);
+  const fourth = columns.nth(3);
+  await fourth.locator('.column-list').evaluate((el) => {
+    el.scrollTop = 120;
+  });
+
+  const pi = fourth.locator('.item', { hasText: 'Pi' });
+  const start = await centerOf(page, pi);
+  const boardBox = await board.boundingBox();
+  if (!boardBox) {
+    throw new Error('missing board box');
+  }
+  const target = { x: boardBox.x + 60, y: start.y };
+  const client = await page.context().newCDPSession(page);
+  await touchStart(client, start);
+  await touchMove(client, start, target, 25);
+
+  // Live reorder into the third column must not let the FLIP animation
+  // scroll the page (which previously moved the board away from the
+  // pointer and reverted the placement).
+  await expect(third.locator('.item', { hasText: 'Pi' })).toBeVisible();
+  await expect(fourth.locator('.item', { hasText: 'Pi' })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => Math.round(window.scrollY)))
+    .toBe(354);
+
+  await touchEnd(client);
+
+  await expect(third.locator('.item', { hasText: 'Pi' })).toBeVisible();
+  await expect(fourth.locator('.item', { hasText: 'Pi' })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => Math.round(window.scrollY)))
+    .toBe(354);
+});

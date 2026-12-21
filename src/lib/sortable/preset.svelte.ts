@@ -4,9 +4,12 @@ import {
   currentPointOf,
   draggables,
   elementOf,
+  operations,
+  payloadOf,
   platformOf,
   shapeOf,
   subscribe,
+  targetIdOf,
   type AnyPlatform,
   type Dnd,
   type DragOperation,
@@ -156,6 +159,27 @@ function createSortableCore<
   type El = PlatformElement<Plat>;
   const axis = $derived(config.axis);
   const live = $derived(config.live);
+
+  // Draggables created by this sortable. Their payload is resolved through
+  // `lookupItem` so a source removed mid-drag can be handled without
+  // invoking the throwing `data()` provider during targeting.
+  const ownDraggables = new WeakSet<Draggable<Item, Item, Plat>>();
+
+  // Only sources whose payload the config accepts may target this
+  // sortable's items and lists. This lets several sortable setups share one
+  // context (e.g. sortable cards inside sortable columns) without their
+  // droppables competing.
+  const acceptsSource = (
+    draggable: Draggable<Item, Item, Plat>
+  ): draggable is Draggable<Item, Item, Plat> => {
+    if (ownDraggables.has(draggable)) {
+      const item = lookupItem(draggable.id);
+      // A removed item has no live payload. Keep targets eligible so drop
+      // delivery surfaces the removed-item error as before.
+      return item === undefined || config.accepts(item);
+    }
+    return config.accepts(payloadOf(draggable));
+  };
 
   // Method call on the platform object (preserves `this` for method-style
   // platforms). Geometry is measured on demand: no layout cache or private
@@ -362,6 +386,12 @@ function createSortableCore<
   type Origin = { itemId: string; listId: string; index: number };
   const origins = new Map<PointerId, Origin>();
 
+  // A layout refresh (scroll, autoscroll, resize) can briefly leave the
+  // stationary pointer over a gap between lists. Keep the live preview
+  // across that gap until the pointer actually moves; a pointer move
+  // outside restores the original slot.
+  const layoutRefreshed = new WeakSet<DragOperation<Item, Plat>>();
+
   function restoreItem(origin: Origin): void {
     const lists = readLists();
     const current = locate(origin.itemId, lists);
@@ -399,6 +429,30 @@ function createSortableCore<
       });
     }
   });
+  const offMove = subscribe(dnd, 'move', ({ op }) => {
+    if (!live || op.kind !== 'pointer' || !layoutRefreshed.has(op)) {
+      return;
+    }
+    layoutRefreshed.delete(op);
+    // Defer until after this move's target resolution: if the pointer
+    // reaches a real target, its move hook re-places the item instead.
+    queueMicrotask(() => {
+      if (operations(dnd).get(op.pointerId) !== op) {
+        return;
+      }
+      const targetId = targetIdOf(op);
+      if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+        return;
+      }
+      const origin = origins.get(op.pointerId);
+      if (origin) {
+        restoreItem(origin);
+      }
+    });
+  });
+  const offLayout = subscribe(dnd, 'layoutChange', ({ op }) => {
+    layoutRefreshed.add(op);
+  });
   const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
     const origin = origins.get(op.pointerId);
     origins.delete(op.pointerId);
@@ -412,8 +466,12 @@ function createSortableCore<
       return;
     }
     // No real target, or the source item's own droppable used as a
-    // drop-out fallback: revert the live preview to the original slot.
+    // drop-out fallback: revert the live preview to the original slot
+    // unless a layout refresh moved the target away under the pointer.
     if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+      return;
+    }
+    if (layoutRefreshed.has(op)) {
       return;
     }
     const origin = origins.get(op.pointerId);
@@ -446,10 +504,12 @@ function createSortableCore<
       disabled: () =>
         (options.disabled?.() ?? false) || (options.locked?.() ?? false),
     });
+    ownDraggables.add(draggable);
     const droppableId = itemDroppableId(itemId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
+      accepts: acceptsSource,
       disabled: () => options.disabled?.() ?? false,
       detect: normalDetect,
       // onMove only: moveDrag also fires onMove after onEnter, and placing
@@ -484,6 +544,7 @@ function createSortableCore<
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
       priority: 1,
+      accepts: acceptsSource,
       detect: normalDetect,
       onMove: ({ draggable: dragged, op }) => {
         if (op.kind !== 'pointer') {
@@ -514,6 +575,8 @@ function createSortableCore<
     list,
     [Symbol.dispose]() {
       offStart();
+      offMove();
+      offLayout();
       offFinish();
       offOver();
     },

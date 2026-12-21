@@ -90,6 +90,9 @@ export function prepareGhostClone(
       width: `${shape.width}px`,
       height: `${shape.height}px`,
       transform: 'none',
+      // CSS transitions on the source (for example `transition: all`)
+      // would otherwise animate the ghost's transform and make it lag.
+      transition: 'none',
       'pointer-events': 'none',
       'z-index': zIndex,
     });
@@ -216,7 +219,10 @@ export function ghost(
         appliedX = nextX;
         appliedY = nextY;
         platform.setStyles(clone, {
-          transform: `translate3d(${nextX}px, ${nextY}px, 0)`,
+          // Use the individual `translate` property, not `transform`, so
+          // drag-state CSS such as `rotate` composes around transform-origin
+          // without rotating the translation itself.
+          translate: `${nextX}px ${nextY}px`,
         });
       };
       applyPosition();

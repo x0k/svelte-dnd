@@ -174,15 +174,19 @@ or hide the source while dragging.
 
 The clone is appended to the platform's `rootElement()` (`document.body` in
 the DOM platform, or your custom portal), positioned with the original grab
-offset, and removed on finish or disposal.
+offset, and removed on finish or disposal. Because it is mounted outside the
+source's ancestors, inherited styles from those ancestors (for example
+typography set on a page wrapper) are not copied to the clone; style the
+draggable element itself or override `rootElement` if the ghost needs them.
 
 <!-- gen:options GhostPluginOptions -->
 
 **`prepareGhostClone({ class?, zIndex? })`** — strips duplicate ids from the
 clone subtree, marks the clone `aria-hidden`, applies fixed positioning and
-the source shape's width/height, sets `pointer-events: none`, adds optional
-classes, and applies `zIndex` (default `9999`). It returns the measured clone
-rect as the initial origin. `class` takes an array of class names.
+the source shape's width/height, disables CSS transitions on the clone, sets
+`pointer-events: none`, adds optional classes, and applies `zIndex` (default
+`9999`). It returns the measured clone rect as the initial origin. `class`
+takes an array of class names.
 
 If custom preparation throws, the plugin removes the clone and rethrows.
 

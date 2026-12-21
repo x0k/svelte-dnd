@@ -214,20 +214,31 @@ function parsePx(value: string | undefined, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function parseTranslate(transform: string | undefined): {
+function parseTranslate(style: Record<string, string>): {
   x: number;
   y: number;
 } {
-  if (!transform) {
-    return { x: 0, y: 0 };
+  let x = 0;
+  let y = 0;
+  const transform = style.transform;
+  if (transform) {
+    const match =
+      /translate3d\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform) ??
+      /translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform);
+    if (match) {
+      x += Number.parseFloat(match[1]);
+      y += Number.parseFloat(match[2]);
+    }
   }
-  const match =
-    /translate3d\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform) ??
-    /translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform);
-  if (!match) {
-    return { x: 0, y: 0 };
+  const translate = style.translate;
+  if (translate && translate !== 'none') {
+    const match = /(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?/.exec(translate);
+    if (match) {
+      x += Number.parseFloat(match[1]);
+      y += match[2] ? Number.parseFloat(match[2]) : 0;
+    }
   }
-  return { x: Number.parseFloat(match[1]), y: Number.parseFloat(match[2]) };
+  return { x, y };
 }
 
 function textContentOf(node: CanvasNode): string {
@@ -349,7 +360,7 @@ function layoutFixedElement(
   const height = parsePx(style.height, 0);
   const left = parsePx(style.left, 0);
   const top = parsePx(style.top, 0);
-  const translate = parseTranslate(style.transform);
+  const translate = parseTranslate(style);
   scene.layout.set(
     element,
     makeRect(

@@ -364,6 +364,22 @@ test('createDnd type inference', () => {
   void manualConfig;
   const keyboardStrategy = sortableKeyboard(keyboardListConfig);
   expectTypeOf(keyboardStrategy).toEqualTypeOf<SortableKeyboard>();
+  // One keyboard recipe can serve several sortable configs sharing a context.
+  expectTypeOf(
+    sortableKeyboard(keyboardListConfig, keyboardListConfig)
+  ).toEqualTypeOf<SortableKeyboard>();
+  // `accepts` filters sources by live payload and accepts type guards.
+  const filteredConfig = sortableConfig({
+    items: () => inferredItems,
+    onItemsChange: () => {},
+    accepts: (value): value is Item => typeof value === 'object',
+  });
+  sortableConfig({
+    items: () => inferredItems,
+    onItemsChange: () => {},
+    accepts: () => true,
+  });
+  void filteredConfig;
   // @ts-expect-error a sortable config is required
   sortableKeyboard();
   sortableConfig({

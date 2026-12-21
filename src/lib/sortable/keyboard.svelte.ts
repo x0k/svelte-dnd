@@ -32,8 +32,9 @@ export type SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
 
 /**
  * Item-index keyboard navigation recipe created by
- * `sortableKeyboard(config)`. Install `plugin` in the context (before
- * `keyboardSensor()`) and pass `navigation` to the sensor.
+ * `sortableKeyboard(config, ...configs)`. Install `plugin` in the context
+ * (before `keyboardSensor()`) and pass `navigation` to the sensor. Pass
+ * several configs when multiple sortables share one context.
  */
 export interface SortableKeyboard {
   /** Plugin initializing the recipe for a context. */
@@ -42,19 +43,40 @@ export interface SortableKeyboard {
   readonly navigation: KeyboardNavigationSource;
 }
 
-/**
- * Index-based keyboard navigation for sortable lists. Pass the same
- * `sortableConfig()` as the sortable preset, install `keyboard.plugin` in the
- * context plugins before `keyboardSensor({ navigation: keyboard.navigation })`.
- * Along-axis arrows reorder within a list, cross-axis arrows move between
- * lists, and Home/End jump to the ends. Keyboard moves update lists
- * immediately.
- */
-export function sortableKeyboard(config: SortableConfig): SortableKeyboard {
+interface KeyboardRecipe {
+  readonly state: SortableConfigState;
+  readonly axis: () => 'x' | 'y';
+  readonly isDisabledForList: (listId: string) => boolean;
+  navigation: KeyboardNavigation | undefined;
+}
+
+function createKeyboardRecipe(config: SortableConfig): KeyboardRecipe {
   const state = sortableConfigState(config);
   const axis = $derived(config.axis);
   const isDisabledForList = (listId: string) => state.isDisabledForList(listId);
-  let navigation: KeyboardNavigation | undefined;
+  return {
+    state,
+    axis: () => axis,
+    isDisabledForList,
+    navigation: undefined,
+  };
+}
+
+/**
+ * Index-based keyboard navigation for sortable lists. Pass the same
+ * `sortableConfig()` objects as the sortable presets, install
+ * `keyboard.plugin` in the context plugins before
+ * `keyboardSensor({ navigation: keyboard.navigation })`. Along-axis arrows
+ * reorder within a list, cross-axis arrows move between lists, and
+ * Home/End jump to the ends. Keyboard moves update lists immediately.
+ * Several configs can share one recipe when their sortables share a
+ * context; each draggable uses the first config whose lists contain it.
+ */
+export function sortableKeyboard(
+  config: SortableConfig,
+  ...configs: SortableConfig[]
+): SortableKeyboard {
+  const recipes = [config, ...configs].map(createKeyboardRecipe);
   let installed = false;
   const plugin: SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, LayoutPlatform<Plat>>
@@ -65,24 +87,39 @@ export function sortableKeyboard(config: SortableConfig): SortableKeyboard {
       );
     }
     installed = true;
-    navigation = createNavigation(dnd, state, () => axis, isDisabledForList);
+    for (const recipe of recipes) {
+      recipe.navigation = createNavigation(
+        dnd,
+        recipe.state,
+        recipe.axis,
+        recipe.isDisabledForList
+      );
+    }
     return () => {
       installed = false;
-      navigation = undefined;
+      for (const recipe of recipes) {
+        recipe.navigation = undefined;
+      }
     };
   };
   return {
     plugin,
     navigation: {
       navigationOf(draggable) {
-        if (!navigation) {
+        if (!installed) {
           throw new Error(
             `${PACKAGE_NAME}: install the sortable keyboard recipe plugin before keyboardSensor()`
           );
         }
-        return locateItem(draggable.id, state.readLists()) !== undefined
-          ? navigation
-          : undefined;
+        for (const recipe of recipes) {
+          if (
+            recipe.navigation &&
+            locateItem(draggable.id, recipe.state.readLists()) !== undefined
+          ) {
+            return recipe.navigation;
+          }
+        }
+        return undefined;
       },
     },
   };

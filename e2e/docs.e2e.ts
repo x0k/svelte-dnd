@@ -25,7 +25,7 @@ test('home renders the README and demos live on their own page', async ({
   // Demo source is collapsed by default; expand a card to reveal it.
   await page.getByRole('button', { name: 'Show code' }).first().click();
   await expect(page.locator('main')).toContainText('createSortableLists');
-  await expect(page.getByText('Two-column board')).toBeVisible();
+  await expect(page.getByText('Multi-column board')).toBeVisible();
 });
 
 test('search box finds a section and navigates to it', async ({ page }) => {

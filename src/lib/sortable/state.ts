@@ -33,11 +33,20 @@ export interface SortableCommonOptions {
   axis?: 'x' | 'y';
   /**
    * Reorder live while dragging (default) or only at drop. Live, the
-   * preview reverts the dragged item to its origin when over no droppable.
-   * A cancel restores only the canceled drag's item, preserving other
+   * preview reverts the dragged item to its origin when a pointer move
+   * leaves every droppable; scroll or layout changes under a stationary
+   * pointer keep the preview until the pointer moves or another target is
+   * hit. A cancel restores only the canceled drag's item, preserving other
    * concurrent reorders. @default true
    */
   live?: boolean;
+  /**
+   * Restricts which drag sources may target this sortable's items and lists.
+   * Receives the source's live payload; return `true` to accept it. Defaults
+   * to accepting every draggable. Use a type guard to let several sortable
+   * configurations share one context without targeting each other.
+   */
+  accepts?: (data: unknown) => boolean;
 }
 
 export interface SortableKeyboardOptions {
@@ -72,6 +81,8 @@ export interface SortableConfigBase {
   readonly axis: 'x' | 'y';
   /** Whether pointer reorders are live, read reactively. */
   readonly live: boolean;
+  /** Whether the source payload is accepted as a drop target. */
+  accepts(data: unknown): boolean;
 }
 
 export interface SortableSingleConfig extends SortableConfigBase {
@@ -108,6 +119,8 @@ function asSortableConfig<Config extends SortableConfig>(
   return config as unknown as Config;
 }
 
+const acceptAll = () => true;
+
 /**
  * Creates the shared list configuration for a sortable preset and its
  * recipes. Single-list configs pass `items`/`onItemsChange`; multi-list
@@ -133,6 +146,7 @@ export function sortableConfig(
       get live() {
         return options.live ?? true;
       },
+      accepts: (data) => (options.accepts ?? acceptAll)(data),
       readLists: () => ({ [SINGLE_LIST]: options.items() }),
       writeLists: (lists) => {
         options.onItemsChange([...(lists[SINGLE_LIST] ?? [])]);
@@ -149,6 +163,7 @@ export function sortableConfig(
     get live() {
       return options.live ?? true;
     },
+    accepts: (data) => (options.accepts ?? acceptAll)(data),
     readLists: () => options.lists(),
     writeLists: (lists) => {
       options.onListsChange(lists as Record<string, Identified<string>[]>);

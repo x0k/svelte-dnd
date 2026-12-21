@@ -647,10 +647,11 @@ describe('dnd', () => {
     expect(clone.classList.contains('extra')).toBe(true);
     // No duplicated ids anywhere in the clone subtree.
     expect(clone.querySelectorAll('[id]')).toHaveLength(0);
-    expect(clone.style.transform).toContain('translate3d');
+    expect(clone.style.translate).toContain('px');
+    expect(clone.style.transition).toBe('none');
 
     await moveWindow(120, 120);
-    expect(clone.style.transform).not.toContain('translate3d(0px, 0px');
+    expect(clone.style.translate).not.toBe('0px 0px');
 
     fire(window, 'pointerup', 120, 120);
     expect(portal.children.length).toBe(0);
@@ -704,10 +705,10 @@ describe('dnd', () => {
     expect(clone.getAttribute('aria-hidden')).toBeNull();
     expect(clone.style.position).toBe('absolute');
     expect(clone.style.pointerEvents).toBe('');
-    expect(clone.style.transform).toBe('translate3d(0px, 0px, 0px)');
+    expect(clone.style.translate).toBe('0px');
 
     moveDrag(dnd, 1, { x: 60, y: 70 });
-    expect(clone.style.transform).toBe('translate3d(50px, 60px, 0px)');
+    expect(clone.style.translate).toBe('50px 60px');
 
     stopDrag(dnd, 1, { canceled: true });
     expect(portal.children).toHaveLength(0);
@@ -765,7 +766,7 @@ describe('dnd', () => {
     expect(attachedDuringPreparation).toBe(true);
     expect(clone.getAttribute('data-shape')).toBe('5,6,30,40');
     // The origin returned by the strategy drives the initial translation.
-    expect(clone.style.transform).toBe('translate3d(5px, 6px, 0px)');
+    expect(clone.style.translate).toBe('5px 6px');
 
     stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
@@ -6067,7 +6068,7 @@ describe('dnd', () => {
     // the clone by exactly the pointer delta from activation.
     await moveWindow(80, 90);
     // (The browser serializes the unitless `0` as `0px` on read-back.)
-    expect(clone!.style.transform).toBe('translate3d(50px, 60px, 0px)');
+    expect(clone!.style.translate).toBe('50px 60px');
 
     fire(window, 'pointerup', 80, 90);
     expect(clone!.isConnected).toBe(false);
