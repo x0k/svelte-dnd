@@ -127,9 +127,7 @@
   });
 </script>
 
-<div
-  class="board h-90 scrollbar-thin overflow-x-auto overflow-y-hidden pb-3"
->
+<div class="board h-90 scrollbar-thin overflow-x-auto overflow-y-hidden pb-3">
   <div class="flex h-full w-max items-stretch gap-4 px-4">
     {#each columnOrder as column (column.id)}
       {const columnDroppable = $derived(itemSortable.list(column.id))}

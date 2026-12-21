@@ -686,7 +686,10 @@ test('swapping the last columns at the right edge keeps the board scroll', async
 test('dragging the resizer updates the pane width', async ({ page }) => {
   await page.goto('/demos');
 
-  await expect(page.getByText('320px').first()).toBeVisible();
+  const pane = page.locator('.pane-left');
+  await expect
+    .poll(async () => Math.round((await pane.boundingBox())?.width ?? 0))
+    .toBe(320);
 
   const resizer = page.locator('.resizer');
   await resizer.scrollIntoViewIfNeeded();
@@ -704,8 +707,7 @@ test('dragging the resizer updates the pane width', async ({ page }) => {
   });
   await page.mouse.up();
 
-  const width = page.locator('strong').first();
   await expect
-    .poll(async () => Number.parseInt((await width.textContent()) ?? '', 10))
+    .poll(async () => Math.round((await pane.boundingBox())?.width ?? 0))
     .toBeGreaterThan(500);
 });

@@ -90,7 +90,7 @@ const resizer = createDraggable(dnd, {
     startWidth = paneWidth;
   },
   onMove({ op }) {
-    paneWidth = clamp(startWidth + deltaOf(op).x);
+    paneWidth = Math.max(120, startWidth + deltaOf(op).x);
   },
 });
 ```
