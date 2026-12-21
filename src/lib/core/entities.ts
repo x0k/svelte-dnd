@@ -1,6 +1,11 @@
 import { untrack } from 'svelte';
 
-import type { CollisionDetector } from '../helpers/collision.ts';
+import {
+  rectContains,
+  type CollisionDetector,
+  type CollisionInput,
+  type Rect,
+} from '../helpers/collision.ts';
 import type { DragModifier } from '../helpers/modifiers.ts';
 import { draggables, subscribe } from './dnd.ts';
 import type { Dnd, Unsubscribe } from './dnd.ts';
@@ -176,34 +181,6 @@ export interface DroppableOptions<
 }
 
 /**
- * Internal entity state. A descriptor is a pure options holder; active
- * attachment state (element, handles) lives on the context and is keyed by id.
- */
-export interface DraggableEntityState<Item, Data, Plat extends AnyPlatform> {
-  readonly kind: 'draggable';
-  /**
-   * The original options object, kept live: properties are read on demand so
-   * getter-based reactive options work without snapshotting at creation.
-   */
-  options: DraggableOptionsBase<Data, Data, Plat>;
-  /**
-   * Reads the payload lazily through the live options object (covariant in
-   * `Item`); `payloadOf` reads this.
-   */
-  readonly data: () => Item | undefined;
-}
-
-export interface DroppableEntityState<Data, Plat extends AnyPlatform> {
-  readonly kind: 'droppable';
-  /**
-   * Stored with the context payload type: the droppable's narrower `Item`
-   * and `Accepted` exist only in the factory's option types (driving
-   * callback inference); at runtime targeting narrows before drop delivery.
-   */
-  options: DroppableOptions<Data, Data, Data, Plat>;
-}
-
-/**
  * A draggable entity. `Item` is its payload type (a narrower subtype of
  * the context's `Data` when they differ); `Plat` is the context's platform.
  *
@@ -270,24 +247,54 @@ export class DraggableImpl<
   readonly id: string;
   declare readonly [DRAGGABLE_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
-  readonly #state: DraggableEntityState<Item, Data, Plat>;
+  /**
+   * The original options object, kept live: properties are read on demand so
+   * getter-based reactive options work without snapshotting at creation.
+   */
+  readonly #options: DraggableOptions<Item, Data, Plat>;
 
   constructor(
     id: string,
     owner: DndRuntime<Data, Plat>,
-    state: DraggableEntityState<Item, Data, Plat>
+    options: DraggableOptions<Item, Data, Plat>
   ) {
     this.id = id;
     this.#owner = owner;
-    this.#state = state;
+    this.#options = options;
   }
 
   get owner(): DndRuntime<Data, Plat> {
     return this.#owner;
   }
 
-  get state(): DraggableEntityState<Item, Data, Plat> {
-    return this.#state;
+  get disabled(): boolean {
+    return this.#options.disabled?.() ?? false;
+  }
+
+  get modifiers(): readonly DragModifier[] {
+    return this.#options.modifiers ?? [];
+  }
+
+  /**
+   * Reads the payload lazily through the live options object (covariant in
+   * `Item`); `payloadOf` reads this. The factory requires a provider unless
+   * `Item` includes `undefined`, so an absent provider is representable by
+   * `Item` itself.
+   */
+  data(): Item {
+    return this.#options.data?.() as Item;
+  }
+
+  start(op: DragOperation<Data, Plat>): void {
+    this.#options.onStart?.({ draggable: this, op });
+  }
+
+  move(op: DragOperation<Data, Plat>, event: NativeEvent): void {
+    this.#options.onMove?.({ draggable: this, op, event });
+  }
+
+  beforeDrop(data: Item, op: DragOperation<Data, Plat>): void {
+    this.#options.onBeforeDrop?.({ data, draggable: this, op });
   }
 }
 
@@ -299,24 +306,89 @@ export class DroppableImpl<
   readonly id: string;
   declare readonly [DROPPABLE_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
-  readonly #state: DroppableEntityState<Data, Plat>;
+  /**
+   * Stored with the context payload type: the droppable's narrower `Item`
+   * and `Accepted` exist only in the factory's option types (driving
+   * callback inference); at runtime targeting narrows before drop delivery.
+   */
+  readonly #options: DroppableOptions<Data, Data, Data, Plat>;
 
   constructor(
     id: string,
     owner: DndRuntime<Data, Plat>,
-    state: DroppableEntityState<Data, Plat>
+    options: DroppableOptions<Data, Data, Data, Plat>
   ) {
     this.id = id;
     this.#owner = owner;
-    this.#state = state;
+    this.#options = options;
   }
 
   get owner(): DndRuntime<Data, Plat> {
     return this.#owner;
   }
 
-  get state(): DroppableEntityState<Data, Plat> {
-    return this.#state;
+  get disabled(): boolean {
+    return this.#options.disabled?.() ?? false;
+  }
+
+  get priority(): number {
+    return this.#options.priority ?? 0;
+  }
+
+  accepts(draggable: Draggable<Data, Data, Plat>): boolean {
+    return this.#options.accepts?.(draggable) ?? true;
+  }
+
+  detect(input: CollisionInput, rect: Rect): number | null {
+    return (this.#options.detect ?? rectContains)(input, rect);
+  }
+
+  enter(
+    draggable: Draggable<Data, Data, Plat>,
+    op: DragOperation<Data, Plat>
+  ): void {
+    this.#options.onEnter?.({
+      droppable: this,
+      draggable,
+      op,
+    });
+  }
+
+  move(
+    draggable: Draggable<Data, Data, Plat>,
+    op: DragOperation<Data, Plat>,
+    event: NativeEvent
+  ): void {
+    this.#options.onMove?.({
+      droppable: this,
+      draggable,
+      op,
+      event,
+    });
+  }
+
+  leave(
+    draggable: Draggable<Data, Data, Plat>,
+    op: DragOperation<Data, Plat>
+  ): void {
+    this.#options.onLeave?.({
+      droppable: this,
+      draggable,
+      op,
+    });
+  }
+
+  drop(
+    data: Data,
+    draggable: Draggable<Data, Data, Plat>,
+    op: DragOperation<Data, Plat>
+  ): void {
+    this.#options.onDrop?.({
+      data,
+      droppable: this,
+      draggable,
+      op,
+    });
   }
 }
 
@@ -334,12 +406,7 @@ export function createDraggable<
 ): Draggable<Item, Data, Plat> {
   const runtime = asRuntime(dnd);
   runtime.assertAlive('create a draggable');
-  const state: DraggableEntityState<Item, Data, Plat> = {
-    kind: 'draggable',
-    options,
-    data: () => options.data?.(),
-  };
-  return new DraggableImpl<Item, Data, Plat>(options.id, runtime, state);
+  return new DraggableImpl<Item, Data, Plat>(options.id, runtime, options);
 }
 
 /**
@@ -357,11 +424,7 @@ export function createDroppable<
 ): Droppable<Item, Data, Plat> {
   const runtime = asRuntime(dnd);
   runtime.assertAlive('create a droppable');
-  const state: DroppableEntityState<Data, Plat> = {
-    kind: 'droppable',
-    options,
-  };
-  return new DroppableImpl<Item, Data, Plat>(options.id, runtime, state);
+  return new DroppableImpl<Item, Data, Plat>(options.id, runtime, options);
 }
 
 // ── Attachments ──
@@ -426,9 +489,9 @@ export function elementOf<Item, Data, Plat extends AnyPlatform>(
 /** Reads the source's live `data()` payload (the same value drop delivers). */
 export function payloadOf<Item, Data, Plat extends AnyPlatform>(
   draggable: Draggable<Item, Data, Plat>
-): Item | undefined {
+): Item {
   const current = asDraggable(draggable).owner.currentDraggable(draggable);
-  return asDraggable(current).state.data();
+  return asDraggable(current).data();
 }
 
 /**

@@ -3,7 +3,7 @@
 // `collisions()` exposes the full ranked list and both share
 // `scoreDroppable()` so eligibility and detector scoring agree.
 
-import { rectContains, type CollisionInput } from '../helpers/collision.ts';
+import type { CollisionInput } from '../helpers/collision.ts';
 import type { Dnd } from './dnd.ts';
 import type { Collision, Draggable, Droppable } from './entities.ts';
 import { asDroppable, asOperation, asRuntime } from './internals.ts';
@@ -24,7 +24,7 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   input: CollisionInput,
   platform: Plat
 ): number | null {
-  const current = state.currentDroppable(droppable);
+  const current = asDroppable(state.currentDroppable(droppable));
   if (!state.isEligible(current, draggable)) {
     return null;
   }
@@ -32,11 +32,7 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   if (element === undefined) {
     return null;
   }
-  const rect = platform.rectOf(element);
-  return (asDroppable(current).state.options.detect ?? rectContains)(
-    input,
-    rect
-  );
+  return current.detect(input, platform.rectOf(element));
 }
 
 /**
@@ -56,13 +52,13 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
   if (!draggable) {
     return undefined;
   }
-  const input = asOperation(op).state.detectorInput;
+  const input = asOperation(op).detectorInput;
   let best: Droppable<Data, Data, Plat> | undefined;
   let bestScore = Infinity;
   let bestPriority = -Infinity;
   for (const registered of state.droppables.values()) {
     const droppable = state.currentDroppable(registered);
-    const priority = asDroppable(droppable).state.options.priority ?? 0;
+    const priority = asDroppable(droppable).priority;
     // A lower-priority droppable can never beat the current best.
     if (priority < bestPriority) {
       continue;
@@ -93,7 +89,7 @@ export function collisions<Data, Plat extends AnyPlatform>(
   const draggable = state.draggables.get(op.sourceId);
   const result: Collision<Data, Plat>[] = [];
   if (draggable) {
-    const input = asOperation(op).state.detectorInput;
+    const input = asOperation(op).detectorInput;
     const platform = state.platform;
     for (const registered of state.droppables.values()) {
       const droppable = state.currentDroppable(registered);
@@ -108,7 +104,7 @@ export function collisions<Data, Plat extends AnyPlatform>(
         result.push({
           droppable,
           score,
-          priority: asDroppable(droppable).state.options.priority ?? 0,
+          priority: asDroppable(droppable).priority,
         });
       }
     }

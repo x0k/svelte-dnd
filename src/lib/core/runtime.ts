@@ -11,7 +11,12 @@ import type {
   DndEventType,
   Unsubscribe,
 } from './dnd.ts';
-import type { Draggable, Droppable, Entity } from './entities.ts';
+import {
+  DraggableImpl,
+  type Draggable,
+  type Droppable,
+  type Entity,
+} from './entities.ts';
 import { HandleStore } from './handles.ts';
 import {
   asDraggable,
@@ -153,41 +158,34 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
     droppable: Droppable<Item, Data, Plat>,
     draggable: Draggable<Item, Data, Plat>
   ): boolean {
-    const current = this.currentDroppable(droppable);
+    const current = asDroppable(this.currentDroppable(droppable));
     const element = this.droppableElements.get(current.id);
     if (element === undefined) {
       return false;
     }
-    const options = asDroppable(current).state.options;
     return (
-      !(options.disabled?.() ?? false) &&
+      !current.disabled &&
       this.readPlatform().isAttached(element) &&
-      (options.accepts?.(this.currentDraggable(draggable)) ?? true)
+      current.accepts(this.currentDraggable(draggable))
     );
   }
 
   elementOf<Item>(
     entity: Entity<Item, Data, Plat>
   ): PlatformElement<Plat> | undefined {
-    return asEntity(entity).state.kind === 'draggable'
+    return asEntity(entity) instanceof DraggableImpl
       ? this.draggableElements.get(entity.id)
       : this.droppableElements.get(entity.id);
   }
 
   isDisabled<Item>(entity: Entity<Item, Data, Plat>): boolean {
-    const state = asEntity(entity).state;
-    if (state.kind === 'draggable') {
-      const current = this.draggables.get(entity.id);
-      const options = current
-        ? asDraggable(current).state.options
-        : state.options;
-      return options.disabled?.() ?? false;
+    const current = asEntity(entity);
+    if (current instanceof DraggableImpl) {
+      const registered = this.draggables.get(entity.id);
+      return (registered ? asDraggable(registered) : current).disabled;
     }
-    const current = this.droppables.get(entity.id);
-    const options = current
-      ? asDroppable(current).state.options
-      : state.options;
-    return options.disabled?.() ?? false;
+    const registered = this.droppables.get(entity.id);
+    return (registered ? asDroppable(registered) : current).disabled;
   }
 
   clear(): void {
@@ -228,7 +226,7 @@ export class OperationStore<Data, Plat extends AnyPlatform> {
 
   isOver(targetId: string): boolean {
     for (const op of this.active.values()) {
-      if (asOperation(op).state.targetId === targetId) {
+      if (asOperation(op).targetId === targetId) {
         return true;
       }
     }
