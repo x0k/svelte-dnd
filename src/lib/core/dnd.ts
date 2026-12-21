@@ -262,14 +262,14 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
     disposed: runtime.disposed,
     status: runtime.operations.size > 0 ? 'dragging' : 'idle',
     operations: [...runtime.operations.values()].map((op) => {
-      const opState = asOperation(op).state;
+      const operation = asOperation(op);
       return {
         pointerId: op.pointerId,
         kind: op.kind,
         sourceId: op.sourceId,
-        targetId: opState.targetId,
-        current: { ...opState.current },
-        initial: { ...opState.initial },
+        targetId: operation.targetId,
+        current: { ...operation.current },
+        initial: { ...operation.initial },
       };
     }),
     draggables: [...runtime.draggables.keys()],

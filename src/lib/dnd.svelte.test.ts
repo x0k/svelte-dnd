@@ -613,7 +613,7 @@ describe('dnd', () => {
     await moveWindow(260, 260);
     expect(live).toEqual({ x: 260, y: 260 });
     expect(positionOf(op).current).not.toBe(live);
-    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item | undefined>();
+    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item>();
     expect(payloadOf(draggable)).toEqual({ value: 42 });
     expect(isDragged(draggable)).toBe(true);
 
@@ -845,7 +845,7 @@ describe('dnd', () => {
       const op = operation(dnd);
       const source = op && sourceOf(op);
       if (source) {
-        expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
+        expectTypeOf(payloadOf(source)).toEqualTypeOf<Item>();
       }
       return () => {};
     };
@@ -862,7 +862,7 @@ describe('dnd', () => {
       data: () => ({ value: 1 }),
     });
     const detach = drag(draggable)(el) as () => void;
-    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item | undefined>();
+    expectTypeOf(payloadOf(draggable)).toEqualTypeOf<Item>();
     expect(payloadOf(draggable)).toEqual({ value: 1 });
 
     const op = startDrag(dnd, {
@@ -875,7 +875,7 @@ describe('dnd', () => {
     const source = sourceOf(op);
     expect(source).toBeDefined();
     if (source) {
-      expectTypeOf(payloadOf(source)).toEqualTypeOf<Item | undefined>();
+      expectTypeOf(payloadOf(source)).toEqualTypeOf<Item>();
       expect(source.id).toBe('x');
     }
 
@@ -883,7 +883,7 @@ describe('dnd', () => {
     const offFinish = subscribe(dnd, 'finish', ({ op: finishOp }) => {
       const finishSource = sourceOf(finishOp);
       if (finishSource) {
-        expectTypeOf(payloadOf(finishSource)).toEqualTypeOf<Item | undefined>();
+        expectTypeOf(payloadOf(finishSource)).toEqualTypeOf<Item>();
       }
       finished = true;
     });
