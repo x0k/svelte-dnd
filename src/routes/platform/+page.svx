@@ -35,7 +35,8 @@ const dnd = createDnd({
 
 Sortable presets require `layoutRectOf`, which lives in the optional
 `@x0k/svelte-dnd/platforms/dom-layout` module. The composition above
-satisfies every built-in plugin and preset.
+satisfies every built-in plugin and preset. Touch drags that cross live
+reordered lists also want the optional touch input module described below.
 
 For smaller bundles, import only what your plugins and preset need. A
 sortable-only context with no plugins needs just the core port plus
@@ -66,6 +67,34 @@ module so apps that do not use sortable presets do not include it.
 
 Use it instead of `getBoundingClientRect()` when measuring for hit tests
 during FLIP animations.
+
+### Touch pointer normalization
+
+Native touch pointer events end when their `pointerdown` target leaves the
+document: the browser drops implicit pointer capture and fires
+`pointercancel`. A live cross-list sortable move does exactly that — the
+dragged item moves to another container and its source node is destroyed —
+so a touch drag would stop mid-gesture. Touch Events keep targeting the
+original node after it is detached, so the optional
+`@x0k/svelte-dnd/platforms/dom-touch` module tracks touches through them
+and synthesizes the pointer stream sensors consume:
+
+```ts
+import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom-touch';
+
+const dnd = createDnd({
+  platform: { ...platform, ...createTouchInput(), layoutRectOf },
+  resolveTarget,
+  plugins: [/* … */],
+});
+```
+
+`createTouchInput()` returns independent pointer input operations on each
+call; instances share no state. Mouse and pen stay on native pointer
+events, so hybrid devices keep working unchanged. The module is isolated
+so apps that do not import it do not include the Touch Event bookkeeping.
 
 ## Custom renderer platform
 
