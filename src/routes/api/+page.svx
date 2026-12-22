@@ -23,6 +23,8 @@ adapters on [Platform]({resolve('/platform')}).
 `dnd[Symbol.dispose]()` cancels active drags, clears registrations, and runs
 plugin cleanups. It is idempotent and works with `using`.
 
+<!-- gen:functions own -->
+
 ### Reading context state
 
 <!-- gen:functions status, operations, operation, draggables, droppables, platformOf, inspectDnd -->

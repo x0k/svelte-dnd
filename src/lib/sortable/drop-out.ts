@@ -16,7 +16,6 @@ import {
 } from '../core/index.js';
 import type { Rect } from '../helpers/collision.js';
 import type { Identified } from '../helpers/list.js';
-import { removeItem } from '../helpers/list.js';
 import { itemDroppableId, listDroppableId } from './ids.js';
 import type { LayoutPlatform } from './preset.svelte.js';
 import {
@@ -57,16 +56,19 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
 
   function removeSource(sourceId: string): void {
     const lists = state.readLists();
-    for (const listId in lists) {
-      const items = lists[listId];
+    for (const listId of lists.keys()) {
+      const items = lists.get(listId);
       if (!items) {
         continue;
       }
-      const next = removeItem(items, sourceId);
-      if (next === items) {
+      const index = items.findIndex((item) => item.id === sourceId);
+      if (index === -1) {
         continue;
       }
-      state.writeLists({ ...lists, [listId]: next });
+      state.writeMove({
+        item: items[index]!,
+        from: { listId, index },
+      });
       return;
     }
   }
@@ -131,8 +133,8 @@ function isWithinListBounds<Data, Plat extends AnyPlatform>(
   const top = shape.top + dy;
   const bottom = top + shape.height;
   const lists = state.readLists();
-  for (const listId in lists) {
-    const items = lists[listId];
+  for (const listId of lists.keys()) {
+    const items = lists.get(listId);
     if (!items) {
       continue;
     }

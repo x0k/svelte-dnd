@@ -9,7 +9,6 @@ import {
   type Unsubscribe,
 } from '../core/index.js';
 import { midpoint, type Rect } from '../helpers/collision.js';
-import { removeItem } from '../helpers/list.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
@@ -156,7 +155,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   }
 
   function orderedListIds(): string[] {
-    const ids = Object.keys(state.readLists());
+    const ids = [...state.readLists().keys()];
     const currentAxis = readAxis();
     const measured: { id: string; index: number; position: number }[] = [];
     const unmeasured: string[] = [];
@@ -224,9 +223,8 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       return false;
     }
     const { listId: sourceListId, item: draggedItem } = located;
-    const targetItems = lists[targetListId];
-    const sourceItems = lists[sourceListId];
-    if (!targetItems || !sourceItems) {
+    const targetItems = lists.get(targetListId);
+    if (!targetItems) {
       return false;
     }
     if (sourceListId === targetListId) {
@@ -237,17 +235,17 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       if (index === located.index) {
         return false;
       }
-      const remaining = removeItem(sourceItems, draggedId);
-      state.writeLists({
-        ...lists,
-        [targetListId]: insertAt(remaining, draggedItem, index),
+      state.writeMove({
+        item: draggedItem,
+        from: { listId: sourceListId, index: located.index },
+        to: { listId: targetListId, index },
       });
     } else {
       const index = Math.max(0, Math.min(targetIndex, targetItems.length));
-      state.writeLists({
-        ...lists,
-        [sourceListId]: removeItem(sourceItems, draggedId),
-        [targetListId]: insertAt(targetItems, draggedItem, index),
+      state.writeMove({
+        item: draggedItem,
+        from: { listId: sourceListId, index: located.index },
+        to: { listId: targetListId, index },
       });
     }
     syncKeyboardTarget(targetListId, draggedId, token, moveTo);
@@ -265,7 +263,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       if (!located) {
         return undefined;
       }
-      const items = lists[located.listId];
+      const items = lists.get(located.listId);
       if (!items) {
         return undefined;
       }
@@ -300,7 +298,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
           if (!current) {
             return false;
           }
-          const items = currentLists[current.listId];
+          const items = currentLists.get(current.listId);
           if (!items) {
             return false;
           }
@@ -351,7 +349,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
                 listIds.indexOf(current.listId) + (key === crossNext ? 1 : -1)
               ];
             if (targetListId !== undefined) {
-              const targetItems = currentLists[targetListId];
+              const targetItems = currentLists.get(targetListId);
               if (targetItems) {
                 moveKeyboardItem(
                   op.sourceId,
@@ -367,11 +365,12 @@ function createNavigation<Data, Plat extends AnyPlatform>(
           return false;
         },
         describe(): KeyboardPosition | undefined {
-          const current = locateItem(op.sourceId, state.readLists());
+          const lists = state.readLists();
+          const current = locateItem(op.sourceId, lists);
           if (!current) {
             return undefined;
           }
-          const items = state.readLists()[current.listId];
+          const items = lists.get(current.listId);
           if (!items) {
             return undefined;
           }
@@ -393,10 +392,4 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     },
   };
   return navigation;
-}
-
-function insertAt<T>(items: readonly T[], item: T, index: number): T[] {
-  const next = [...items];
-  next.splice(Math.max(0, Math.min(index, next.length)), 0, item);
-  return next;
 }

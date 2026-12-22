@@ -62,8 +62,11 @@ A sortable list with pointer dragging and a ghost preview:
     dnd,
     sortableConfig({
       items: () => items,
-      onItemsChange: (next) => {
-        items = next;
+      onMove({ item, from, to }) {
+        items.splice(from.index, 1);
+        if (to) {
+          items.splice(to.index, 0, item);
+        }
       },
     })
   );

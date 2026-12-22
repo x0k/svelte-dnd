@@ -11,6 +11,7 @@ export {
   status,
   subscribe,
 } from './dnd.js';
+export { own } from './own.svelte.js';
 export {
   currentPointOf,
   deltaOf,

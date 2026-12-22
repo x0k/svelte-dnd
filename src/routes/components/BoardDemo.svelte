@@ -38,6 +38,7 @@
   import {
     createSortableList,
     createSortableLists,
+    asListsMap,
     sortableConfig,
     sortableKeyboard,
   } from '#lib/sortable/index.js';
@@ -62,16 +63,24 @@
 
   // Both sortables share one context and accept only their own payload type.
   const itemConfig = sortableConfig({
-    lists: () => itemsByColumn,
-    onListsChange: (next) => {
-      itemsByColumn = next;
+    lists: () => asListsMap(itemsByColumn),
+    onMove({ item, from, to }) {
+      const source = itemsByColumn[from.listId];
+      source.splice(from.index, 1);
+      if (to) {
+        const target = itemsByColumn[to.listId];
+        target.splice(to.index, 0, item);
+      }
     },
     accepts: isItem,
   });
   const columnConfig = sortableConfig({
     items: () => columnOrder,
-    onItemsChange: (next) => {
-      columnOrder = next;
+    onMove({ item, from, to }) {
+      columnOrder.splice(from.index, 1);
+      if (to) {
+        columnOrder.splice(to.index, 0, item);
+      }
     },
     axis: 'x',
     // Columns commit on drop instead of shifting live under the pointer.

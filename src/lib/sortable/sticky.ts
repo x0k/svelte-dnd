@@ -10,6 +10,7 @@ import {
 } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
 import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.js';
+import type { SortableListsMap } from './lists.js';
 import { sortableConfigState, type SortableConfig } from './state.js';
 
 /** Sticky-target recipe created by `stickyTargets(config)`; wrap a resolver. */
@@ -62,7 +63,7 @@ function isRetained<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>,
   target: Droppable<Data, Data, Plat>,
-  lists: Record<string, readonly Identified<string>[]>
+  lists: SortableListsMap<Identified<string>, string>
 ): boolean {
   if (droppables(dnd).get(target.id) !== target) {
     return false;
@@ -75,7 +76,7 @@ function isRetained<Data, Plat extends AnyPlatform>(
     return locateItem(target.id.slice(ITEM_PREFIX.length), lists) !== undefined;
   }
   if (target.id.startsWith(LIST_PREFIX)) {
-    return lists[target.id.slice(LIST_PREFIX.length)] !== undefined;
+    return lists.get(target.id.slice(LIST_PREFIX.length)) !== undefined;
   }
   return true;
 }

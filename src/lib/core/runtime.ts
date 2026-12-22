@@ -249,6 +249,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   #operationStore: OperationStore<Data, Plat>;
   #handles = new HandleStore<Data, Plat>();
   #cleanups: Unsubscribe[] = [];
+  #owned = new Set<Unsubscribe>();
   #disposed = false;
   #options: CreateDndOptions<Data, Plat>;
 
@@ -405,24 +406,40 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
     this.#cleanups.push(cleanup);
   }
 
+  addOwnedCleanup(cleanup: Unsubscribe): () => boolean {
+    this.assertAlive('register a disposable');
+    this.#owned.add(cleanup);
+    return () => this.#owned.delete(cleanup);
+  }
+
   [Symbol.dispose](): void {
     untrack(() => {
       if (this.#disposed) {
         return;
       }
       try {
-        // Stop operations before marking disposed (see `DndPlugin`).
-        for (const pointerId of [...this.operations.keys()]) {
-          stopDragInternal(this, pointerId, { canceled: true });
+        // Owned resources are torn down before active drags are canceled,
+        // newest first, so their listeners do not run during teardown.
+        const owned = [...this.#owned].reverse();
+        this.#owned.clear();
+        for (const cleanup of owned) {
+          cleanup();
         }
       } finally {
-        this.#disposed = true;
         try {
-          for (const cleanup of this.#cleanups.splice(0)) {
-            cleanup();
+          // Stop operations before marking disposed (see `DndPlugin`).
+          for (const pointerId of [...this.operations.keys()]) {
+            stopDragInternal(this, pointerId, { canceled: true });
           }
         } finally {
-          this.clear();
+          this.#disposed = true;
+          try {
+            for (const cleanup of this.#cleanups.splice(0)) {
+              cleanup();
+            }
+          } finally {
+            this.clear();
+          }
         }
       }
     });

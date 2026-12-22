@@ -22,8 +22,11 @@ import {
 
 const listConfig = sortableConfig({
   items: () => items,
-  onItemsChange: (next) => {
-    items = next;
+  onMove({ item, from, to }) {
+    items.splice(from.index, 1);
+    if (to) {
+      items.splice(to.index, 0, item);
+    }
   },
 });
 const sortable = createSortableList(dnd, listConfig);
@@ -49,6 +52,13 @@ const sortable = createSortableList(dnd, listConfig);
 `sortable.item(item)` returns fresh `{ draggable, droppable }` descriptors.
 Rebinding them replaces the item's registrations, so repeated renders pick up
 fresh options without a manual disposal step.
+
+`onMove` receives each individual `{ item, from, to }` operation as the
+pointer or keyboard moves an item. `from` and `to` are `{ listId, index }`
+positions; in single-list mode `listId` is `''`. `to.index` is the item's
+index after removal from its source list, and `to` is omitted when a recipe
+removes the item (such as drop-out). Update your state in the callback; the
+preset re-reads `items()` / `lists()` before every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
@@ -90,8 +100,11 @@ import {
 
 const listConfig = sortableConfig({
   items: () => items,
-  onItemsChange: (next) => {
-    items = next;
+  onMove({ item, from, to }) {
+    items.splice(from.index, 1);
+    if (to) {
+      items.splice(to.index, 0, item);
+    }
   },
 });
 const sticky = stickyTargets(listConfig);
@@ -149,12 +162,21 @@ shared item methods, it adds `sortable.list(listId)`, a container droppable
 that covers the list's empty area and the space just past its items.
 
 ```ts
-import { createSortableLists, sortableConfig } from '@x0k/svelte-dnd/sortable';
+import {
+  createSortableLists,
+  asListsMap,
+  sortableConfig,
+} from '@x0k/svelte-dnd/sortable';
 
 const listConfig = sortableConfig({
-  lists: () => columns,
-  onListsChange: (next) => {
-    columns = next;
+  lists: () => asListsMap(columns),
+  onMove({ item, from, to }) {
+    const source = columns[from.listId];
+    source.splice(from.index, 1);
+    if (to) {
+      const target = columns[to.listId];
+      target.splice(to.index, 0, item);
+    }
   },
 });
 const sortable = createSortableLists(dnd, listConfig);
@@ -165,6 +187,45 @@ const listDroppable = sortable.list('backlog');
 Attach `drop(listDroppable)` to each list container. The container droppable
 uses a higher priority than its items, so `isOver(listDroppable)` stays true
 across the whole column while item midpoints still decide placement.
+
+List ids are inferred from the map keys (or record keys via `asListsMap()`),
+so move positions, `disabled()`, and `sortable.list()` accept only configured
+list ids.
+
+`lists()` must return a map-like with `get()` and `keys()`, such as a `Map`,
+`ReadonlyMap`, or custom reactive store. For record-shaped state, including
+typed interfaces without a string index signature, wrap it with
+`asListsMap(lists)`:
+
+```ts
+import {
+  createSortableLists,
+  asListsMap,
+  sortableConfig,
+} from '@x0k/svelte-dnd/sortable';
+
+interface Columns {
+  backlog: Item[];
+  done: Item[];
+}
+
+const columns: Columns = { backlog: [], done: [] };
+const listConfig = sortableConfig({
+  lists: () => asListsMap(columns),
+  onMove({ item, from, to }) {
+    const source = columns[from.listId];
+    source.splice(from.index, 1);
+    if (to) {
+      const target = columns[to.listId];
+      target.splice(to.index, 0, item);
+    }
+  },
+});
+const sortable = createSortableLists(dnd, listConfig);
+```
+
+The adapter is a live view: lookups and iteration read the record when called,
+so in-place mutations are reflected automatically.
 
 ## Several sortables in one context
 
@@ -183,16 +244,24 @@ const isColumn = (value: unknown): value is ColumnDef =>
   typeof value === 'object' && value !== null && 'title' in value;
 
 const itemConfig = sortableConfig({
-  lists: () => columns,
-  onListsChange: (next) => {
-    columns = next;
+  lists: () => asListsMap(columns),
+  onMove({ item, from, to }) {
+    const source = columns[from.listId];
+    source.splice(from.index, 1);
+    if (to) {
+      const target = columns[to.listId];
+      target.splice(to.index, 0, item);
+    }
   },
   accepts: isItem,
 });
 const columnConfig = sortableConfig({
   items: () => columnOrder,
-  onItemsChange: (next) => {
-    columnOrder = next;
+  onMove({ item, from, to }) {
+    columnOrder.splice(from.index, 1);
+    if (to) {
+      columnOrder.splice(to.index, 0, item);
+    }
   },
   axis: 'x',
   accepts: isColumn,
@@ -233,8 +302,11 @@ import {
 
 const listConfig = sortableConfig({
   items: () => items,
-  onItemsChange: (next) => {
-    items = next;
+  onMove({ item, from, to }) {
+    items.splice(from.index, 1);
+    if (to) {
+      items.splice(to.index, 0, item);
+    }
   },
 });
 const keyboard = sortableKeyboard(listConfig);
@@ -275,8 +347,11 @@ works.
 ```ts
 const listConfig = sortableConfig({
   items: () => items,
-  onItemsChange: (next) => {
-    items = next;
+  onMove({ item, from, to }) {
+    items.splice(from.index, 1);
+    if (to) {
+      items.splice(to.index, 0, item);
+    }
   },
   disabled: (listId) => listId === 'archive',
 });
@@ -311,8 +386,23 @@ sortable[Symbol.dispose]();
 dnd[Symbol.dispose]();
 ```
 
-Sortable disposal unsubscribes its context listeners; disposing the context
-does not unsubscribe the sortable.
+When a sortable is created inside a snippet or block, register it with
+`own(dnd, sortable)` during Svelte initialization so it is disposed when that
+scope or the context is destroyed:
+
+```svelte
+{#snippet bar(tile)}
+  {const sortable = own(dnd, createSortableList(dnd, config))}
+  ...
+{/snippet}
+```
+
+Sortable disposal unsubscribes its context listeners. Disposing the context
+does not dispose sortables that were not registered with `own` or disposed
+explicitly. Scope-aware `own` disposal is a temporary `$effect.pre` workaround,
+not a recommended long-term pattern; it can be used until Svelte links `using`
+declarations to component lifecycles
+([sveltejs/svelte#16192](https://github.com/sveltejs/svelte/pull/16192)).
 
 ## Without the preset
 
