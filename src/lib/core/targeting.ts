@@ -11,9 +11,10 @@ import {
   type Draggable,
   type Droppable,
 } from './entities.js';
+import { asRuntime } from './model.js';
 import { asOperation, type DragOperation } from './operations.svelte.js';
 import type { AnyPlatform } from './platform.js';
-import { asRuntime, type DndRuntime } from './runtime.js';
+import type { DndRuntime } from './runtime.js';
 
 /**
  * Eligibility + detector score for one droppable (`null` = ineligible

@@ -11,7 +11,6 @@ import type {
   DndEventMap,
   DndEventType,
   DND_BRAND,
-  Unsubscribe,
 } from './dnd.js';
 import {
   asDraggable,
@@ -29,7 +28,7 @@ import {
   type DragOperation,
   type PointerId,
 } from './operations.svelte.js';
-import type { AnyPlatform, PlatformElement } from './platform.js';
+import type { AnyPlatform, PlatformElement, Unsubscribe } from './platform.js';
 
 /** Typed handler sets, one per event type. */
 type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {
@@ -472,11 +471,4 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
       handlers.clear();
     }
   }
-}
-
-/** Internal: downcasts an opaque context to its runtime implementation. */
-export function asRuntime<Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, Plat>
-): DndRuntime<Data, Plat> {
-  return dnd as DndRuntime<Data, Plat>;
 }

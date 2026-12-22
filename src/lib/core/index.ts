@@ -36,8 +36,8 @@ export {
   isDisabled,
   isDragged,
   isOver,
-  withDraggableBindings,
 } from './entities.js';
+export { withDraggableBindings } from './bindings.js';
 export { dragHandle, handleOf, handlesOf } from './handles.js';
 export { collisions, resolveTarget } from './targeting.js';
 export type {
@@ -49,7 +49,6 @@ export type {
   DndPlugin,
   DndSnapshot,
   DragStatus,
-  Unsubscribe,
 } from './dnd.js';
 export type {
   Collision,
@@ -135,6 +134,7 @@ export type {
   TabIndexOf,
   TextContentOf,
   TranslateElement,
+  Unsubscribe,
   ViewportRect,
   WheelGesture,
 } from './platform.js';

@@ -1,6 +1,7 @@
 import type { Point } from '../helpers/collision.js';
 import type { DragModifier } from '../helpers/modifiers.js';
 import type { Draggable, Droppable } from './entities.js';
+import { asRuntime } from './model.js';
 import {
   asOperation,
   type DragKind,
@@ -9,8 +10,8 @@ import {
   type StopReason,
   type TargetResolver,
 } from './operations.svelte.js';
-import type { AnyPlatform, NativeEvent } from './platform.js';
-import { asRuntime, DndRuntime } from './runtime.js';
+import type { AnyPlatform, NativeEvent, Unsubscribe } from './platform.js';
+import { DndRuntime } from './runtime.js';
 
 // ── Events ──
 
@@ -77,8 +78,6 @@ export type DndEventHandler<
 // ── Lifecycle ──
 
 export type DragStatus = 'idle' | 'dragging';
-
-export type Unsubscribe = () => void;
 
 // ── Plugins ──
 

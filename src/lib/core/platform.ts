@@ -1,5 +1,7 @@
 import type { Point, Rect, Shape } from '../helpers/collision.js';
-import type { Unsubscribe } from './dnd.js';
+
+/** Unsubscribe callback returned by event subscriptions and cleanups. */
+export type Unsubscribe = () => void;
 
 // ── Platform ──
 

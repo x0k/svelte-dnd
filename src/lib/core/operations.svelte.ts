@@ -9,8 +9,9 @@ import {
   type Droppable,
   type RecordBrand,
 } from './entities.js';
+import { asRuntime } from './model.js';
 import type { AnyPlatform, NativeEvent } from './platform.js';
-import { asRuntime, type DndRuntime } from './runtime.js';
+import type { DndRuntime } from './runtime.js';
 
 // ── Geometry ──
 

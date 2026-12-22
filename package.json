@@ -81,7 +81,7 @@
     "prepack": "pnpm run build:package",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --watch",
-    "lint": "oxfmt --check . && eslint .",
+    "lint": "oxfmt --check . && eslint . && node scripts/check-runtime-cycles.mjs",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "test:unit": "vitest",
