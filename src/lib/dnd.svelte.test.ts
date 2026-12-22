@@ -343,7 +343,7 @@ describe('dnd', () => {
     fire(window, 'pointerup', 80, 80);
 
     // Handle reads stay reactive across in-place set mutations.
-    const seenHandles: (HTMLElement | undefined)[] = [];
+    const seenHandles: (Element | undefined)[] = [];
     const stop = $effect.root(() => {
       $effect(() => {
         seenHandles.push(handleOf(draggable));
@@ -763,8 +763,8 @@ describe('dnd', () => {
       isAttached: platform.isAttached,
       cloneElement: platform.cloneElement,
       rootElement: () => portal,
-      prepareGhostClone: (element: HTMLElement) => platform.rectOf(element),
-      translateElement: (_element: HTMLElement, x: number, y: number) => {
+      prepareGhostClone: (element: Element) => platform.rectOf(element),
+      translateElement: (_element: Element, x: number, y: number) => {
         translations.push([x, y]);
       },
       appendChild: platform.appendChild,
@@ -848,14 +848,29 @@ describe('dnd', () => {
     expect(element.style.rotate).toBe('4deg');
   });
 
+  it('should support SVG elements in DOM platform capabilities', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '30');
+    svg.setAttribute('height', '20');
+    svg.style.cssText = 'position:absolute;left:10px;top:10px;';
+    document.body.append(svg);
+    try {
+      const clone = platform.cloneElement(svg);
+      expect(clone).not.toBe(svg);
+      expect(clone.namespaceURI).toBe('http://www.w3.org/2000/svg');
+      platform.translateElement(svg, 5, 6);
+      expect(svg.style.translate).toBe('5px 6px');
+      expect(platform.rectOf(svg).width).toBe(30);
+    } finally {
+      svg.remove();
+    }
+  });
+
   it('should pass the shape to a custom prepareGhostClone capability', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     let attachedDuringPreparation = false;
-    const prepareGhostClone: GhostClonePreparer<HTMLElement> = (
-      element,
-      shape
-    ) => {
+    const prepareGhostClone: GhostClonePreparer<Element> = (element, shape) => {
       attachedDuringPreparation = element.isConnected;
       element.setAttribute(
         'data-shape',
@@ -1426,7 +1441,7 @@ describe('dnd', () => {
         if (!candidate) {
           return undefined;
         }
-        return elementOf(candidate)?.dataset.zone === 'forbidden'
+        return elementOf(candidate)?.getAttribute('data-zone') === 'forbidden'
           ? undefined
           : candidate;
       },
@@ -4435,6 +4450,22 @@ describe('dnd', () => {
     parent.remove();
   });
 
+  it('should measure SVG elements with layoutRectOf', () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.style.cssText =
+      'position:absolute;left:130px;top:70px;width:40px;height:30px;';
+    document.body.append(svg);
+    try {
+      const layout = layoutRectOf(svg);
+      expect(layout.left).toBe(130);
+      expect(layout.top).toBe(70);
+      expect(layout.width).toBe(40);
+      expect(layout.height).toBe(30);
+    } finally {
+      svg.remove();
+    }
+  });
+
   it('should measure layoutRectOf through nested scrollers and borders', () => {
     const outer = document.createElement('div');
     outer.style.cssText =
@@ -5472,6 +5503,65 @@ describe('dnd', () => {
     editable.remove();
     inert.remove();
     svg.remove();
+  });
+
+  it('should drag and drop SVG elements', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [pointerSensor()],
+    });
+    const ns = 'http://www.w3.org/2000/svg';
+    const sourceSvg = document.createElementNS(ns, 'svg');
+    sourceSvg.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    const sourceShape = document.createElementNS(ns, 'rect');
+    sourceShape.setAttribute('width', '50');
+    sourceShape.setAttribute('height', '50');
+    sourceSvg.append(sourceShape);
+    const targetSvg = document.createElementNS(ns, 'svg');
+    targetSvg.style.cssText =
+      'position:absolute;left:200px;top:200px;width:100px;height:100px;';
+    const targetShape = document.createElementNS(ns, 'circle');
+    targetShape.setAttribute('cx', '50');
+    targetShape.setAttribute('cy', '50');
+    targetShape.setAttribute('r', '50');
+    targetSvg.append(targetShape);
+    document.body.append(sourceSvg, targetSvg);
+
+    let dropped: Item | undefined;
+    const draggable = createDraggable(dnd, {
+      id: 'svg-src',
+      data: () => ({ value: 7 }),
+    });
+    const droppable = createDroppable<Item, Item, Item, DomPlatform>(dnd, {
+      id: 'svg-dst',
+      onDrop: ({ data }) => {
+        dropped = data;
+      },
+    });
+    const detachSource = drag(draggable)(sourceSvg) as () => void;
+    const detachHandle = dragHandle(draggable)(sourceShape) as () => void;
+    const detachTarget = drop(droppable)(targetShape) as () => void;
+    try {
+      // Pressing an SVG handle inside the draggable must resolve to the SVG
+      // element itself rather than its nearest HTML ancestor.
+      fire(sourceShape, 'pointerdown', 10, 10);
+      await moveWindow(20, 20);
+      expect(status(dnd)).toBe('dragging');
+      await moveWindow(250, 250);
+      expect(targetIdOf(operation(dnd)!)).toBe('svg-dst');
+      fire(window, 'pointerup', 250, 250);
+      expect(dropped).toEqual({ value: 7 });
+    } finally {
+      detachHandle();
+      detachSource();
+      detachTarget();
+      dnd[Symbol.dispose]();
+      sourceSvg.remove();
+      targetSvg.remove();
+    }
   });
 
   it('should let only the inner draggable start when draggables are nested', async () => {

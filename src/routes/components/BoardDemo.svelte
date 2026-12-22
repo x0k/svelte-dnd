@@ -117,7 +117,7 @@
   const columnSortable = createSortableList(dnd, columnConfig);
 
   function indicatorSide(
-    element: HTMLElement | undefined
+    element: Element | undefined
   ): 'before' | 'after' | undefined {
     const op = operation(dnd);
     if (!op || op.kind !== 'pointer' || !element) {

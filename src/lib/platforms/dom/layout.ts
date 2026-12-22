@@ -36,7 +36,12 @@ function establishesContainingBlock(style: CSSStyleDeclaration): boolean {
   );
 }
 
-function layoutBoxOf(el: HTMLElement): DOMRect {
+function layoutBoxOf(el: Element): DOMRect {
+  if (!(el instanceof HTMLElement)) {
+    // SVG and other non-HTML elements have no CSS layout-box chain; their
+    // visual rect is the best available measurement.
+    return el.getBoundingClientRect();
+  }
   const html = document.documentElement;
   let top = 0;
   let left = 0;
@@ -114,7 +119,7 @@ function layoutBoxOf(el: HTMLElement): DOMRect {
  * collapse to zero size. Containing-block styles on unpositioned root/body
  * are not modeled, and the viewport itself is not a clipping box.
  */
-export function layoutRectOf(el: HTMLElement): DOMRect {
+export function layoutRectOf(el: Element): DOMRect {
   const rect = layoutBoxOf(el);
   const position = getComputedStyle(el).position;
   const ancestors: HTMLElement[] = [];
@@ -123,7 +128,9 @@ export function layoutRectOf(el: HTMLElement): DOMRect {
     ancestor;
     ancestor = ancestor.parentElement
   ) {
-    ancestors.push(ancestor);
+    if (ancestor instanceof HTMLElement) {
+      ancestors.push(ancestor);
+    }
   }
 
   let clipStart = 0;

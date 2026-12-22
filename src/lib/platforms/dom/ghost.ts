@@ -24,11 +24,20 @@ export interface PrepareGhostCloneOptions {
   zIndex?: number;
 }
 
+function inlineStyleOf(element: Element): CSSStyleDeclaration {
+  if (!('style' in element)) {
+    throw new Error(
+      '@x0k/svelte-dnd: ghost clone element does not support inline styles'
+    );
+  }
+  return (element as { style: CSSStyleDeclaration }).style;
+}
+
 function prepareGhostCloneWith(
-  element: HTMLElement,
+  element: Element,
   shape: Shape,
   options: PrepareGhostCloneOptions
-): ReturnType<GhostClonePreparer<HTMLElement>> {
+): ReturnType<GhostClonePreparer<Element>> {
   // Strip ids from the whole subtree so the clone cannot shadow the
   // still-mounted source in label references or `#id` selectors.
   element.removeAttribute('id');
@@ -36,7 +45,7 @@ function prepareGhostCloneWith(
     descendant.removeAttribute('id');
   }
   element.setAttribute('aria-hidden', 'true');
-  const style = element.style;
+  const style = inlineStyleOf(element);
   style.setProperty('position', 'fixed');
   style.setProperty('left', '0');
   style.setProperty('top', '0');
@@ -64,7 +73,7 @@ function prepareGhostCloneWith(
  * capability): strips duplicated ids, marks the clone `aria-hidden`, applies
  * fixed-position sizing/styles and returns the clone's measured origin.
  */
-export const prepareGhostClone: GhostClonePreparer<HTMLElement> = (
+export const prepareGhostClone: GhostClonePreparer<Element> = (
   element,
   shape
 ) => prepareGhostCloneWith(element, shape, {});
@@ -76,6 +85,6 @@ export const prepareGhostClone: GhostClonePreparer<HTMLElement> = (
  */
 export function createGhostClonePreparer(
   options: PrepareGhostCloneOptions = {}
-): GhostClonePreparer<HTMLElement> {
+): GhostClonePreparer<Element> {
   return (element, shape) => prepareGhostCloneWith(element, shape, options);
 }

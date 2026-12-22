@@ -37,7 +37,7 @@ describe('createTouchInput', () => {
     list.append(item);
     document.body.append(list);
 
-    const gestures: PointerGesture<HTMLElement>[] = [];
+    const gestures: PointerGesture<Element>[] = [];
     const offs = [
       input.onPointerDown(list, (gesture) => gestures.push(gesture)),
       input.onPointerMove((gesture) => gestures.push(gesture)),
@@ -109,7 +109,7 @@ describe('createTouchInput', () => {
     const item = document.createElement('div');
     document.body.append(item);
 
-    const seen: PointerGesture<HTMLElement>[] = [];
+    const seen: PointerGesture<Element>[] = [];
     const offs = [
       input.onPointerDown(item, (gesture) => seen.push(gesture)),
       input.onPointerMove((gesture) => seen.push(gesture)),

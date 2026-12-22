@@ -43,12 +43,12 @@ import {
  */
 const SYNTHETIC_POINTER_ID_BASE = 1_000_000_000;
 
-type PointerHandler = (gesture: PointerGesture<HTMLElement>) => void;
+type PointerHandler = (gesture: PointerGesture<Element>) => void;
 type TouchMoveHandler = (gesture: ActivationGesture) => void;
 
 /** Pointer input operations provided by {@linkcode createTouchInput}. */
 export type TouchInput = Pick<
-  PlatformCapabilities<HTMLElement>,
+  PlatformCapabilities<Element>,
   | 'onPointerDown'
   | 'onPointerMove'
   | 'onPointerUp'
@@ -74,9 +74,9 @@ interface TouchBinding {
   onCancel: EventListener;
 }
 
-function htmlTargetOf(target: EventTarget | null): HTMLElement | null {
+function elementTargetOf(target: EventTarget | null): Element | null {
   let node = target instanceof Node ? target : null;
-  while (node && !(node instanceof HTMLElement)) {
+  while (node && !(node instanceof Element)) {
     node = node.parentNode;
   }
   return node;
@@ -97,7 +97,7 @@ function activationOf(event: Event): ActivationGesture {
   };
 }
 
-function pointerOf(event: PointerEvent): PointerGesture<HTMLElement> {
+function pointerOf(event: PointerEvent): PointerGesture<Element> {
   return {
     ...activationOf(event),
     pointerId: event.pointerId,
@@ -105,7 +105,7 @@ function pointerOf(event: PointerEvent): PointerGesture<HTMLElement> {
     isPrimary: event.isPrimary,
     pointerType: event.pointerType,
     point: { x: event.clientX, y: event.clientY },
-    target: htmlTargetOf(event.target),
+    target: elementTargetOf(event.target),
     nativeEvent: event,
   };
 }
@@ -115,7 +115,7 @@ function touchPointerOf(
   touch: Touch,
   record: TouchRecord,
   button: number
-): PointerGesture<HTMLElement> {
+): PointerGesture<Element> {
   return {
     ...activationOf(event),
     pointerId: record.pointerId,
@@ -123,7 +123,7 @@ function touchPointerOf(
     isPrimary: record.isPrimary,
     pointerType: 'touch',
     point: { x: touch.clientX, y: touch.clientY },
-    target: htmlTargetOf(record.target),
+    target: elementTargetOf(record.target),
     nativeEvent: event,
   };
 }
@@ -208,7 +208,7 @@ export function createTouchInput(): TouchInput {
     return binding;
   }
 
-  function registerTouch(touch: Touch, fallback: HTMLElement): TouchRecord {
+  function registerTouch(touch: Touch, fallback: Element): TouchRecord {
     const existing = touches.get(touch.identifier);
     if (existing) {
       return existing;
@@ -299,10 +299,11 @@ export function createTouchInput(): TouchInput {
     };
   }
 
-  const onPointerDown: OnPointerDown<HTMLElement> = (element, handler) => {
-    const onNativePointerDown = (event: PointerEvent) => {
-      if (!isNormalizedTouch(event)) {
-        handler(pointerOf(event));
+  const onPointerDown: OnPointerDown<Element> = (element, handler) => {
+    const onNativePointerDown: EventListener = (event) => {
+      const pointerEvent = event as PointerEvent;
+      if (!isNormalizedTouch(pointerEvent)) {
+        handler(pointerOf(pointerEvent));
       }
     };
     const onTouchStart: EventListener = (event) => {
@@ -323,13 +324,13 @@ export function createTouchInput(): TouchInput {
     };
   };
 
-  const onPointerMove: OnPointerMove<HTMLElement> = (handler) =>
+  const onPointerMove: OnPointerMove<Element> = (handler) =>
     subscribe('pointermove', moveHandlers, handler);
 
-  const onPointerUp: OnPointerUp<HTMLElement> = (handler) =>
+  const onPointerUp: OnPointerUp<Element> = (handler) =>
     subscribe('pointerup', upHandlers, handler);
 
-  const onPointerCancel: OnPointerCancel<HTMLElement> = (handler) =>
+  const onPointerCancel: OnPointerCancel<Element> = (handler) =>
     subscribe('pointercancel', cancelHandlers, handler);
 
   const onTouchMove: OnTouchMove = (handler) => {
@@ -339,7 +340,7 @@ export function createTouchInput(): TouchInput {
     };
   };
 
-  const capturePointer: CapturePointer<HTMLElement> = (element, pointerId) => {
+  const capturePointer: CapturePointer<Element> = (element, pointerId) => {
     if (isSynthetic(pointerId)) {
       return;
     }
@@ -352,7 +353,7 @@ export function createTouchInput(): TouchInput {
     }
   };
 
-  const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
+  const releasePointerCapture: ReleasePointerCapture<Element> = (
     element,
     pointerId
   ) => {

@@ -86,7 +86,7 @@ describe('template reactivity', () => {
     });
     const droppable = createDroppable(dnd, { id: 'z' });
     const el = document.createElement('div');
-    const seen: (HTMLElement | undefined)[] = [];
+    const seen: (Element | undefined)[] = [];
 
     const stop = $effect.root(() => {
       $effect(() => {
