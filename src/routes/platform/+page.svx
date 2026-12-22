@@ -24,19 +24,23 @@ The DOM adapter provides the core port and plugin capabilities:
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
-import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
 const dnd = createDnd({
-  platform: { ...platform, layoutRectOf },
+  platform: { ...platform, layoutRectOf, prepareGhostClone },
   resolveTarget,
   plugins: [/* … */],
 });
 ```
 
-Sortable presets require `layoutRectOf`, which lives in the optional
-`@x0k/svelte-dnd/platforms/dom-layout` module. The composition above
-satisfies every built-in plugin and preset. Touch drags that cross live
-reordered lists also want the optional touch input module described below.
+The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom`. Sortable
+presets require `layoutRectOf`, which is isolated in
+`@x0k/svelte-dnd/platforms/dom/layout`. Optional DOM helpers live in their
+own modules too: `platforms/dom/ghost` for clone preparation and
+`platforms/dom/touch` for touch input. The composition above satisfies every
+built-in plugin and preset. Touch drags that cross live reordered lists also
+want the optional touch input helper described below.
 
 For smaller bundles, import only what your plugins and preset need. A
 sortable-only context with no plugins needs just the core port plus
@@ -45,7 +49,7 @@ sortable-only context with no plugins needs just the core port plus
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
 import { isAttached, rectOf } from '@x0k/svelte-dnd/platforms/dom';
-import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
 const dnd = createDnd({
   platform: { rectOf, isAttached, layoutRectOf },
@@ -75,14 +79,14 @@ document: the browser drops implicit pointer capture and fires
 `pointercancel`. A live cross-list sortable move does exactly that — the
 dragged item moves to another container and its source node is destroyed —
 so a touch drag would stop mid-gesture. Touch Events keep targeting the
-original node after it is detached, so the optional
-`@x0k/svelte-dnd/platforms/dom-touch` module tracks touches through them
-and synthesizes the pointer stream sensors consume:
+original node after it is detached, so the optional touch input helper
+tracks touches through them and synthesizes the pointer stream sensors
+consume:
 
 ```ts
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
-import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
-import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom-touch';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
+import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom/touch';
 
 const dnd = createDnd({
   platform: { ...platform, ...createTouchInput(), layoutRectOf },
@@ -104,7 +108,6 @@ geometry or global input. Compose a platform from the builders you need:
 ```ts
 import {
   rendererAttributes,
-  rendererClasses,
   rendererCore,
   rendererText,
   rendererTraversal,
@@ -120,9 +123,9 @@ const platform = {
   ...rendererAttributes(renderer),
   ...rendererText(renderer),
   ...rendererTraversal(renderer),
-  ...rendererClasses(renderer),
   ...rendererTree(renderer),
-  // Add target-specific capabilities such as isInteractive or onPointerMove.
+  // Add target-specific capabilities such as isInteractive, onPointerMove
+  // or translateElement (for ghost positioning).
 };
 ```
 
@@ -131,7 +134,7 @@ renderer has no detached state. Pass `pointerGestureOf` to convert raw
 renderer events to `PointerGesture`, or `onPointerDown` for an explicit
 subscription. Sortable presets also need `layoutRectOf`.
 
-<!-- gen:functions rendererAttributes, rendererText, rendererTraversal, rendererClasses, rendererTree -->
+<!-- gen:functions rendererAttributes, rendererText, rendererTraversal, rendererTree -->
 
 ## Capability requirements
 
@@ -142,22 +145,42 @@ operation names.
 
 | Feature | Required platform functions |
 | --- | --- |
-| `pointerSensor` (base) | `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel`, `onContextMenu`, `contains`, `isInteractive`, `capturePointer`, `releasePointerCapture`, `onKeyDown` |
+| `pointerSensor` (base) | `onPointerDown`, `onPointerMove`, `onPointerUp`, `onPointerCancel`, `onContextMenu`, `contains`, `isInteractive`, `capturePointer`, `releasePointerCapture`, `onKeyDown`, `requestFrame`, `now`, `scheduleTimeout` |
 | `clickSuppression: clickSuppression()` | Adds `onClick` |
 | `touch: touchPointer()` | Adds `onTouchMove` (pointer capture is already required) |
-| `lockSelection: selectionLock()` | Adds `userSelectOf`, `setUserSelect` |
-| `dragScroll()` | `onScroll` |
-| `layoutChange()` | `onLayoutChange` |
+| `lockSelection: selectionLock()` | Adds `lockSelection` |
+| `dragScroll()` | `onScroll`, `requestFrame` |
+| `layoutChange()` | `onLayoutChange`, `requestFrame` |
 | `dragScrollWheel()` | `onWheel`, `elementsFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `scrollOffsetOf`, `scrollingElement`, `contains` |
-| `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `attributeOf`, `setAttribute`, `removeAttribute`, `focusElement`, `isInteractive` |
-| `announce: keyboardAnnouncements(...)` | Adds `textContentOf` |
-| `ghost()` base | `cloneElement`, `rootElement`, `appendChild`, `removeElement`, `setStyles` |
-| `ghost({ prepareClone })` | Adds `descendantsWithAttribute`, `setAttribute`, `removeAttribute`, `addClasses` |
+| `keyboardSensor` (base) | `onKeyDown`, `onKeyUp`, `focusElement`, `isInteractive`, `tabIndexOf`, `setTabIndex`, `scheduleTimeout` |
+| `announce: keyboardAnnouncements(...)` | Adds `textContentOf`, `labelOf` |
+| `ghost()` | `cloneElement`, `prepareGhostClone`, `rootElement`, `appendChild`, `removeElement`, `translateElement` |
 | `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
-| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement` |
+| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement`, `requestFrame` |
 | Sortable presets | `layoutRectOf` |
 
 Conditional entries apply only when that strategy is configured.
+
+Scheduling and clock reads go through `requestFrame`, `now` and
+`scheduleTimeout` rather than host globals, so a custom platform can supply
+its own frame loop and monotonic clock. Deferred notification microtasks still
+use the standard `queueMicrotask`. Selection locking is a single
+`lockSelection(element)` operation that returns a release function: the
+platform decides what "locked" means and what to restore, instead of
+exposing user-select getters and setters. Keyboard tab order uses `tabIndexOf`/`setTabIndex` with integer values, and
+announcement labels use `labelOf`.
+
+`prepareGhostClone` is a platform capability: after appending the clone,
+ghost calls `platform.prepareGhostClone(clone, shape)` to configure the clone
+and return its initial origin. The DOM implementation is `prepareGhostClone` from
+`@x0k/svelte-dnd/platforms/dom/ghost`; custom platforms provide their own.
+
+`translateElement(element, x, y)` moves an element visually from its
+measured layout position by `(x, y)` pixels without changing its layout box
+or size. The DOM adapter implements it with the CSS `translate` property,
+leaving `transform` free for consumer effects such as rotation; custom
+renderers can update their own layout offset instead. `ghost()` uses this
+capability to follow the pointer.
 
 ## Writing a custom platform
 

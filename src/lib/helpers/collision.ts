@@ -88,7 +88,7 @@ export const closestCenter: CollisionDetector = ({ point }, rect) => {
 // ── Geometry helpers ──
 //
 // Platform-abstract helpers over rect-like values (DOM layout measurement
-// lives in `platforms/dom`).
+// lives in `platforms/dom/layout`).
 
 /** Centre point of a rect. */
 export function midpoint(rect: RectLike): Point {

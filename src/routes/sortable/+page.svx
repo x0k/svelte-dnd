@@ -9,7 +9,7 @@ several lists. It is a factory, not a plugin: create one per list setup and
 attach the descriptors it returns for each item.
 
 Sortable presets require `layoutRectOf` on the context platform. For DOM apps,
-add it from `@x0k/svelte-dnd/platforms/dom-layout`; see
+it is exported from `@x0k/svelte-dnd/platforms/dom/layout`; see
 [Platform]({resolve('/platform')}).
 
 ## Single list
@@ -56,12 +56,14 @@ items are not targets. Dropping over an item's first or second half inserts
 before or after it. Releasing just past an item or list edge—within half the
 dragged item's length and aligned on the cross axis—still targets the nearest
 end; releasing farther away or outside the cross axis has no target and
-cancels.
+cancels. Scroll or layout changes under a stationary pointer keep the live
+preview across targetless gaps until the pointer moves or another target is
+hit.
 
 Live moves across lists destroy and recreate the dragged item's node. On
 touch devices the browser cancels the native pointer stream when that
 happens, so add `createTouchInput()` from
-`@x0k/svelte-dnd/platforms/dom-touch` to keep the gesture alive; see
+`@x0k/svelte-dnd/platforms/dom/touch` to keep the gesture alive; see
 [Platform]({resolve('/platform')}).
 
 ## Options
@@ -164,6 +166,54 @@ Attach `drop(listDroppable)` to each list container. The container droppable
 uses a higher priority than its items, so `isOver(listDroppable)` stays true
 across the whole column while item midpoints still decide placement.
 
+## Several sortables in one context
+
+Sortable configurations can share one context when their items are different
+kinds, such as sortable cards inside sortable columns. Give each config an
+`accepts` predicate: it receives the dragged source's live payload and returns
+whether that source may target the config's items and lists. Type guards keep
+each predicate readable.
+
+```ts
+type BoardEntity = Item | ColumnDef;
+
+const isItem = (value: unknown): value is Item =>
+  typeof value === 'object' && value !== null && 'label' in value;
+const isColumn = (value: unknown): value is ColumnDef =>
+  typeof value === 'object' && value !== null && 'title' in value;
+
+const itemConfig = sortableConfig({
+  lists: () => columns,
+  onListsChange: (next) => {
+    columns = next;
+  },
+  accepts: isItem,
+});
+const columnConfig = sortableConfig({
+  items: () => columnOrder,
+  onItemsChange: (next) => {
+    columnOrder = next;
+  },
+  axis: 'x',
+  accepts: isColumn,
+});
+
+const keyboard = sortableKeyboard(itemConfig, columnConfig);
+const dnd = createDnd({
+  platform,
+  resolveTarget,
+  itemType: itemType<BoardEntity>(),
+  plugins: [
+    keyboard.plugin,
+    keyboardSensor({ navigation: keyboard.navigation }),
+  ],
+});
+```
+
+Item ids must be unique across all sortables sharing a context. Without
+`accepts`, a config accepts every draggable, so overlapping sortables would
+compete for the same pointer position.
+
 ## Keyboard navigation
 
 Keyboard sorting is opt-in. Create a `sortableKeyboard` recipe from the same
@@ -202,7 +252,9 @@ const sortable = createSortableList(dnd, listConfig);
 ```
 
 The sensor owns key handling. The recipe only handles items present in its
-configured lists. The trigger key (Space/Enter by default) picks up the
+configured lists; pass several configs to `sortableKeyboard()` when multiple
+sortables share a context, and each draggable uses the first config whose
+lists contain it. The trigger key (Space/Enter by default) picks up the
 focused item and drops it; Escape cancels and restores the original slot.
 Along-axis arrows move the item within its list, cross-axis arrows move it to
 the adjacent list at the clamped index, and Home/End jump to the first or

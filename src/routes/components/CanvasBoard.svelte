@@ -14,13 +14,12 @@
   } from '#lib/core/index.js';
   import {
     rendererAttributes,
-    rendererClasses,
     rendererCore,
     rendererText,
     rendererTraversal,
     rendererTree,
   } from '#lib/platforms/renderer.js';
-  import { ghost, prepareGhostClone } from '#lib/plugins/ghost.svelte.js';
+  import { ghost } from '#lib/plugins/ghost.svelte.js';
   import {
     clickSuppression,
     pointerSensor,
@@ -34,6 +33,8 @@
     cloneElement,
     isAttached,
     isInteractive,
+    lockSelection,
+    now,
     onClick,
     onContextMenu,
     onKeyDown,
@@ -42,12 +43,13 @@
     onPointerUp,
     onScroll,
     pointerGestureOf,
+    prepareGhostClone,
     rectOf,
     releasePointerCapture,
+    requestFrame,
     rootElement,
-    setStyles,
-    setUserSelect,
-    userSelectOf,
+    scheduleTimeout,
+    translateElement,
   } from './canvas-renderer.js';
 
   interface Item {
@@ -74,7 +76,6 @@
     ...rendererAttributes(canvasRenderer),
     ...rendererText(canvasRenderer),
     ...rendererTraversal(canvasRenderer),
-    ...rendererClasses(canvasRenderer),
     ...rendererTree(canvasRenderer),
     layoutRectOf: rectOf,
     isInteractive,
@@ -86,10 +87,13 @@
     onKeyDown,
     capturePointer,
     releasePointerCapture,
-    userSelectOf,
-    setUserSelect,
-    setStyles,
+    lockSelection,
+    now,
+    requestFrame,
+    scheduleTimeout,
+    translateElement,
     cloneElement,
+    prepareGhostClone,
     rootElement,
     onScroll,
     onTouchMove: () => () => {},
@@ -105,7 +109,7 @@
         touch: touchPointer(),
         lockSelection: selectionLock(),
       }),
-      ghost({ prepareClone: prepareGhostClone() }),
+      ghost(),
     ],
   });
 

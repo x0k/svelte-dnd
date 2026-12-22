@@ -18,13 +18,15 @@
 
 Three live examples, each with a link to its source:
 
-- A two-column sortable board using the multi-list preset, ghost preview,
-  autoscroll, and pointer and keyboard sensors.
+- A multi-column sortable board with a fixed height for testing horizontal and
+  vertical scrolling. Items sort across columns and columns reorder by their
+  handles, using the sortable preset, ghost preview, autoscroll, and pointer
+  and keyboard sensors.
 - A split-pane resizer that drags continuously with no drop target.
 - The board rendered through a custom Svelte renderer on a 2D canvas.
 
 <DemoCard
-  title="Two-column board"
+  title="Multi-column board"
   sourceHref={sourceHref(boardDemo.path)}
 >
   {#snippet code()}

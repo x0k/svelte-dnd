@@ -11,7 +11,6 @@
 
 import {
   type ActivationGesture,
-  type AddClasses,
   type Announcer,
   type AppendChild,
   type AttributeOf,
@@ -19,7 +18,6 @@ import {
   type CloneElement,
   type Contains,
   type CreateAnnouncer,
-  type DescendantsWithAttribute,
   type ElementFromPoint,
   type ElementsFromPoint,
   type FocusElement,
@@ -27,6 +25,9 @@ import {
   type IsInteractive,
   type KeyGesture,
   type KeySubscriptionOptions,
+  type LabelOf,
+  type LockSelection,
+  type Now,
   type OnClick,
   type OnContextMenu,
   type OnKeyDown,
@@ -44,20 +45,22 @@ import {
   type ReleasePointerCapture,
   type RemoveAttribute,
   type RemoveElement,
+  type RequestFrame,
   type RootElement,
+  type ScheduleTimeout,
   type ScrollableAncestorsOf,
   type ScrollBy,
   type ScrollingElement,
   type ScrollOffsetOf,
   type SetAttribute,
-  type SetStyles,
-  type SetUserSelect,
+  type SetTabIndex,
+  type TabIndexOf,
   type TextContentOf,
+  type TranslateElement,
   type Unsubscribe,
-  type UserSelectOf,
   type ViewportRect,
   type WheelGesture,
-} from '../core/index.ts';
+} from '../../core/index.js';
 
 /**
  * Measures an element's bounding rect. Implements the core
@@ -176,7 +179,7 @@ function wrapActivation(event: Event): ActivationGesture {
   };
 }
 
-function wrapPointer<El>(event: PointerEvent): PointerGesture<El> {
+function wrapPointer(event: PointerEvent): PointerGesture<HTMLElement> {
   return {
     ...wrapActivation(event),
     pointerId: event.pointerId,
@@ -184,13 +187,12 @@ function wrapPointer<El>(event: PointerEvent): PointerGesture<El> {
     isPrimary: event.isPrimary,
     pointerType: event.pointerType,
     point: { x: event.clientX, y: event.clientY },
-    target: (event.target instanceof Element
-      ? event.target
-      : null) as El | null,
+    target:
+      event.target instanceof Node ? toPlatformElement(event.target) : null,
   };
 }
 
-function wrapWheel<El>(event: WheelEvent): WheelGesture<El> {
+function wrapWheel(event: WheelEvent): WheelGesture<HTMLElement> {
   return {
     ...wrapActivation(event),
     point: { x: event.clientX, y: event.clientY },
@@ -198,9 +200,8 @@ function wrapWheel<El>(event: WheelEvent): WheelGesture<El> {
     deltaY: event.deltaY,
     deltaMode: event.deltaMode,
     ctrlKey: event.ctrlKey,
-    target: (event.target instanceof Element
-      ? event.target
-      : null) as El | null,
+    target:
+      event.target instanceof Node ? toPlatformElement(event.target) : null,
   };
 }
 
@@ -293,12 +294,12 @@ export const onLayoutChange: OnLayoutChange = (handler) => {
 /** Global non-passive touchmove subscription (pointer-sensor capability). */
 export const onTouchMove: OnTouchMove = (handler) => {
   const listener = (event: TouchEvent) => handler(wrapActivation(event));
-  window.addEventListener('touchmove', listener as EventListener, {
+  window.addEventListener('touchmove', listener, {
     capture: true,
     passive: false,
   });
   return () =>
-    window.removeEventListener('touchmove', listener as EventListener, {
+    window.removeEventListener('touchmove', listener, {
       capture: true,
     });
 };
@@ -315,7 +316,8 @@ function wrapKey(event: KeyboardEvent): KeyGesture<HTMLElement> {
     key: event.key,
     shiftKey: event.shiftKey,
     repeat: event.repeat,
-    target: toPlatformElement(event.target as Node | null),
+    target:
+      event.target instanceof Node ? toPlatformElement(event.target) : null,
     preventDefault: () => event.preventDefault(),
     stopPropagation: () => event.stopPropagation(),
     stopImmediatePropagation: () => event.stopImmediatePropagation(),
@@ -328,11 +330,14 @@ function onKey(
   handler: (gesture: KeyGesture<HTMLElement>) => void,
   options?: KeySubscriptionOptions<HTMLElement>
 ): Unsubscribe {
-  const listener = (event: KeyboardEvent) => handler(wrapKey(event));
+  const listener: EventListener = (event) => {
+    if (event instanceof KeyboardEvent) {
+      handler(wrapKey(event));
+    }
+  };
   const target: EventTarget = options?.element ?? window;
-  target.addEventListener(type, listener as EventListener, options);
-  return () =>
-    target.removeEventListener(type, listener as EventListener, options);
+  target.addEventListener(type, listener, options);
+  return () => target.removeEventListener(type, listener, options);
 }
 
 /** Key-down subscription on an element or globally (shared capability). */
@@ -413,13 +418,24 @@ export const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
   }
 };
 
-/** Current `user-select` style of an element (pointer-sensor capability). */
-export const userSelectOf: UserSelectOf<HTMLElement> = (element) =>
-  element.style.userSelect;
-
-/** Sets an element's `user-select` style (pointer-sensor capability). */
-export const setUserSelect: SetUserSelect<HTMLElement> = (element, value) => {
-  element.style.userSelect = value;
+/**
+ * Locks text selection on an element by setting `user-select: none` and
+ * returns an idempotent release function. The previous inline value is
+ * restored on release only if the consumer has not changed it meanwhile.
+ */
+export const lockSelection: LockSelection<HTMLElement> = (element) => {
+  const previous = element.style.userSelect;
+  element.style.userSelect = 'none';
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    if (element.style.userSelect === 'none') {
+      element.style.userSelect = previous;
+    }
+  };
 };
 
 /** Attribute value of an element, or `null` (element capability). */
@@ -452,39 +468,67 @@ export const focusElement: FocusElement<HTMLElement> = (element) => {
   element.focus({ preventScroll: true });
 };
 
-/** Deep-clones an element (ghost capability). */
-export const cloneElement: CloneElement<HTMLElement> = (element) =>
-  element.cloneNode(true) as HTMLElement;
+/** Explicit label of an element: its `aria-label`, or `null`. */
+export const labelOf: LabelOf<HTMLElement> = (element) =>
+  element.getAttribute('aria-label');
 
-/** Descendants carrying an attribute (ghost capability). */
-export const descendantsWithAttribute: DescendantsWithAttribute<HTMLElement> = (
-  element,
-  name
-) => [...element.querySelectorAll(`[${name}]`)] as HTMLElement[];
+function parseTabIndex(raw: string | null): number | null {
+  if (raw === null || !/^\s*[+-]?\d+\s*$/.test(raw)) {
+    return null;
+  }
+  return Number(raw);
+}
 
-/** Adds classes to an element (ghost capability). */
-export const addClasses: AddClasses<HTMLElement> = (element, classes) => {
-  if (classes.length > 0) {
-    element.classList.add(...classes);
+/** Current `tabindex` of an element as an integer, or `null` when unset/invalid. */
+export const tabIndexOf: TabIndexOf<HTMLElement> = (element) =>
+  parseTabIndex(element.getAttribute('tabindex'));
+
+/** Sets or removes an element's `tabindex` as an integer attribute. */
+export const setTabIndex: SetTabIndex<HTMLElement> = (element, value) => {
+  if (value === null) {
+    element.removeAttribute('tabindex');
+  } else {
+    element.setAttribute('tabindex', String(value));
   }
 };
 
-const IMPORTANT_DECLARATION = /^(.*?)\s*!important\s*$/i;
+/** Schedules a callback for the next animation frame; returns a cancel function. */
+export const requestFrame: RequestFrame = (callback) => {
+  const id = requestAnimationFrame(callback);
+  return () => cancelAnimationFrame(id);
+};
+
+/** Monotonic clock in milliseconds. */
+export const now: Now = () => performance.now();
+
+/** Schedules a callback after `delay` ms; returns a cancel function. */
+export const scheduleTimeout: ScheduleTimeout = (callback, delay) => {
+  const id = setTimeout(callback, delay);
+  return () => clearTimeout(id);
+};
+
+/** Deep-clones an element (ghost capability). */
+export const cloneElement: CloneElement<HTMLElement> = (element) => {
+  const clone = element.cloneNode(true);
+  // Avoid `instanceof HTMLElement`: elements created in another realm (for
+  // example an iframe) are still valid HTML elements but fail the check.
+  if (clone.nodeType !== Node.ELEMENT_NODE) {
+    throw new Error('@x0k/svelte-dnd: cloned node is not an HTMLElement');
+  }
+  return clone as HTMLElement;
+};
 
 /**
- * Applies inline styles through CSSOM. Keys are CSS property names
- * (`'pointer-events'`, custom properties such as `'--accent'`). An
- * `!important` suffix on a value is written as the declaration priority.
+ * Translates an element from its measured layout position with the CSS
+ * `translate` property. Keeping `transform` free lets consumer CSS transforms
+ * (such as `rotate`) compose without rotating the translation itself.
  */
-export const setStyles: SetStyles<HTMLElement> = (element, styles) => {
-  for (const [property, raw] of Object.entries(styles)) {
-    const important = IMPORTANT_DECLARATION.exec(raw);
-    if (important) {
-      element.style.setProperty(property, important[1].trim(), 'important');
-    } else {
-      element.style.setProperty(property, raw);
-    }
-  }
+export const translateElement: TranslateElement<HTMLElement> = (
+  element,
+  x,
+  y
+) => {
+  element.style.setProperty('translate', `${x}px ${y}px`);
 };
 
 /** Appends a child element (ghost capability). */

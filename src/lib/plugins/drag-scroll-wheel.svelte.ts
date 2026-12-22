@@ -10,7 +10,7 @@ import {
   type PointerId,
   type Unsubscribe,
   type WheelGesture,
-} from '../core/index.ts';
+} from '../core/index.js';
 
 // Wheel events report line deltas in Firefox; convert to pixels.
 const WHEEL_LINE_HEIGHT_PX = 16;

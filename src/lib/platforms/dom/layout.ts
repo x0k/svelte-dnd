@@ -2,7 +2,7 @@
 // clip-aware). Isolated from `platforms/dom` so apps and the sortable
 // preset opt in to its CSS-layout emulation explicitly:
 //
-//   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+//   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 //
 // When in-flight CSS transforms do not matter, plain `rectOf`
 // (`getBoundingClientRect`) is enough and smaller.

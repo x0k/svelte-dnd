@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PointerGesture } from '../core/index.ts';
-import { createTouchInput } from './dom-touch.ts';
+import type { PointerGesture } from '../../core/index.js';
+import { createTouchInput } from './touch.js';
 
 function makeTouch(
   target: EventTarget,

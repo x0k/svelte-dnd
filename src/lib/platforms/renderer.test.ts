@@ -5,16 +5,15 @@ import {
   type IsInteractive,
   type LayoutRectOf,
   type PointerGesture,
-} from '../core/index.ts';
+} from '../core/index.js';
 import {
   rendererAttributes,
-  rendererClasses,
   rendererCore,
   rendererText,
   rendererTraversal,
   rendererTree,
   type PointerGestureOf,
-} from './renderer.ts';
+} from './renderer.js';
 
 interface TestFragment {
   type: 'fragment';
@@ -184,7 +183,6 @@ function composeTree(renderer: Renderer<TestNodes>) {
     ...rendererAttributes(renderer),
     ...rendererText(renderer),
     ...rendererTraversal(renderer),
-    ...rendererClasses(renderer),
     ...rendererTree(renderer),
   };
 }
@@ -212,12 +210,6 @@ describe('renderer platform builders', () => {
     expect(platform.textContentOf(root)).toBe('Hello');
     expect(platform.contains(root, nested)).toBe(true);
     expect(platform.contains(nested, root)).toBe(false);
-    expect(platform.descendantsWithAttribute(child, 'id')).toEqual([nested]);
-
-    platform.addClasses(child, ['dragged', 'ghost']);
-    expect(platform.attributeOf(child, 'class')).toBe('dragged ghost');
-    platform.addClasses(child, ['ghost', 'extra']);
-    expect(platform.attributeOf(child, 'class')).toBe('dragged ghost extra');
 
     platform.removeElement(child);
     expect(platform.contains(root, child)).toBe(false);
@@ -239,14 +231,13 @@ describe('renderer platform builders', () => {
     expect('attributeOf' in platform).toBe(false);
     expect('textContentOf' in platform).toBe(false);
     expect('contains' in platform).toBe(false);
-    expect('addClasses' in platform).toBe(false);
     expect('appendChild' in platform).toBe(false);
   });
 
   it('composes with caller-supplied target-specific capabilities', () => {
     const { renderer } = createTestRenderer();
     const element = renderer.createElement('card');
-    const styles: Record<string, string>[] = [];
+    const translations: [number, number][] = [];
     const layoutRectOf: LayoutRectOf<TestElement> = () => rect;
     const isInteractive: IsInteractive<TestElement> = () => false;
     const platform = {
@@ -257,16 +248,13 @@ describe('renderer platform builders', () => {
       ...rendererAttributes(renderer),
       layoutRectOf,
       isInteractive,
-      setStyles(_element: TestElement, next: Readonly<Record<string, string>>) {
-        styles.push({ ...next });
+      translateElement(_element: TestElement, x: number, y: number) {
+        translations.push([x, y]);
       },
     };
 
-    platform.setStyles(element, {
-      'pointer-events': 'none',
-      '--accent': 'red',
-    });
-    expect(styles).toEqual([{ 'pointer-events': 'none', '--accent': 'red' }]);
+    platform.translateElement(element, 12, -8);
+    expect(translations).toEqual([[12, -8]]);
     expect(platform.layoutRectOf(element)).toBe(rect);
     expect(platform.isInteractive(element, element)).toBe(false);
     expect(platform.isAttached(element)).toBe(false);

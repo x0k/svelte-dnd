@@ -13,7 +13,7 @@ import { createHighlighterCoreSync } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import type { Plugin } from 'vite';
 
-import { createDocsRefs, isDocFile } from './docs-refs.ts';
+import { createDocsRefs, isDocFile } from './docs-refs.js';
 
 // Synchronous Shiki highlighter shared by the mdsvex `highlight`
 // hook in vite.config.ts.

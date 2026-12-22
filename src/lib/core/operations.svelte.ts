@@ -1,8 +1,8 @@
 import { untrack } from 'svelte';
 
-import type { CollisionInput, Point, Shape } from '../helpers/collision.ts';
-import type { Dnd } from './dnd.ts';
-import type { Draggable, Droppable } from './entities.ts';
+import type { CollisionInput, Point, Shape } from '../helpers/collision.js';
+import type { Dnd } from './dnd.js';
+import type { Draggable, Droppable } from './entities.js';
 import {
   asDraggable,
   asDroppable,
@@ -10,9 +10,9 @@ import {
   asRuntime,
   type RecordBrand,
   type OPERATION_BRAND,
-} from './internals.ts';
-import type { AnyPlatform, NativeEvent } from './platform.ts';
-import type { DndRuntime } from './runtime.ts';
+} from './internals.js';
+import type { AnyPlatform, NativeEvent } from './platform.js';
+import type { DndRuntime } from './runtime.js';
 
 // ── Geometry ──
 

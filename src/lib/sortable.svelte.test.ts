@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createDnd,
+  createDraggable,
   createDroppable,
   currentPointOf,
   elementOf,
@@ -14,6 +15,7 @@ import {
   itemType,
   moveDrag,
   operation,
+  refreshDrag,
   resolveTarget,
   startDrag,
   status,
@@ -21,17 +23,24 @@ import {
   subscribe,
   targetIdOf,
   type Draggable,
-} from './core/index.ts';
-import { restrictToBounds } from './helpers/modifiers.ts';
-import { layoutRectOf as domLayoutRectOf } from './platforms/dom-layout.ts';
-import * as domPlatform from './platforms/dom.ts';
-import { ghost, prepareGhostClone } from './plugins/ghost.svelte.ts';
+} from './core/index.js';
+import { restrictToBounds } from './helpers/modifiers.js';
+import * as dom from './platforms/dom/dom.js';
+import { prepareGhostClone } from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
+import { ghost } from './plugins/ghost.svelte.js';
+
+const platform = {
+  ...dom,
+  layoutRectOf,
+  prepareGhostClone: prepareGhostClone,
+};
 import {
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
   rovingFocus,
-} from './plugins/keyboard-sensor/index.ts';
+} from './plugins/keyboard-sensor/index.js';
 import {
   createSortableList,
   createSortableLists,
@@ -40,9 +49,7 @@ import {
   sortableKeyboard,
   stickyTargets,
   type SortableList,
-} from './sortable/index.ts';
-
-const platform = { ...domPlatform, layoutRectOf: domLayoutRectOf };
+} from './sortable/index.js';
 
 interface Item {
   id: string;
@@ -245,6 +252,85 @@ describe('sortable (explicit drag kind)', () => {
 });
 
 describe('sortable (multi list)', () => {
+  it('keeps the live preview across a targetless gap during a layout refresh', async () => {
+    let lists: Record<string, Item[]> = {
+      left: [{ id: 'a' }, { id: 'b' }],
+      right: [{ id: 'c' }, { id: 'd' }],
+    };
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => lists,
+        onListsChange: (next) => {
+          lists = next;
+        },
+      })
+    );
+
+    const cleanups: (() => void)[] = [];
+    const listElements: Record<string, HTMLElement> = {};
+    for (const [listId, x] of [
+      ['left', 0],
+      ['right', 200],
+    ] as const) {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:${x}px;top:0;width:120px;height:200px;`
+      );
+      listElements[listId] = el;
+      cleanups.push(detach);
+      cleanups.push(drop(sortable.list(listId))(el) as () => void);
+      for (const [i, item] of (lists[listId] ?? []).entries()) {
+        const { el: itemEl, detach: detachItem } = box(
+          el,
+          `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+        );
+        cleanups.push(detachItem);
+        const entities = sortable.item(item);
+        cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+        cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+      }
+    }
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 210, y: 100 });
+    expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
+
+    // Scroll/layout moves the right list away under the stationary
+    // pointer; the pointer is now over a targetless gap.
+    listElements['right']!.style.left = '400px';
+    refreshDrag(dnd, 1);
+    expect(targetIdOf(operation(dnd)!)).toBeUndefined();
+    expect(ids(lists['left'] ?? [])).toEqual(['b']);
+    expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
+
+    // An actual pointer move outside every list still reverts the preview.
+    moveDrag(dnd, 1, { x: 500, y: 500 });
+    await Promise.resolve();
+    expect(ids(lists['left'] ?? [])).toEqual(['a', 'b']);
+    expect(ids(lists['right'] ?? [])).toEqual(['c', 'd']);
+    stopDrag(dnd, 1);
+
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('moves items across lists live, into empty lists, and restores the dragged item on cancel', () => {
     let lists: Record<string, Item[]> = {
       left: [{ id: 'a' }, { id: 'b' }],
@@ -961,7 +1047,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost({ prepareClone: prepareGhostClone() }),
+        ghost(),
       ],
     });
     const sortable = createSortableList(dnd, listOptions);
@@ -982,15 +1068,15 @@ describe('sortable keyboard navigation', () => {
     fireKey(elements['a']!, ' ');
     const clone = portal.children[0] as HTMLElement;
     expect(clone).toBeDefined();
-    expect(clone.style.transform).toBe('translate3d(0px, 0px, 0px)');
+    expect(clone.style.translate).toBe('0px');
 
     fireKey(elements['a']!, 'ArrowDown');
     await Promise.resolve();
-    expect(clone.style.transform).toBe('translate3d(0px, 60px, 0px)');
+    expect(clone.style.translate).toBe('0px 60px');
 
     fireKey(elements['a']!, 'ArrowDown');
     await Promise.resolve();
-    expect(clone.style.transform).toBe('translate3d(0px, 120px, 0px)');
+    expect(clone.style.translate).toBe('0px 120px');
 
     fireKey(elements['a']!, 'Escape');
     expect(portal.children).toHaveLength(0);
@@ -1029,7 +1115,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost({ prepareClone: prepareGhostClone() }),
+        ghost(),
       ],
     });
     const sortable = createSortableLists(dnd, listOptions);
@@ -1074,11 +1160,11 @@ describe('sortable keyboard navigation', () => {
     await Promise.resolve();
     // a moved to the top of the right list at (200, 0), so the ghost
     // shifts right by 200px from its pickup position at (0, 0).
-    expect(clone.style.transform).toBe('translate3d(200px, 0px, 0px)');
+    expect(clone.style.translate).toBe('200px');
 
     fireKey(elements['a']!, 'ArrowDown');
     await Promise.resolve();
-    expect(clone.style.transform).toBe('translate3d(200px, 60px, 0px)');
+    expect(clone.style.translate).toBe('200px 60px');
 
     fireKey(elements['a']!, 'Escape');
 
@@ -1145,6 +1231,413 @@ describe('sortable keyboard navigation', () => {
 
     for (const cleanup of cleanups) cleanup();
     sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+});
+
+describe('sortable (shared context)', () => {
+  it('uses accepts to keep overlapping sortables from targeting each other', () => {
+    interface Card {
+      id: string;
+      title: string;
+    }
+    const isItem = (value: unknown): value is Item =>
+      typeof value === 'object' && value !== null && 'tag' in value;
+    const isCard = (value: unknown): value is Card =>
+      typeof value === 'object' && value !== null && 'title' in value;
+
+    let lists: Record<'left' | 'right', Item[]> = {
+      left: [{ id: 'a', tag: 'item' }],
+      right: [{ id: 'b', tag: 'item' }],
+    };
+    let columns: Card[] = [
+      { id: 'c1', title: 'One' },
+      { id: 'c2', title: 'Two' },
+    ];
+    const listConfig = sortableConfig({
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+      },
+      accepts: isItem,
+    });
+    const columnConfig = sortableConfig({
+      items: () => columns,
+      onItemsChange: (next) => {
+        columns = next;
+      },
+      axis: 'x',
+      accepts: isCard,
+    });
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item | Card>(),
+      plugins: [],
+    });
+    const items = createSortableLists(dnd, listConfig);
+    const columnSortable = createSortableList(dnd, columnConfig);
+    const cleanups: (() => void)[] = [];
+
+    // Two columns side by side; each has a list container and its items.
+    const listEls: Partial<Record<'left' | 'right', HTMLElement>> = {};
+    columns.forEach((column, i) => {
+      const { el: columnEl, detach: detachColumn } = box(
+        document.body,
+        `position:absolute;left:${i * 160}px;top:0;width:150px;height:200px;`
+      );
+      cleanups.push(detachColumn);
+      const columnEntities = columnSortable.item(column);
+      cleanups.push(drag(columnEntities.draggable)(columnEl) as () => void);
+      cleanups.push(drop(columnEntities.droppable)(columnEl) as () => void);
+      const listId = i === 0 ? 'left' : 'right';
+      const { el: listEl, detach: detachList } = box(
+        columnEl,
+        'position:absolute;inset:0;'
+      );
+      listEls[listId] = listEl;
+      cleanups.push(detachList);
+    });
+    for (const [listId, listItems] of Object.entries(lists)) {
+      const listDroppable = items.list(listId);
+      const container = listEls[listId === 'left' ? 'left' : 'right']!;
+      cleanups.push(drop(listDroppable)(container) as () => void);
+      listItems.forEach((item, i) => {
+        const { el, detach } = box(
+          container,
+          `position:absolute;left:10px;top:${i * 60 + 10}px;width:100px;height:50px;`
+        );
+        cleanups.push(detach);
+        const entities = items.item(item);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    }
+
+    const start = (pointerId: number, sourceId: string) =>
+      startDrag(dnd, {
+        pointerId,
+        kind: 'pointer',
+        sourceId,
+        point: { x: 10, y: 10 },
+        shape: { left: 0, top: 0, width: 100, height: 50 },
+      });
+
+    // Item drag over the column container targets the item list, never the
+    // column's own droppable, and moves across lists (below the item's
+    // midpoint, so after it).
+    start(1, 'a');
+    moveDrag(dnd, 1, { x: 180, y: 50 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
+    expect(ids(lists['right'] ?? [])).toEqual(['b', 'a']);
+    stopDrag(dnd, 1);
+    expect(ids(lists['left'] ?? [])).toEqual([]);
+    expect(ids(lists['right'] ?? [])).toEqual(['b', 'a']);
+
+    // Column drag over the other column targets only the column sortable
+    // (past its midpoint, so after it).
+    start(2, 'c1');
+    moveDrag(dnd, 2, { x: 250, y: 10 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c2');
+    expect(ids(columns)).toEqual(['c2', 'c1']);
+    stopDrag(dnd, 2);
+    expect(ids(columns)).toEqual(['c2', 'c1']);
+    expect(ids(lists['right'] ?? [])).toEqual(['b', 'a']);
+
+    for (const cleanup of cleanups) cleanup();
+    items[Symbol.dispose]();
+    columnSortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('keeps targets eligible when a shared-context source is removed mid-drag', () => {
+    interface Card {
+      id: string;
+      title: string;
+    }
+    const isItem = (value: unknown): value is Item =>
+      typeof value === 'object' && value !== null && 'tag' in value;
+    const isCard = (value: unknown): value is Card =>
+      typeof value === 'object' && value !== null && 'title' in value;
+    let lists: Record<'left', Item[]> = {
+      left: [{ id: 'a', tag: 'item' }],
+    };
+    let cards: Card[] = [{ id: 'c1', title: 'One' }];
+    const listConfig = sortableConfig({
+      lists: () => lists,
+      onListsChange: (next) => {
+        lists = next;
+      },
+      accepts: isItem,
+    });
+    const cardConfig = sortableConfig({
+      items: () => cards,
+      onItemsChange: (next) => {
+        cards = next;
+      },
+      accepts: isCard,
+    });
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item | Card>(),
+      plugins: [],
+    });
+    const itemSortable = createSortableLists(dnd, listConfig);
+    const cardSortable = createSortableList(dnd, cardConfig);
+    const cleanups: (() => void)[] = [];
+
+    const { el: listEl, detach: detachList } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:150px;height:200px;'
+    );
+    cleanups.push(detachList);
+    cleanups.push(drop(itemSortable.list('left'))(listEl) as () => void);
+    const { el: itemEl, detach: detachItem } = box(
+      listEl,
+      'position:absolute;left:10px;top:10px;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const itemEntities = itemSortable.item(lists['left']![0]!);
+    cleanups.push(drag(itemEntities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(itemEntities.droppable)(itemEl) as () => void);
+
+    const { el: cardEl, detach: detachCard } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachCard);
+    const cardEntities = cardSortable.item(cards[0]!);
+    cleanups.push(drag(cardEntities.draggable)(cardEl) as () => void);
+    cleanups.push(drop(cardEntities.droppable)(cardEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'c1',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    cards = [];
+    // The foreign card no longer has a live payload; targeting must not
+    // invoke its throwing provider, so the removed-source error still
+    // surfaces from drop delivery instead.
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 120 })).not.toThrow();
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
+    expect(() => stopDrag(dnd, 1)).toThrow(/no longer in the lists/);
+    expect(operation(dnd)).toBeUndefined();
+
+    for (const cleanup of cleanups) cleanup();
+    itemSortable[Symbol.dispose]();
+    cardSortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('accepts every source without resolving payloads when no predicate is configured', () => {
+    let items: Item[] = [{ id: 'a' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const { el: itemEl, detach: detachItem } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const entities = sortable.item(items[0]!);
+    cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+
+    const { el: sourceEl, detach: detachSource } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachSource);
+    const source = createDraggable<Item, Item, typeof platform>(dnd, {
+      id: 'src',
+      data: () => {
+        throw new Error('payload must not be read during targeting');
+      },
+    });
+    cleanups.push(drag(source)(sourceEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 20 })).not.toThrow();
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
+    stopDrag(dnd, 1, { canceled: true });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('rethrows unrelated source payload errors during targeting', () => {
+    let items: Item[] = [{ id: 'a' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onItemsChange: (next) => {
+          items = next;
+        },
+        accepts: () => true,
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const { el: itemEl, detach: detachItem } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachItem);
+    const entities = sortable.item(items[0]!);
+    cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+    cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+
+    const { el: sourceEl, detach: detachSource } = box(
+      document.body,
+      'position:absolute;left:200px;top:0;width:100px;height:50px;'
+    );
+    cleanups.push(detachSource);
+    const source = createDraggable<Item, Item, typeof platform>(dnd, {
+      id: 'src',
+      data: () => {
+        throw new Error('payload provider failed');
+      },
+    });
+    cleanups.push(drag(source)(sourceEl) as () => void);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 210, y: 10 },
+      shape: { left: 200, top: 0, width: 100, height: 50 },
+    });
+    expect(() => moveDrag(dnd, 1, { x: 20, y: 20 })).toThrow(
+      'payload provider failed'
+    );
+    stopDrag(dnd, 1, { canceled: true });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('dispatches keyboard navigation across several configs in one recipe', () => {
+    interface Card {
+      id: string;
+      title: string;
+    }
+    const isItem = (value: unknown): value is Item =>
+      typeof value === 'object' && value !== null && 'tag' in value;
+    const isCard = (value: unknown): value is Card =>
+      typeof value === 'object' && value !== null && 'title' in value;
+    let items: Item[] = [
+      { id: 'a', tag: 'item' },
+      { id: 'b', tag: 'item' },
+    ];
+    let columns: Card[] = [
+      { id: 'c1', title: 'One' },
+      { id: 'c2', title: 'Two' },
+    ];
+    const listConfig = sortableConfig({
+      items: () => items,
+      onItemsChange: (next) => {
+        items = next;
+      },
+      accepts: isItem,
+    });
+    const columnConfig = sortableConfig({
+      items: () => columns,
+      onItemsChange: (next) => {
+        columns = next;
+      },
+      axis: 'x',
+      accepts: isCard,
+    });
+    const keyboard = sortableKeyboard(listConfig, columnConfig);
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item | Card>(),
+      plugins: [
+        keyboard.plugin,
+        keyboardSensor({ navigation: keyboard.navigation }),
+      ],
+    });
+    const itemSortable = createSortableList(dnd, listConfig);
+    const columnSortable = createSortableList(dnd, columnConfig);
+    const cleanups: (() => void)[] = [];
+    const elements: Record<string, HTMLElement> = {};
+    items.forEach((item, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      elements[item.id] = el;
+      cleanups.push(detach);
+      const entities = itemSortable.item(item);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+    columns.forEach((column, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:${200 + i * 60}px;top:0;width:50px;height:50px;`
+      );
+      elements[column.id] = el;
+      cleanups.push(detach);
+      const entities = columnSortable.item(column);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    // Items use the vertical config.
+    fireKey(elements['a']!, ' ');
+    fireKey(elements['a']!, 'ArrowDown');
+    expect(ids(items)).toEqual(['b', 'a']);
+    fireKey(elements['a']!, 'Escape');
+    expect(ids(items)).toEqual(['a', 'b']);
+
+    // Columns use the horizontal config.
+    fireKey(elements['c1']!, ' ');
+    fireKey(elements['c1']!, 'ArrowRight');
+    expect(ids(columns)).toEqual(['c2', 'c1']);
+    fireKey(elements['c1']!, ' ');
+    expect(ids(columns)).toEqual(['c2', 'c1']);
+
+    for (const cleanup of cleanups) cleanup();
+    itemSortable[Symbol.dispose]();
+    columnSortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
   });

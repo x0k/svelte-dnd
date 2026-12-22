@@ -90,7 +90,7 @@ const resizer = createDraggable(dnd, {
     startWidth = paneWidth;
   },
   onMove({ op }) {
-    paneWidth = clamp(startWidth + deltaOf(op).x);
+    paneWidth = Math.max(120, startWidth + deltaOf(op).x);
   },
 });
 ```
@@ -177,7 +177,7 @@ restores the item.
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
 import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
-import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom-layout';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
   createSortableList,
@@ -199,8 +199,8 @@ const dropOut = removeOnDropOut(listConfig);
 
 const dnd = createDnd({
   platform,
-  resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
   itemType: itemType<Item>(),
+  resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
   plugins: [pointerSensor(), dropOut.plugin],
   modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
 });

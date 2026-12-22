@@ -1,7 +1,7 @@
 // Touch-normalized DOM pointer input.
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom';
-//   import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom-touch';
+//   import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom/touch';
 //
 //   createDnd({
 //     platform: { ...platform, ...createTouchInput() },
@@ -34,7 +34,7 @@ import {
   type PointerGesture,
   type ReleasePointerCapture,
   type Unsubscribe,
-} from '../core/index.ts';
+} from '../../core/index.js';
 
 /**
  * Synthetic touch pointer ids start well above the small integers browsers
@@ -69,9 +69,23 @@ interface TouchRecord {
 interface TouchBinding {
   target: EventTarget;
   touches: Set<TouchRecord>;
-  onMove: (event: TouchEvent) => void;
-  onEnd: (event: TouchEvent) => void;
-  onCancel: (event: TouchEvent) => void;
+  onMove: EventListener;
+  onEnd: EventListener;
+  onCancel: EventListener;
+}
+
+function htmlTargetOf(target: EventTarget | null): HTMLElement | null {
+  let node = target instanceof Node ? target : null;
+  while (node && !(node instanceof HTMLElement)) {
+    node = node.parentNode;
+  }
+  return node;
+}
+
+function touchEventOf(event: Event): TouchEvent | null {
+  return typeof TouchEvent !== 'undefined' && event instanceof TouchEvent
+    ? event
+    : null;
 }
 
 function activationOf(event: Event): ActivationGesture {
@@ -91,9 +105,7 @@ function pointerOf(event: PointerEvent): PointerGesture<HTMLElement> {
     isPrimary: event.isPrimary,
     pointerType: event.pointerType,
     point: { x: event.clientX, y: event.clientY },
-    target: (event.target instanceof Element
-      ? event.target
-      : null) as HTMLElement | null,
+    target: htmlTargetOf(event.target),
     nativeEvent: event,
   };
 }
@@ -111,9 +123,7 @@ function touchPointerOf(
     isPrimary: record.isPrimary,
     pointerType: 'touch',
     point: { x: touch.clientX, y: touch.clientY },
-    target: (record.target instanceof Element
-      ? record.target
-      : null) as HTMLElement | null,
+    target: htmlTargetOf(record.target),
     nativeEvent: event,
   };
 }
@@ -153,18 +163,9 @@ export function createTouchInput(): TouchInput {
 
   function releaseBinding(binding: TouchBinding): void {
     bindings.delete(binding.target);
-    binding.target.removeEventListener(
-      'touchmove',
-      binding.onMove as EventListener
-    );
-    binding.target.removeEventListener(
-      'touchend',
-      binding.onEnd as EventListener
-    );
-    binding.target.removeEventListener(
-      'touchcancel',
-      binding.onCancel as EventListener
-    );
+    binding.target.removeEventListener('touchmove', binding.onMove);
+    binding.target.removeEventListener('touchend', binding.onEnd);
+    binding.target.removeEventListener('touchcancel', binding.onCancel);
   }
 
   function bindingOf(target: EventTarget): TouchBinding {
@@ -175,19 +176,34 @@ export function createTouchInput(): TouchInput {
     const binding: TouchBinding = {
       target,
       touches: new Set(),
-      onMove: (event) => dispatchMove(binding, event),
-      onEnd: (event) => dispatchEnd(binding, event, false),
-      onCancel: (event) => dispatchEnd(binding, event, true),
+      onMove: (event) => {
+        const touchEvent = touchEventOf(event);
+        if (touchEvent) {
+          dispatchMove(binding, touchEvent);
+        }
+      },
+      onEnd: (event) => {
+        const touchEvent = touchEventOf(event);
+        if (touchEvent) {
+          dispatchEnd(binding, touchEvent, false);
+        }
+      },
+      onCancel: (event) => {
+        const touchEvent = touchEventOf(event);
+        if (touchEvent) {
+          dispatchEnd(binding, touchEvent, true);
+        }
+      },
     };
     // Touch Events keep being dispatched to the node where the touch
     // started even after it is detached, so the listeners live on that
     // node rather than on `window`. `touchmove` is non-passive so an armed
     // touch strategy can suppress scrolling on the same dispatch.
-    target.addEventListener('touchmove', binding.onMove as EventListener, {
+    target.addEventListener('touchmove', binding.onMove, {
       passive: false,
     });
-    target.addEventListener('touchend', binding.onEnd as EventListener);
-    target.addEventListener('touchcancel', binding.onCancel as EventListener);
+    target.addEventListener('touchend', binding.onEnd);
+    target.addEventListener('touchcancel', binding.onCancel);
     bindings.set(target, binding);
     return binding;
   }
@@ -289,17 +305,21 @@ export function createTouchInput(): TouchInput {
         handler(pointerOf(event));
       }
     };
-    const onTouchStart = (event: TouchEvent) => {
-      for (const touch of event.changedTouches) {
+    const onTouchStart: EventListener = (event) => {
+      const touchEvent = touchEventOf(event);
+      if (!touchEvent) {
+        return;
+      }
+      for (const touch of touchEvent.changedTouches) {
         const record = registerTouch(touch, element);
-        handler(touchPointerOf(event, touch, record, 0));
+        handler(touchPointerOf(touchEvent, touch, record, 0));
       }
     };
     element.addEventListener('pointerdown', onNativePointerDown);
-    element.addEventListener('touchstart', onTouchStart as EventListener);
+    element.addEventListener('touchstart', onTouchStart);
     return () => {
       element.removeEventListener('pointerdown', onNativePointerDown);
-      element.removeEventListener('touchstart', onTouchStart as EventListener);
+      element.removeEventListener('touchstart', onTouchStart);
     };
   };
 

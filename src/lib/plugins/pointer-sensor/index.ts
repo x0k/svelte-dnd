@@ -3,20 +3,20 @@ export {
   type ClickSuppressionHooks,
   type ClickSuppressionPlatform,
   type ClickSuppressionStrategy,
-} from './click-suppression.svelte.ts';
+} from './click-suppression.svelte.js';
 export {
   pointerSensor,
   type PointerSensorOptions,
   type PointerSensorPlatform,
   type PointerSensorPlugin,
-} from './pointer-sensor.svelte.ts';
+} from './pointer-sensor.svelte.js';
 export {
   selectionLock,
   type SelectionLockBinding,
   type SelectionLockHooks,
   type SelectionLockPlatform,
   type SelectionLockStrategy,
-} from './selection-lock.svelte.ts';
+} from './selection-lock.svelte.js';
 export {
   touchPointer,
   type TouchPointerHandle,
@@ -27,4 +27,4 @@ export {
   type TouchPointerPlatform,
   type TouchPointerStartContext,
   type TouchPointerStrategy,
-} from './touch-pointer.svelte.ts';
+} from './touch-pointer.svelte.js';

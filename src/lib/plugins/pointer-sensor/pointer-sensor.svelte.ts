@@ -15,10 +15,10 @@ import {
   type PlatformElement,
   type PointerGesture,
   type Unsubscribe,
-} from '../../core/index.ts';
-import type { ClickSuppressionStrategy } from './click-suppression.svelte.ts';
-import type { SelectionLockStrategy } from './selection-lock.svelte.ts';
-import type { TouchPointerStrategy } from './touch-pointer.svelte.ts';
+} from '../../core/index.js';
+import type { ClickSuppressionStrategy } from './click-suppression.svelte.js';
+import type { SelectionLockStrategy } from './selection-lock.svelte.js';
+import type { TouchPointerStrategy } from './touch-pointer.svelte.js';
 
 export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
@@ -43,11 +43,10 @@ export interface PointerSensorOptions {
 
 /**
  * The platform operations the pointer sensor requires: pointer, key and
- * context-menu subscriptions, handle containment, interactive filtering
- * and pointer capture. `onClick`, `onTouchMove` and
- * `userSelectOf`/`setUserSelect` are required only when the corresponding
- * strategy is passed; scroll retargeting and wheel forwarding are separate
- * plugins.
+ * context-menu subscriptions, handle containment, interactive filtering,
+ * pointer capture and frame/time scheduling. `onClick`, `onTouchMove` and
+ * `lockSelection` are required only when the corresponding strategy is
+ * passed; scroll retargeting and wheel forwarding are separate plugins.
  */
 export type PointerSensorPlatform<
   Plat extends AnyPlatform,
@@ -65,11 +64,12 @@ export type PointerSensorPlatform<
     | 'capturePointer'
     | 'releasePointerCapture'
     | 'onKeyDown'
+    | 'requestFrame'
+    | 'now'
+    | 'scheduleTimeout'
     | ('clickSuppression' extends keyof O ? 'onClick' : never)
     | ('touch' extends keyof O ? 'onTouchMove' : never)
-    | ('lockSelection' extends keyof O
-        ? 'userSelectOf' | 'setUserSelect'
-        : never)
+    | ('lockSelection' extends keyof O ? 'lockSelection' : never)
   >;
 
 /** Generic pointer sensor plugin type (see `DndPlugin`). */
@@ -87,7 +87,7 @@ export type PointerSensorPlugin<
  * parameters and tree-shaken when omitted: `touch` (`touchPointer()`) for
  * touch pointers, `clickSuppression` (`clickSuppression()`) for swallowing
  * the click after a completed drop, and `lockSelection` (`selectionLock()`)
- * for `user-select: none` while bound. Nested interactive controls are
+ * for locking selection while bound. Nested interactive controls are
  * detected through the platform's `isInteractive` capability. Scalar
  * options are normalized with `$derived`; touch strategy options are applied
  * when each gesture starts.
@@ -105,12 +105,7 @@ export function pointerSensor(
     dnd: Dnd<Data, PointerSensorPlatform<Plat, PointerSensorOptions>>
   ): Unsubscribe => {
     type El = PlatformElement<Plat>;
-    const platform = $derived(
-      platformOf(dnd) as unknown as PointerSensorPlatform<
-        Plat,
-        PointerSensorOptions
-      >
-    );
+    const platform = $derived(platformOf(dnd));
 
     // Installation-scoped strategies have their state on the returned hooks.
     const clickSuppressor = options.clickSuppression?.(dnd);
@@ -193,15 +188,25 @@ export function pointerSensor(
 
       const startX = e.point.x;
       const startY = e.point.y;
-      const downAt = performance.now();
+      const downAt = platform.now();
       let started = false;
       let lastX = startX;
       let lastY = startY;
       let pendingMove: PointerGesture<El> | null = null;
-      let rafId = 0;
-      let delayTimer: ReturnType<typeof setTimeout> | undefined;
+      let cancelFrame: Unsubscribe | undefined;
+      let cancelDelay: Unsubscribe | undefined;
       const offs: Unsubscribe[] = [];
       let cleanedUp = false;
+
+      const clearFrame = () => {
+        cancelFrame?.();
+        cancelFrame = undefined;
+      };
+
+      const clearDelay = () => {
+        cancelDelay?.();
+        cancelDelay = undefined;
+      };
 
       const cleanup = () => {
         if (cleanedUp) {
@@ -210,14 +215,8 @@ export function pointerSensor(
         cleanedUp = true;
         activeDrags.delete(cleanup);
         pendingMove = null;
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
-        if (delayTimer !== undefined) {
-          clearTimeout(delayTimer);
-          delayTimer = undefined;
-        }
+        clearFrame();
+        clearDelay();
         for (const off of offs.splice(0)) {
           off();
         }
@@ -260,7 +259,7 @@ export function pointerSensor(
         lastX = moveEvent.point.x;
         lastY = moveEvent.point.y;
         if (!started) {
-          if (pointerDelay > 0 && performance.now() - downAt < pointerDelay) {
+          if (pointerDelay > 0 && platform.now() - downAt < pointerDelay) {
             return;
           }
           const dx = moveEvent.point.x - startX;
@@ -278,18 +277,15 @@ export function pointerSensor(
       const flushPendingMove = () => {
         const pending = pendingMove;
         pendingMove = null;
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        clearFrame();
         if (pending) {
           handleMove(pending);
         }
       };
 
       if (pointerDelay > 0) {
-        delayTimer = setTimeout(() => {
-          delayTimer = undefined;
+        cancelDelay = platform.scheduleTimeout(() => {
+          cancelDelay = undefined;
           if (started || cleanedUp) {
             return;
           }
@@ -318,7 +314,7 @@ export function pointerSensor(
       }
 
       const onFrame = () => {
-        rafId = 0;
+        cancelFrame = undefined;
         const pending = pendingMove;
         pendingMove = null;
         if (pending) {
@@ -340,7 +336,7 @@ export function pointerSensor(
             startPoint: { x: startX, y: startY },
             distanceSq: dx * dx + dy * dy,
             thresholdSq: gestureThresholdSq,
-            elapsed: performance.now() - downAt,
+            elapsed: platform.now() - downAt,
           });
           if (action === 'cancel') {
             cleanup();
@@ -351,8 +347,8 @@ export function pointerSensor(
           }
         }
         pendingMove = e;
-        if (!rafId) {
-          rafId = requestAnimationFrame(onFrame);
+        if (!cancelFrame) {
+          cancelFrame = platform.requestFrame(onFrame);
         }
       };
 

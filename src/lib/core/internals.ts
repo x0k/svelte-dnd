@@ -6,17 +6,17 @@
 // symbol keys; the helpers below centralize the downcasts to the internal
 // classes.
 
-import type { Dnd } from './dnd.ts';
+import type { Dnd } from './dnd.js';
 import type {
   Draggable,
   DraggableImpl,
   Droppable,
   DroppableImpl,
   Entity,
-} from './entities.ts';
-import type { DragOperation, Operation } from './operations.svelte.ts';
-import type { AnyPlatform } from './platform.ts';
-import type { DndRuntime } from './runtime.ts';
+} from './entities.js';
+import type { DragOperation, Operation } from './operations.svelte.js';
+import type { AnyPlatform } from './platform.js';
+import type { DndRuntime } from './runtime.js';
 
 /**
  * Type-only sentinel keys (erased at runtime). They brand opaque records so

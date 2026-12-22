@@ -5,7 +5,7 @@ export {
   type SortableItemOptions,
   type SortableList,
   type SortableLists,
-} from './preset.svelte.ts';
+} from './preset.svelte.js';
 export {
   sortableConfig,
   type ItemOfLists,
@@ -18,15 +18,15 @@ export {
   type SortableMultiOptions,
   type SortableSingleConfig,
   type SortableSingleOptions,
-} from './state.ts';
+} from './state.js';
 export {
   removeOnDropOut,
   type DropOutPlugin,
   type DropOutRecipe,
-} from './drop-out.ts';
-export { stickyTargets, type StickyRecipe } from './sticky.ts';
+} from './drop-out.js';
+export { stickyTargets, type StickyRecipe } from './sticky.js';
 export {
   sortableKeyboard,
   type SortableKeyboard,
   type SortableKeyboardPlugin,
-} from './keyboard.svelte.ts';
+} from './keyboard.svelte.js';

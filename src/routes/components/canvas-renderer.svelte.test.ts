@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import canvasRenderer, {
   capturePointer,
   releasePointerCapture,
-} from './canvas-renderer.ts';
+} from './canvas-renderer.js';
 
 describe('canvas pointer capture', () => {
   it('shares the missing-pointer error contract and no-ops without a scene', () => {

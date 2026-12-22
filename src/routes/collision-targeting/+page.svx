@@ -73,5 +73,5 @@ or custom target pickers.
 rect midpoint is past `point` along the axis, or `rects.length` to append.
 
 For DOM hit testing during animations, use `layoutRectOf` from
-`@x0k/svelte-dnd/platforms/dom-layout` instead of `getBoundingClientRect()`;
+`@x0k/svelte-dnd/platforms/dom/layout` instead of `getBoundingClientRect()`;
 see [Platform]({resolve('/platform')}).

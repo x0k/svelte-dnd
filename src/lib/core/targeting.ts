@@ -3,13 +3,13 @@
 // `collisions()` exposes the full ranked list and both share
 // `scoreDroppable()` so eligibility and detector scoring agree.
 
-import type { CollisionInput } from '../helpers/collision.ts';
-import type { Dnd } from './dnd.ts';
-import type { Collision, Draggable, Droppable } from './entities.ts';
-import { asDroppable, asOperation, asRuntime } from './internals.ts';
-import type { DragOperation } from './operations.svelte.ts';
-import type { AnyPlatform } from './platform.ts';
-import type { DndRuntime } from './runtime.ts';
+import type { CollisionInput } from '../helpers/collision.js';
+import type { Dnd } from './dnd.js';
+import type { Collision, Draggable, Droppable } from './entities.js';
+import { asDroppable, asOperation, asRuntime } from './internals.js';
+import type { DragOperation } from './operations.svelte.js';
+import type { AnyPlatform } from './platform.js';
+import type { DndRuntime } from './runtime.js';
 
 /**
  * Eligibility + detector score for one droppable (`null` = ineligible

@@ -9,14 +9,17 @@ import {
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-} from '../core/index.ts';
+} from '../core/index.js';
 
 /**
  * The platform operation layout-change tracking requires: a subscription
- * for resize and DOM-mutation notifications.
+ * for resize and tree-mutation notifications, plus frame scheduling.
  */
 export type LayoutChangePlatform<Plat extends AnyPlatform> = Plat &
-  Pick<PlatformCapabilities<PlatformElement<Plat>>, 'onLayoutChange'>;
+  Pick<
+    PlatformCapabilities<PlatformElement<Plat>>,
+    'onLayoutChange' | 'requestFrame'
+  >;
 
 /** Generic layout-change plugin type (see `DndPlugin`). */
 export type LayoutChangePlugin = <Data, Plat extends AnyPlatform>(
@@ -35,17 +38,15 @@ export function layoutChange(): LayoutChangePlugin {
     const platform = $derived(platformOf(dnd));
     const activePointers = new Set<PointerId>();
     let offLayout: Unsubscribe | undefined;
-    let rafId = 0;
+    let cancelFrame: Unsubscribe | undefined;
     let hasPending = false;
     let pendingEvent: NativeEvent;
 
     function stopListening() {
       offLayout?.();
       offLayout = undefined;
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
+      cancelFrame?.();
+      cancelFrame = undefined;
       hasPending = false;
       pendingEvent = undefined;
     }
@@ -57,11 +58,11 @@ export function layoutChange(): LayoutChangePlugin {
       offLayout = platform.onLayoutChange((gesture) => {
         pendingEvent = gesture.nativeEvent;
         hasPending = true;
-        if (rafId) {
+        if (cancelFrame) {
           return;
         }
-        rafId = requestAnimationFrame(() => {
-          rafId = 0;
+        cancelFrame = platform.requestFrame(() => {
+          cancelFrame = undefined;
           if (!hasPending) {
             return;
           }

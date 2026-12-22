@@ -1,8 +1,8 @@
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
-import { PACKAGE_NAME } from '../constants.ts';
-import type { DragModifier } from '../helpers/modifiers.ts';
+import { PACKAGE_NAME } from '../constants.js';
+import type { DragModifier } from '../helpers/modifiers.js';
 import type {
   CreateDndOptions,
   Dnd,
@@ -10,14 +10,14 @@ import type {
   DndEventMap,
   DndEventType,
   Unsubscribe,
-} from './dnd.ts';
+} from './dnd.js';
 import {
   DraggableImpl,
   type Draggable,
   type Droppable,
   type Entity,
-} from './entities.ts';
-import { HandleStore } from './handles.ts';
+} from './entities.js';
+import { HandleStore } from './handles.js';
 import {
   asDraggable,
   asDroppable,
@@ -25,13 +25,13 @@ import {
   asOperation,
   type DndBrand,
   type DND_BRAND,
-} from './internals.ts';
+} from './internals.js';
 import {
   stopDragInternal,
   type DragOperation,
   type PointerId,
-} from './operations.svelte.ts';
-import type { AnyPlatform, PlatformElement } from './platform.ts';
+} from './operations.svelte.js';
+import type { AnyPlatform, PlatformElement } from './platform.js';
 
 /** Typed handler sets, one per event type. */
 type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {

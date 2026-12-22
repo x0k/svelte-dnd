@@ -21,23 +21,23 @@ import {
   type PlatformCapabilities,
   type PlatformElement,
   type Unsubscribe,
-} from '../../core/index.ts';
+} from '../../core/index.js';
 import type {
   KeyboardAnnouncementStrategy,
   KeyboardFinishContext,
   KeyboardMoveContext,
   KeyboardTrigger,
-} from './keyboard-announcements.svelte.ts';
+} from './keyboard-announcements.svelte.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
   KeyboardNavigationSource,
   KeyboardPosition,
-} from './keyboard-navigation.svelte.ts';
+} from './keyboard-navigation.svelte.js';
 import type {
   RovingFocusItemContext,
   RovingFocusStrategy,
-} from './roving-focus.svelte.ts';
+} from './roving-focus.svelte.js';
 
 export interface KeyboardSensorOptions {
   /**
@@ -74,9 +74,9 @@ function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
 
 /**
  * The platform operations the keyboard sensor requires: key subscriptions,
- * attribute access, focus and interactive filtering. `textContentOf` is
- * required only when an `announce` strategy is passed. The announcer belongs
- * to the announcement strategy.
+ * focusability and focus, interactive filtering and timeout scheduling.
+ * `textContentOf` and `labelOf` are required only when an `announce` strategy
+ * is passed. The announcer belongs to the announcement strategy.
  */
 export type KeyboardSensorPlatform<
   Plat extends AnyPlatform,
@@ -86,12 +86,12 @@ export type KeyboardSensorPlatform<
     PlatformCapabilities<PlatformElement<Plat>>,
     | 'onKeyDown'
     | 'onKeyUp'
-    | 'attributeOf'
-    | 'setAttribute'
-    | 'removeAttribute'
     | 'focusElement'
     | 'isInteractive'
-    | ('announce' extends keyof O ? 'textContentOf' : never)
+    | 'tabIndexOf'
+    | 'setTabIndex'
+    | 'scheduleTimeout'
+    | ('announce' extends keyof O ? 'textContentOf' | 'labelOf' : never)
   >;
 
 /** Generic keyboard sensor plugin type (see `DndPlugin`). */
@@ -130,12 +130,7 @@ export function keyboardSensor(
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, KeyboardSensorPlatform<Plat, KeyboardSensorOptions>>
   ): Unsubscribe => {
-    const platform = $derived(
-      platformOf(dnd) as unknown as KeyboardSensorPlatform<
-        Plat,
-        KeyboardSensorOptions
-      >
-    );
+    const platform = $derived(platformOf(dnd));
     const navigation = options.navigation;
     const announcements = options.announce?.(dnd);
     // Collision-free identity for this sensor installation: never collides
@@ -149,7 +144,7 @@ export function keyboardSensor(
     let lastAnnouncement: string | undefined;
     let disposing = false;
     let focusRestoreId: string | undefined;
-    let focusRestoreTimer: ReturnType<typeof setTimeout> | undefined;
+    let cancelFocusRestore: Unsubscribe | undefined;
 
     function focusSourceById(id: string): void {
       const source = draggables(dnd).get(id);
@@ -161,10 +156,8 @@ export function keyboardSensor(
 
     function clearFocusRestore(): void {
       focusRestoreId = undefined;
-      if (focusRestoreTimer !== undefined) {
-        clearTimeout(focusRestoreTimer);
-        focusRestoreTimer = undefined;
-      }
+      cancelFocusRestore?.();
+      cancelFocusRestore = undefined;
     }
 
     function scheduleFocusRestore(id: string): void {
@@ -177,8 +170,8 @@ export function keyboardSensor(
       // once after pending consumer DOM updates have flushed (a remount
       // during cancel may replace the focused element).
       focusSourceById(id);
-      focusRestoreTimer = setTimeout(() => {
-        focusRestoreTimer = undefined;
+      cancelFocusRestore = platform.scheduleTimeout(() => {
+        cancelFocusRestore = undefined;
         if (disposing || focusRestoreId !== id) {
           return;
         }
@@ -216,7 +209,7 @@ export function keyboardSensor(
     ): string | undefined {
       const el = entity ? elementOf(entity) : undefined;
       const label = el
-        ? platform.attributeOf(el, 'aria-label')?.trim() ||
+        ? platform.labelOf(el)?.trim() ||
           platform.textContentOf(el)?.trim().slice(0, 60)
         : undefined;
       return label || undefined;
@@ -227,10 +220,8 @@ export function keyboardSensor(
         const target = droppables(dnd).get(pos.targetId);
         const el = target ? elementOf(target) : undefined;
         // A list container's text content is its items' text, not a list
-        // label, so only its explicit aria-label is used here.
-        const label = el
-          ? platform.attributeOf(el, 'aria-label')?.trim()
-          : undefined;
+        // label, so only its explicit platform label is used here.
+        const label = el ? platform.labelOf(el)?.trim() : undefined;
         if (label) {
           return label;
         }
@@ -451,8 +442,8 @@ export function keyboardSensor(
 
     const offBindings = withDraggableBindings(dnd, (draggable, el) => {
       const navigation = findNavigation(draggable);
-      // Remember the exact attribute so cleanup restores it precisely.
-      const previousTabIndex = platform.attributeOf(el, 'tabindex');
+      // Remember the previous value so cleanup restores it precisely.
+      const previousTabIndex = platform.tabIndexOf(el);
       const binding = Symbol('binding');
       let rovingItem: RovingFocusItemContext<PlatformElement<Plat>> | undefined;
       let rovingManaged = false;
@@ -465,13 +456,13 @@ export function keyboardSensor(
         };
         rovingManaged = roving.bind(rovingItem);
       }
-      let writtenTabIndex: string | undefined;
+      let writtenTabIndex: number | undefined;
       if (!rovingManaged) {
         const raisedTabIndex =
-          previousTabIndex === null || Number(previousTabIndex) < 0;
+          previousTabIndex === null || previousTabIndex < 0;
         if (raisedTabIndex) {
-          platform.setAttribute(el, 'tabindex', '0');
-          writtenTabIndex = '0';
+          platform.setTabIndex(el, 0);
+          writtenTabIndex = 0;
         }
       }
 
@@ -576,13 +567,9 @@ export function keyboardSensor(
           roving.unbind(rovingItem);
         } else if (
           writtenTabIndex !== undefined &&
-          platform.attributeOf(el, 'tabindex') === writtenTabIndex
+          platform.tabIndexOf(el) === writtenTabIndex
         ) {
-          if (previousTabIndex !== null) {
-            platform.setAttribute(el, 'tabindex', previousTabIndex);
-          } else {
-            platform.removeAttribute(el, 'tabindex');
-          }
+          platform.setTabIndex(el, previousTabIndex);
         }
       };
     });

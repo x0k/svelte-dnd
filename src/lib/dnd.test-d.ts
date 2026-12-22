@@ -21,23 +21,24 @@ import {
   type DraggableOptions,
   type Droppable,
   type KeyGesture,
-} from './core/index.ts';
-import { layoutRectOf } from './platforms/dom-layout.ts';
-import * as domPlatform from './platforms/dom.ts';
+  type TranslateElement,
+  type GhostClonePreparer,
+} from './core/index.js';
+import * as dom from './platforms/dom/dom.js';
+import {
+  createGhostClonePreparer,
+  prepareGhostClone,
+} from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
 import {
   autoscroll,
   autoscrollSpeed,
   type AutoscrollSpeed,
-} from './plugins/autoscroll.svelte.ts';
-import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.ts';
-import { dragScroll } from './plugins/drag-scroll.svelte.ts';
-import { dragState } from './plugins/drag-state.svelte.ts';
-import {
-  ghost,
-  prepareGhostClone,
-  type GhostClonePreparer,
-  type GhostPluginOptions,
-} from './plugins/ghost.svelte.ts';
+} from './plugins/autoscroll.svelte.js';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
+import { dragScroll } from './plugins/drag-scroll.svelte.js';
+import { dragState } from './plugins/drag-state.svelte.js';
+import { ghost } from './plugins/ghost.svelte.js';
 import {
   keyboardAnnouncements,
   keyboardSensor,
@@ -49,8 +50,8 @@ import {
   type KeyboardSensorOptions,
   type RovingFocusHooks,
   type RovingFocusStrategy,
-} from './plugins/keyboard-sensor/index.ts';
-import { layoutChange } from './plugins/layout-change.svelte.ts';
+} from './plugins/keyboard-sensor/index.js';
+import { layoutChange } from './plugins/layout-change.svelte.js';
 import {
   clickSuppression,
   pointerSensor,
@@ -60,7 +61,7 @@ import {
   type PointerSensorOptions,
   type SelectionLockHooks,
   type TouchPointerHooks,
-} from './plugins/pointer-sensor/index.ts';
+} from './plugins/pointer-sensor/index.js';
 import {
   createSortableList,
   createSortableLists,
@@ -73,9 +74,13 @@ import {
   type SortableMultiConfig,
   type SortableSingleConfig,
   type StickyRecipe,
-} from './sortable/index.ts';
+} from './sortable/index.js';
 
-const platform = { ...domPlatform, layoutRectOf };
+const platform = {
+  ...dom,
+  layoutRectOf,
+  prepareGhostClone: prepareGhostClone,
+};
 
 interface Item {
   id: string;
@@ -219,9 +224,6 @@ test('createDnd type inference', () => {
   const storedDragScrollWheel = dragScrollWheel();
   const storedKeyboard = keyboardSensor({ navigation: pointerNavigation() });
   const storedGhost = ghost();
-  const storedPreparedGhost = ghost({
-    prepareClone: prepareGhostClone(),
-  });
   const storedAutoscroll = autoscroll();
   const storedPlugins = createDnd({
     resolveTarget,
@@ -233,7 +235,6 @@ test('createDnd type inference', () => {
       storedDragScrollWheel,
       storedKeyboard,
       storedGhost,
-      storedPreparedGhost,
       storedAutoscroll,
     ],
   });
@@ -364,6 +365,22 @@ test('createDnd type inference', () => {
   void manualConfig;
   const keyboardStrategy = sortableKeyboard(keyboardListConfig);
   expectTypeOf(keyboardStrategy).toEqualTypeOf<SortableKeyboard>();
+  // One keyboard recipe can serve several sortable configs sharing a context.
+  expectTypeOf(
+    sortableKeyboard(keyboardListConfig, keyboardListConfig)
+  ).toEqualTypeOf<SortableKeyboard>();
+  // `accepts` filters sources by live payload and accepts type guards.
+  const filteredConfig = sortableConfig({
+    items: () => inferredItems,
+    onItemsChange: () => {},
+    accepts: (value): value is Item => typeof value === 'object',
+  });
+  sortableConfig({
+    items: () => inferredItems,
+    onItemsChange: () => {},
+    accepts: () => true,
+  });
+  void filteredConfig;
   // @ts-expect-error a sortable config is required
   sortableKeyboard();
   sortableConfig({
@@ -461,7 +478,7 @@ test('createDnd type inference', () => {
   >();
 
   // A platform missing a plugin's capability groups is rejected at
-  // compile time (star-importing `platforms/dom` satisfies every group;
+  // compile time (the composed `platforms/dom` + `layoutRectOf` satisfies every group;
   // cherry-pickers must include the groups their plugins extend):
   const minimalPlatform = {
     rectOf: platform.rectOf,
@@ -480,19 +497,19 @@ test('createDnd type inference', () => {
     plugins: [keyboardSensor({ navigation: pointerNavigation() })],
   });
 
-  // The keyboard sensor needs key subscriptions, attribute access, focus
-  // and the platform's interactive filtering; text content is required for
-  // announcements.
+  // The keyboard sensor needs key subscriptions, focus, the platform's
+  // interactive filtering and tab/focus-order operations; text content and
+  // labels are required for announcements.
   const keyboardPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
     onKeyDown: platform.onKeyDown,
     onKeyUp: platform.onKeyUp,
-    attributeOf: platform.attributeOf,
-    setAttribute: platform.setAttribute,
-    removeAttribute: platform.removeAttribute,
     focusElement: platform.focusElement,
     isInteractive: platform.isInteractive,
+    tabIndexOf: platform.tabIndexOf,
+    setTabIndex: platform.setTabIndex,
+    scheduleTimeout: platform.scheduleTimeout,
   };
   createDnd({
     resolveTarget,
@@ -508,7 +525,7 @@ test('createDnd type inference', () => {
     resolveTarget,
     platform: keyboardPlatform,
     plugins: [
-      // @ts-expect-error announcing needs textContentOf for labels
+      // @ts-expect-error announcing needs textContentOf and labelOf
       keyboardSensor({
         navigation: pointerNavigation(),
         announce: keyboardAnnouncements({
@@ -524,6 +541,7 @@ test('createDnd type inference', () => {
       textContentOf: platform.textContentOf,
     },
     plugins: [
+      // @ts-expect-error announcing also needs labelOf
       keyboardSensor({
         navigation: pointerNavigation(),
         announce: keyboardAnnouncements({
@@ -532,53 +550,97 @@ test('createDnd type inference', () => {
       }),
     ],
   });
-  // Ghost base capabilities are clone, root, style and tree mutation;
-  // prepareClone additionally requires attribute traversal/write and class.
+  createDnd({
+    resolveTarget,
+    platform: {
+      ...keyboardPlatform,
+      textContentOf: platform.textContentOf,
+      labelOf: platform.labelOf,
+    },
+    plugins: [
+      keyboardSensor({
+        navigation: pointerNavigation(),
+        announce: keyboardAnnouncements({
+          createAnnouncer: platform.createAnnouncer,
+        }),
+      }),
+    ],
+  });
+  // Ghost base capabilities are clone, preparation, root, translation and
+  // tree mutation.
   const ghostPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
     cloneElement: platform.cloneElement,
+    prepareGhostClone: platform.prepareGhostClone,
     rootElement: platform.rootElement,
-    setStyles: platform.setStyles,
+    translateElement: platform.translateElement,
     appendChild: platform.appendChild,
     removeElement: platform.removeElement,
   };
-  expectTypeOf(prepareGhostClone()).toEqualTypeOf<GhostClonePreparer>();
+  expectTypeOf(platform.translateElement).toEqualTypeOf<
+    TranslateElement<HTMLElement>
+  >();
+  expectTypeOf(platform.prepareGhostClone).toEqualTypeOf<
+    GhostClonePreparer<HTMLElement>
+  >();
+  expectTypeOf(prepareGhostClone).toEqualTypeOf<
+    GhostClonePreparer<HTMLElement>
+  >();
   expectTypeOf(
-    prepareGhostClone({ class: ['ghost'], zIndex: 10 })
-  ).toEqualTypeOf<GhostClonePreparer>();
+    createGhostClonePreparer({ classes: ['ghost'], zIndex: 10 })
+  ).toEqualTypeOf<GhostClonePreparer<HTMLElement>>();
   createDnd({ resolveTarget, platform: ghostPlatform, plugins: [ghost()] });
   createDnd({
     resolveTarget,
-    platform: ghostPlatform,
-    // @ts-expect-error prepareGhostClone requires attribute/class capabilities
-    plugins: [ghost({ prepareClone: prepareGhostClone() })],
+    platform: {
+      ...ghostPlatform,
+      translateElement: undefined,
+    },
+    // @ts-expect-error ghost requires translateElement
+    plugins: [ghost()],
   });
   createDnd({
     resolveTarget,
     platform: {
       ...ghostPlatform,
-      descendantsWithAttribute: platform.descendantsWithAttribute,
-      setAttribute: platform.setAttribute,
-      removeAttribute: platform.removeAttribute,
-      addClasses: platform.addClasses,
+      prepareGhostClone: undefined,
     },
-    plugins: [ghost({ prepareClone: prepareGhostClone({ class: ['ghost'] }) })],
+    // @ts-expect-error ghost requires prepareGhostClone
+    plugins: [ghost()],
   });
-  ghost({
-    prepareClone: (clone, { platform: clonePlatform, shape }) => {
-      clonePlatform.setStyles(clone, { height: `${shape.height}px` });
-      return clonePlatform.rectOf(clone);
+  createDnd({
+    resolveTarget,
+    platform: {
+      ...ghostPlatform,
+      prepareGhostClone: createGhostClonePreparer({ classes: ['ghost'] }),
     },
+    plugins: [ghost()],
   });
-  // @ts-expect-error prepareClone must return the clone origin
-  ghost({ prepareClone: () => {} });
-  // @ts-expect-error class moved to prepareGhostClone({ class })
-  ghost({ class: ['ghost'] });
-  // @ts-expect-error zIndex moved to prepareGhostClone({ zIndex })
-  ghost({ zIndex: 10 });
-  // @ts-expect-error prepareClone must be a strategy function
-  ghost({ prepareClone: true });
+  const customPrepareClone: GhostClonePreparer<HTMLElement> = (
+    _clone,
+    shape
+  ) => ({
+    left: shape.left,
+    top: shape.top,
+    width: shape.width,
+    height: shape.height,
+    right: shape.left + shape.width,
+    bottom: shape.top + shape.height,
+  });
+  createDnd({
+    resolveTarget,
+    platform: {
+      ...ghostPlatform,
+      prepareGhostClone: customPrepareClone,
+    },
+    plugins: [ghost()],
+  });
+  // @ts-expect-error prepareGhostClone must return the clone origin
+  const invalidPrepareClone: GhostClonePreparer<HTMLElement> = () => {};
+  void invalidPrepareClone;
+  // @ts-expect-error ghost takes no options
+  ghost({ prepareGhostClone: prepareGhostClone });
   // Drag-state plugin requires attribute read/write capabilities and
   // accepts custom attribute and value names.
   createDnd({
@@ -624,9 +686,9 @@ test('createDnd type inference', () => {
   autoscroll({ speed: 100 });
 
   // pointerSensor requires pointer/context-menu/key subscriptions,
-  // containment, interactive filtering and capture; click suppression,
-  // touch and selection lock capabilities are conditional on their
-  // strategies.
+  // containment, interactive filtering, capture and frame/timer scheduling;
+  // click suppression, touch and selection lock capabilities are
+  // conditional on their strategies.
   const pointerPlatform = {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
@@ -640,6 +702,9 @@ test('createDnd type inference', () => {
     capturePointer: platform.capturePointer,
     releasePointerCapture: platform.releasePointerCapture,
     onKeyDown: platform.onKeyDown,
+    requestFrame: platform.requestFrame,
+    now: platform.now,
+    scheduleTimeout: platform.scheduleTimeout,
   };
   createDnd({
     resolveTarget,
@@ -671,17 +736,28 @@ test('createDnd type inference', () => {
   createDnd({
     resolveTarget,
     platform: pointerPlatform,
-    // @ts-expect-error lockSelection requires userSelectOf/setUserSelect
+    // @ts-expect-error lockSelection requires lockSelection capability
     plugins: [pointerSensor({ lockSelection: selectionLock() })],
   });
   createDnd({
     resolveTarget,
     platform: {
       ...pointerPlatform,
-      userSelectOf: platform.userSelectOf,
-      setUserSelect: platform.setUserSelect,
+      lockSelection: platform.lockSelection,
     },
     plugins: [pointerSensor({ lockSelection: selectionLock() })],
+  });
+  createDnd({
+    resolveTarget,
+    platform: { ...pointerPlatform, requestFrame: undefined },
+    // @ts-expect-error pointerSensor requires requestFrame
+    plugins: [pointerSensor()],
+  });
+  createDnd({
+    resolveTarget,
+    platform: { ...pointerPlatform, scheduleTimeout: undefined },
+    // @ts-expect-error pointerSensor requires scheduleTimeout
+    plugins: [pointerSensor()],
   });
   createDnd({
     resolveTarget,
@@ -701,7 +777,7 @@ test('createDnd type inference', () => {
   createDnd({
     resolveTarget,
     platform: keyboardPlatform,
-    // @ts-expect-error typed announce requires textContentOf
+    // @ts-expect-error typed announce requires textContentOf and labelOf
     plugins: [keyboardSensor(typedKeyboardOptions)],
   });
   createDnd({
@@ -729,25 +805,17 @@ test('createDnd type inference', () => {
     rectOf: platform.rectOf,
     isAttached: platform.isAttached,
     cloneElement: platform.cloneElement,
+    prepareGhostClone: platform.prepareGhostClone,
     rootElement: platform.rootElement,
-    setStyles: platform.setStyles,
+    translateElement: platform.translateElement,
     appendChild: platform.appendChild,
     removeElement: platform.removeElement,
   };
   createDnd({ resolveTarget, platform: ghostBasePlatform, plugins: [ghost()] });
-  const typedGhostOptions: GhostPluginOptions = {
-    prepareClone: prepareGhostClone(),
-  };
-  createDnd({
-    resolveTarget,
-    platform: ghostBasePlatform,
-    // @ts-expect-error typed prepareClone requires clone attribute/class capabilities
-    plugins: [ghost(typedGhostOptions)],
-  });
   createDnd({
     resolveTarget,
     platform,
-    plugins: [ghost(typedGhostOptions)],
+    plugins: [ghost()],
   });
 
   // scroll/wheel groups belong to the separate drag-scroll plugins.

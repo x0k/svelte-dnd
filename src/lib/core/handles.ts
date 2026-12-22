@@ -1,11 +1,11 @@
 import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-import { PACKAGE_NAME } from '../constants.ts';
-import type { Dnd, Unsubscribe } from './dnd.ts';
-import type { Draggable, EntityAttachment } from './entities.ts';
-import { asDraggable, asRuntime } from './internals.ts';
-import type { AnyPlatform, PlatformElement } from './platform.ts';
+import { PACKAGE_NAME } from '../constants.js';
+import type { Dnd, Unsubscribe } from './dnd.js';
+import type { Draggable, EntityAttachment } from './entities.js';
+import { asDraggable, asRuntime } from './internals.js';
+import type { AnyPlatform, PlatformElement } from './platform.js';
 
 /**
  * Per-context handle attachments. They are optional sensor metadata, not

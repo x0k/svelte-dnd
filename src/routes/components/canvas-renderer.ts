@@ -11,13 +11,18 @@ import { createRenderer } from 'svelte/renderer';
 
 import type {
   ActivationGesture,
+  GhostClonePreparer,
   IsInteractive,
   KeyGesture,
   ListenOptions,
+  LockSelection,
   PointerGesture,
   Unsubscribe,
 } from '#lib/core/index.js';
 import type { Rect } from '#lib/helpers/collision.js';
+// The canvas demo runs in the browser, so it reuses the DOM adapter's generic
+// frame/clock/timer capabilities; its own element capabilities live below.
+export { requestFrame, now, scheduleTimeout } from '#lib/platforms/dom/dom.js';
 
 interface CanvasFragment {
   type: 'fragment';
@@ -214,20 +219,31 @@ function parsePx(value: string | undefined, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function parseTranslate(transform: string | undefined): {
+function parseTranslate(style: Record<string, string>): {
   x: number;
   y: number;
 } {
-  if (!transform) {
-    return { x: 0, y: 0 };
+  let x = 0;
+  let y = 0;
+  const transform = style.transform;
+  if (transform) {
+    const match =
+      /translate3d\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform) ??
+      /translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform);
+    if (match) {
+      x += Number.parseFloat(match[1]);
+      y += Number.parseFloat(match[2]);
+    }
   }
-  const match =
-    /translate3d\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform) ??
-    /translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/.exec(transform);
-  if (!match) {
-    return { x: 0, y: 0 };
+  const translate = style.translate;
+  if (translate && translate !== 'none') {
+    const match = /(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?/.exec(translate);
+    if (match) {
+      x += Number.parseFloat(match[1]);
+      y += match[2] ? Number.parseFloat(match[2]) : 0;
+    }
   }
-  return { x: Number.parseFloat(match[1]), y: Number.parseFloat(match[2]) };
+  return { x, y };
 }
 
 function textContentOf(node: CanvasNode): string {
@@ -349,7 +365,7 @@ function layoutFixedElement(
   const height = parsePx(style.height, 0);
   const left = parsePx(style.left, 0);
   const top = parsePx(style.top, 0);
-  const translate = parseTranslate(style.transform);
+  const translate = parseTranslate(style);
   scene.layout.set(
     element,
     makeRect(
@@ -669,15 +685,19 @@ export function isAttached(element: CanvasElement): boolean {
   return node.type === 'fragment' && node.scene !== null;
 }
 
+function cloneElementNode(node: CanvasElement): CanvasElement {
+  const clone = createElementNode(node.name);
+  clone.attributes = { ...node.attributes };
+  clone.children = node.children.map(cloneSubtree);
+  for (const child of clone.children) {
+    child.parent = clone;
+  }
+  return clone;
+}
+
 function cloneSubtree(node: CanvasNode): CanvasNode {
   if (node.type === 'element') {
-    const clone = createElementNode(node.name);
-    clone.attributes = { ...node.attributes };
-    clone.children = node.children.map(cloneSubtree);
-    for (const child of clone.children) {
-      child.parent = clone;
-    }
-    return clone;
+    return cloneElementNode(node);
   }
   if (node.type === 'fragment') {
     const clone = createFragmentNode();
@@ -1192,15 +1212,29 @@ export function releasePointerCapture(
   }
 }
 
-export function userSelectOf(element: CanvasElement): string {
-  return attributeString(element, 'user-select');
-}
+/** Locks selection on a canvas element by marking its `user-select` attribute. */
+export const lockSelection: LockSelection<CanvasElement> = (element) => {
+  const previous = Object.hasOwn(element.attributes, 'user-select')
+    ? attributeString(element, 'user-select')
+    : null;
+  renderer.setAttribute(element, 'user-select', 'none');
+  let active = true;
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    if (attributeString(element, 'user-select') === 'none') {
+      if (previous === null) {
+        renderer.removeAttribute(element, 'user-select');
+      } else {
+        renderer.setAttribute(element, 'user-select', previous);
+      }
+    }
+  };
+};
 
-export function setUserSelect(element: CanvasElement, value: string): void {
-  element.attributes['user-select'] = value;
-}
-
-export function setStyles(
+function setStyles(
   element: CanvasElement,
   styles: Readonly<Record<string, string>>
 ): void {
@@ -1214,8 +1248,61 @@ export function setStyles(
   );
 }
 
+/**
+ * Translates a canvas element from its layout position; fixed elements are
+ * laid out from their inline styles, so this updates the same `translate`
+ * property the layout reader consumes.
+ */
+export function translateElement(
+  element: CanvasElement,
+  x: number,
+  y: number
+): void {
+  setStyles(element, { translate: `${x}px ${y}px` });
+}
+
+function stripIds(node: CanvasNode): void {
+  if (node.type === 'element') {
+    renderer.removeAttribute(node, 'id');
+    for (const child of node.children) {
+      stripIds(child);
+    }
+  } else if (node.type === 'fragment') {
+    for (const child of node.children) {
+      stripIds(child);
+    }
+  }
+}
+
+/**
+ * Canvas-specific ghost clone preparation: makes the clone a fixed canvas
+ * element sized to the source shape, marks it hidden from assistive
+ * technology and strips duplicate ids.
+ */
+export const prepareGhostClone: GhostClonePreparer<CanvasElement> = (
+  element,
+  shape
+) => {
+  stripIds(element);
+  renderer.setAttribute(element, 'aria-hidden', 'true');
+  setStyles(element, {
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    margin: '0',
+    'box-sizing': 'border-box',
+    width: `${shape.width}px`,
+    height: `${shape.height}px`,
+    transform: 'none',
+    transition: 'none',
+    'pointer-events': 'none',
+    'z-index': '9999',
+  });
+  return rectOf(element);
+};
+
 export function cloneElement(element: CanvasElement): CanvasElement {
-  return cloneSubtree(element) as CanvasElement;
+  return cloneElementNode(element);
 }
 
 export function rootElement(): CanvasElement {

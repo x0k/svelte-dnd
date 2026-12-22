@@ -17,17 +17,18 @@ autoscroll:
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 import {
   clickSuppression,
   pointerSensor,
   selectionLock,
   touchPointer,
 } from '@x0k/svelte-dnd/plugins/pointer-sensor';
-import { ghost, prepareGhostClone } from '@x0k/svelte-dnd/plugins/ghost';
+import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
 import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 
 const dnd = createDnd({
-  platform,
+  platform: { ...platform, prepareGhostClone },
   resolveTarget,
   itemType: itemType<Item>(),
   plugins: [
@@ -36,7 +37,7 @@ const dnd = createDnd({
       touch: touchPointer(),
       lockSelection: selectionLock(),
     }),
-    ghost({ prepareClone: prepareGhostClone() }),
+    ghost(),
     autoscroll(),
   ],
 });
@@ -67,9 +68,11 @@ scroll. Once armed, `suppressScroll` (default `true`) blocks native scrolling
 with a non-passive `touchmove` listener. Set `suppressScroll: false` to leave
 scrolling to the browser. `touch-action` is never modified.
 
-**`selectionLock()`** — sets `user-select: none` on the draggable and its
-handles while attached. On detach it restores the previous value only when
-the current value is still `none`, so changes made by your app are kept.
+**`selectionLock()`** — locks text selection on the draggable and its
+handles while attached through the platform's `lockSelection` capability.
+On detach it restores whatever the platform changed only if the consumer
+has not changed it since, so your own selection styles are kept. The DOM
+platform implements this with `user-select: none`.
 
 Presses that start inside nested interactive controls do not begin a drag.
 The platform's `isInteractive` capability reports those controls: the DOM
@@ -173,16 +176,29 @@ Without it, the original element stays in place; use `isDragged()` to style
 or hide the source while dragging.
 
 The clone is appended to the platform's `rootElement()` (`document.body` in
-the DOM platform, or your custom portal), positioned with the original grab
-offset, and removed on finish or disposal.
+the DOM platform, or your custom portal), prepared through the platform's
+`prepareGhostClone` capability, positioned with the original grab offset through
+the platform's `translateElement` capability, and removed on finish or
+disposal. Because it is mounted outside the source's ancestors, inherited
+styles from those ancestors (for example typography set on a page wrapper)
+are not copied to the clone; style the draggable element itself or override
+`rootElement` if the ghost needs them.
 
-<!-- gen:options GhostPluginOptions -->
+**`prepareGhostClone`** — the DOM implementation of the
+`prepareGhostClone` platform capability, exported from
+`@x0k/svelte-dnd/platforms/dom/ghost`.
+It strips duplicate ids from the clone subtree, marks the clone
+`aria-hidden`, applies fixed positioning and the source shape's width/height,
+disables CSS transitions on the clone, sets `pointer-events: none`, and
+returns the measured clone rect as the initial origin. For extra classes or
+a custom `z-index` (default `9999`), use
+`createGhostClonePreparer({ classes?, zIndex? })`; option getters are read for
+every spawned clone, so reactive options stay live. `classes` takes an array
+of class names.
 
-**`prepareGhostClone({ class?, zIndex? })`** — strips duplicate ids from the
-clone subtree, marks the clone `aria-hidden`, applies fixed positioning and
-the source shape's width/height, sets `pointer-events: none`, adds optional
-classes, and applies `zIndex` (default `9999`). It returns the measured clone
-rect as the initial origin. `class` takes an array of class names.
+The ghost plugin itself is platform-agnostic: the `prepareGhostClone` capability
+receives the clone and the source's activation shape, so other platforms can
+write their own preparation without the plugin depending on DOM APIs.
 
 If custom preparation throws, the plugin removes the clone and rethrows.
 

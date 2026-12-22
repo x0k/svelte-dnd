@@ -16,10 +16,10 @@ import {
   status,
   stopDrag,
   updateShape,
-} from './core/index.ts';
+} from './core/index.js';
 import HandleProbe from './fixtures/HandleProbe.svelte';
 import ReactiveProbe from './fixtures/ReactiveProbe.svelte';
-import * as platform from './platforms/dom.ts';
+import * as platform from './platforms/dom/dom.js';
 
 function fire(
   el: EventTarget,

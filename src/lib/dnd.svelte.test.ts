@@ -1,8 +1,8 @@
 import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { subscribeHandles } from './core/handles.ts';
-import { collisions, resolveTarget } from './core/index.ts';
+import { subscribeHandles } from './core/handles.js';
+import { collisions, resolveTarget } from './core/index.js';
 import {
   accepts,
   createDnd,
@@ -39,17 +39,22 @@ import {
   targetOf,
   targetIdOf,
   updateShape,
-} from './core/index.ts';
-import { closestCenter, rectIntersection } from './helpers/collision.ts';
+} from './core/index.js';
+import { closestCenter, rectIntersection } from './helpers/collision.js';
 import {
   restrictToAxis,
   restrictToBounds,
   snapToGrid,
   type DragModifier,
-} from './helpers/modifiers.ts';
-import { layoutRectOf } from './platforms/dom-layout.ts';
-import * as platform from './platforms/dom.ts';
+} from './helpers/modifiers.js';
+import * as dom from './platforms/dom/dom.js';
+import {
+  createGhostClonePreparer,
+  prepareGhostClone,
+} from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
 
+const platform = { ...dom, prepareGhostClone: prepareGhostClone };
 type DomPlatform = typeof platform;
 
 import type {
@@ -58,23 +63,24 @@ import type {
   Draggable,
   DndPlugin,
   DroppableOptions,
+  GhostClonePreparer,
   NativeEvent,
   Platform,
   TargetResolver,
-} from './core/index.ts';
-import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.ts';
-import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.ts';
-import { dragScroll } from './plugins/drag-scroll.svelte.ts';
-import { dragState } from './plugins/drag-state.svelte.ts';
-import { ghost, prepareGhostClone } from './plugins/ghost.svelte.ts';
+} from './core/index.js';
+import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.js';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
+import { dragScroll } from './plugins/drag-scroll.svelte.js';
+import { dragState } from './plugins/drag-state.svelte.js';
+import { ghost } from './plugins/ghost.svelte.js';
 import {
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
   type KeyboardAnnouncementStrategy,
   type KeyboardMessages,
-} from './plugins/keyboard-sensor/index.ts';
-import { layoutChange } from './plugins/layout-change.svelte.ts';
+} from './plugins/keyboard-sensor/index.js';
+import { layoutChange } from './plugins/layout-change.svelte.js';
 import {
   clickSuppression,
   pointerSensor,
@@ -83,7 +89,7 @@ import {
   type ClickSuppressionStrategy,
   type SelectionLockStrategy,
   type TouchPointerStrategy,
-} from './plugins/pointer-sensor/index.ts';
+} from './plugins/pointer-sensor/index.js';
 
 interface Item {
   value: number;
@@ -515,6 +521,92 @@ describe('dnd', () => {
     dispose();
   });
 
+  it('should handle a synchronous scheduleTimeout during click suppression', async () => {
+    const clicks: string[] = [];
+    const onClick = () => clicks.push('click');
+    document.body.addEventListener('click', onClick);
+    const syncPlatform: DomPlatform = {
+      ...platform,
+      scheduleTimeout: (callback) => {
+        callback();
+        return () => {};
+      },
+    };
+    const { sourceEl, dispose } = setup(
+      [pointerSensor({ clickSuppression: clickSuppression() })],
+      {},
+      syncPlatform
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(80, 80);
+    fire(window, 'pointerup', 80, 80);
+    // The suppression callback ran before `scheduleTimeout` returned, so
+    // the window is already closed and the following click passes through.
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(clicks).toEqual(['click']);
+
+    document.body.removeEventListener('click', onClick);
+    dispose();
+  });
+
+  it('should route frame, clock and timer work through the platform', async () => {
+    const frames: { callback: (time: number) => void; cancelled: boolean }[] =
+      [];
+    const timeouts: {
+      callback: () => void;
+      delay: number;
+      cancelled: boolean;
+    }[] = [];
+    let clock = 0;
+    const timedPlatform: DomPlatform = {
+      ...platform,
+      now: () => clock,
+      requestFrame: (callback) => {
+        const frame = { callback, cancelled: false };
+        frames.push(frame);
+        return () => {
+          frame.cancelled = true;
+        };
+      },
+      scheduleTimeout: (callback, delay) => {
+        const timeout = { callback, delay, cancelled: false };
+        timeouts.push(timeout);
+        return () => {
+          timeout.cancelled = true;
+        };
+      },
+    };
+    const { dnd, sourceEl, dispose } = setup(
+      [pointerSensor({ delay: 25 })],
+      {},
+      timedPlatform
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]?.delay).toBe(25);
+
+    fire(window, 'pointermove', 80, 80);
+    expect(frames).toHaveLength(1);
+    // Without running the platform frame callback the pending move has not
+    // been processed and the delayed gesture has not activated.
+    expect(status(dnd)).toBe('idle');
+
+    clock = 30;
+    frames.shift()!.callback(clock);
+    expect(status(dnd)).toBe('dragging');
+
+    fire(window, 'pointermove', 100, 100);
+    expect(frames).toHaveLength(1);
+    fire(window, 'pointerup', 100, 100);
+    expect(status(dnd)).toBe('idle');
+    expect(frames[0]?.cancelled).toBe(true);
+    expect(timeouts[0]?.cancelled).toBe(true);
+
+    dispose();
+  });
+
   it('should delegate click suppression to a custom strategy and dispose it', async () => {
     let suppressed = 0;
     const disposeStrategy = vi.fn();
@@ -627,14 +719,15 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const { sourceEl, dispose } = setup(
-      [
-        pointerSensor(),
-        ghost({
-          prepareClone: prepareGhostClone({ class: ['ghost-clone', 'extra'] }),
-        }),
-      ],
+      [pointerSensor(), ghost()],
       {},
-      { ...platform, rootElement: () => portal }
+      {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: createGhostClonePreparer({
+          classes: ['ghost-clone', 'extra'],
+        }),
+      }
     );
     sourceEl.id = 'source-root';
     sourceEl.innerHTML = '<span id="source-child">x</span>';
@@ -647,10 +740,11 @@ describe('dnd', () => {
     expect(clone.classList.contains('extra')).toBe(true);
     // No duplicated ids anywhere in the clone subtree.
     expect(clone.querySelectorAll('[id]')).toHaveLength(0);
-    expect(clone.style.transform).toContain('translate3d');
+    expect(clone.style.translate).toContain('px');
+    expect(clone.style.transition).toBe('none');
 
     await moveWindow(120, 120);
-    expect(clone.style.transform).not.toContain('translate3d(0px, 0px');
+    expect(clone.style.translate).not.toBe('0px 0px');
 
     fire(window, 'pointerup', 120, 120);
     expect(portal.children.length).toBe(0);
@@ -659,19 +753,22 @@ describe('dnd', () => {
     portal.remove();
   });
 
-  it('should clone, move and remove a ghost without a prepare strategy', () => {
+  it('should delegate ghost preparation and positioning to the platform', () => {
     const portal = document.createElement('div');
     portal.style.cssText = 'position:fixed;left:0;top:0;';
     document.body.appendChild(portal);
+    const translations: [number, number][] = [];
     const barePlatform = {
       rectOf: platform.rectOf,
       isAttached: platform.isAttached,
       cloneElement: platform.cloneElement,
       rootElement: () => portal,
-      setStyles: platform.setStyles,
+      prepareGhostClone: (element: HTMLElement) => platform.rectOf(element),
+      translateElement: (_element: HTMLElement, x: number, y: number) => {
+        translations.push([x, y]);
+      },
       appendChild: platform.appendChild,
       removeElement: platform.removeElement,
-      onScroll: platform.onScroll,
     };
     const dnd = createDnd({
       resolveTarget,
@@ -698,16 +795,21 @@ describe('dnd', () => {
     });
     expect(portal.children).toHaveLength(1);
     const clone = portal.children[0] as HTMLElement;
-    // Bare ghost leaves source attributes untouched and only translates
-    // the clone to follow the pointer.
+    // Ghost leaves source attributes untouched and delegates preparation
+    // and positioning to the platform instead of writing CSS itself.
     expect(clone.id).toBe('bare-source');
     expect(clone.getAttribute('aria-hidden')).toBeNull();
     expect(clone.style.position).toBe('absolute');
     expect(clone.style.pointerEvents).toBe('');
-    expect(clone.style.transform).toBe('translate3d(0px, 0px, 0px)');
+    expect(clone.style.translate).toBe('');
+    expect(translations).toEqual([[0, 0]]);
 
     moveDrag(dnd, 1, { x: 60, y: 70 });
-    expect(clone.style.transform).toBe('translate3d(50px, 60px, 0px)');
+    expect(translations).toEqual([
+      [0, 0],
+      [50, 60],
+    ]);
+    expect(clone.style.translate).toBe('');
 
     stopDrag(dnd, 1, { canceled: true });
     expect(portal.children).toHaveLength(0);
@@ -717,33 +819,65 @@ describe('dnd', () => {
     portal.remove();
   });
 
-  it('should pass the platform and shape to a custom prepareClone strategy', () => {
+  it('should clone elements from another realm', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    try {
+      const foreignDocument = iframe.contentDocument;
+      if (!foreignDocument) {
+        throw new Error('missing iframe document');
+      }
+      const foreign = foreignDocument.createElement('div');
+      foreign.id = 'foreign';
+      const clone = platform.cloneElement(foreign);
+      expect(clone).not.toBe(foreign);
+      expect(clone.id).toBe('foreign');
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it('should translate DOM elements without touching transform or rotation', () => {
+    const element = document.createElement('div');
+    element.style.rotate = '4deg';
+
+    platform.translateElement(element, 12, -8);
+
+    expect(element.style.translate).toBe('12px -8px');
+    expect(element.style.transform).toBe('');
+    expect(element.style.rotate).toBe('4deg');
+  });
+
+  it('should pass the shape to a custom prepareGhostClone capability', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     let attachedDuringPreparation = false;
+    const prepareGhostClone: GhostClonePreparer<HTMLElement> = (
+      element,
+      shape
+    ) => {
+      attachedDuringPreparation = element.isConnected;
+      element.setAttribute(
+        'data-shape',
+        `${shape.left},${shape.top},${shape.width},${shape.height}`
+      );
+      return {
+        left: 0,
+        top: 0,
+        width: 30,
+        height: 40,
+        right: 30,
+        bottom: 40,
+      };
+    };
     const dnd = createDnd({
       resolveTarget,
-      platform: { ...platform, rootElement: () => portal },
-      plugins: [
-        ghost({
-          prepareClone: (clone, { platform: clonePlatform, shape }) => {
-            attachedDuringPreparation = clone.isConnected;
-            clonePlatform.setAttribute(
-              clone,
-              'data-shape',
-              `${shape.left},${shape.top},${shape.width},${shape.height}`
-            );
-            return {
-              left: 0,
-              top: 0,
-              width: 30,
-              height: 40,
-              right: 30,
-              bottom: 40,
-            };
-          },
-        }),
-      ],
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone,
+      },
+      plugins: [ghost()],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -765,7 +899,7 @@ describe('dnd', () => {
     expect(attachedDuringPreparation).toBe(true);
     expect(clone.getAttribute('data-shape')).toBe('5,6,30,40');
     // The origin returned by the strategy drives the initial translation.
-    expect(clone.style.transform).toBe('translate3d(5px, 6px, 0px)');
+    expect(clone.style.translate).toBe('5px 6px');
 
     stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
@@ -778,8 +912,12 @@ describe('dnd', () => {
     document.body.appendChild(portal);
     const dnd = createDnd({
       resolveTarget,
-      platform: { ...platform, rootElement: () => portal },
-      plugins: [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: prepareGhostClone,
+      },
+      plugins: [pointerSensor(), ghost()],
     });
     const sourceEl = document.createElement('div');
     // No CSS reset in this env: padding/border fall outside the px size
@@ -2920,6 +3058,49 @@ describe('dnd', () => {
 
     dnd[Symbol.dispose]();
     el.remove();
+  });
+
+  it('should normalize non-canonical tabindex values on cleanup', () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [keyboardSensor({ navigation: pointerNavigation() })],
+    });
+    const el = document.createElement('div');
+    el.setAttribute('tabindex', '-01');
+    document.body.appendChild(el);
+
+    const draggable = createDraggable(dnd, {
+      id: 'src',
+      data: () => ({ value: 1 }),
+    });
+    const detach = drag(draggable)(el) as () => void;
+    expect(el.getAttribute('tabindex')).toBe('0');
+
+    detach();
+    // Invalid/non-canonical input normalizes to its integer form.
+    expect(el.getAttribute('tabindex')).toBe('-1');
+
+    dnd[Symbol.dispose]();
+    el.remove();
+  });
+
+  it('should parse tabindex semantically through the DOM adapter', () => {
+    const el = document.createElement('div');
+    expect(platform.tabIndexOf(el)).toBeNull();
+
+    el.setAttribute('tabindex', '01');
+    expect(platform.tabIndexOf(el)).toBe(1);
+    el.setAttribute('tabindex', 'invalid');
+    expect(platform.tabIndexOf(el)).toBeNull();
+    el.setAttribute('tabindex', '-1');
+    expect(platform.tabIndexOf(el)).toBe(-1);
+
+    platform.setTabIndex(el, 0);
+    expect(el.getAttribute('tabindex')).toBe('0');
+    platform.setTabIndex(el, null);
+    expect(el.hasAttribute('tabindex')).toBe(false);
   });
 
   it('should support sharing one sensor instance across contexts', () => {
@@ -6004,27 +6185,26 @@ describe('dnd', () => {
     dispose();
   });
 
-  it('should read prepareGhostClone getter options for every clone', async () => {
+  it('should read ghost clone preparer getter options for every clone', async () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     let extraClass = $state('first');
     let zIndex = $state(100);
     const { sourceEl, dispose } = setup(
-      [
-        pointerSensor(),
-        ghost({
-          prepareClone: prepareGhostClone({
-            get class() {
-              return [extraClass];
-            },
-            get zIndex() {
-              return zIndex;
-            },
-          }),
-        }),
-      ],
+      [pointerSensor(), ghost()],
       {},
-      { ...platform, rootElement: () => portal }
+      {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: createGhostClonePreparer({
+          get classes() {
+            return [extraClass];
+          },
+          get zIndex() {
+            return zIndex;
+          },
+        }),
+      }
     );
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -6048,10 +6228,14 @@ describe('dnd', () => {
   });
 
   it('should append the ghost to the platform root element and position it at the grab offset', async () => {
-    const { sourceEl, dispose } = setup([
-      pointerSensor(),
-      ghost({ prepareClone: prepareGhostClone({ zIndex: 1234 }) }),
-    ]);
+    const { sourceEl, dispose } = setup(
+      [pointerSensor(), ghost()],
+      {},
+      {
+        ...platform,
+        prepareGhostClone: createGhostClonePreparer({ zIndex: 1234 }),
+      }
+    );
 
     fire(sourceEl, 'pointerdown', 10, 10);
     await moveWindow(30, 30);
@@ -6067,7 +6251,7 @@ describe('dnd', () => {
     // the clone by exactly the pointer delta from activation.
     await moveWindow(80, 90);
     // (The browser serializes the unitless `0` as `0px` on read-back.)
-    expect(clone!.style.transform).toBe('translate3d(50px, 60px, 0px)');
+    expect(clone!.style.translate).toBe('50px 60px');
 
     fire(window, 'pointerup', 80, 90);
     expect(clone!.isConnected).toBe(false);
@@ -6087,8 +6271,12 @@ describe('dnd', () => {
     const dnd = createDnd({
       resolveTarget,
       itemType: itemType<Item>(),
-      platform: { ...platform, rootElement: () => portal },
-      plugins: [ghost({ prepareClone: prepareGhostClone() })],
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: prepareGhostClone,
+      },
+      plugins: [ghost()],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -6132,8 +6320,9 @@ describe('dnd', () => {
         rootElement: () => {
           throw new Error('root unavailable');
         },
+        prepareGhostClone: prepareGhostClone,
       },
-      plugins: [ghost({ prepareClone: prepareGhostClone() })],
+      plugins: [ghost()],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -6162,9 +6351,13 @@ describe('dnd', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const { sourceEl, dispose } = setup(
-      [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
+      [pointerSensor(), ghost()],
       {},
-      { ...platform, rootElement: () => portal }
+      {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: prepareGhostClone,
+      }
     );
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -6187,9 +6380,13 @@ describe('dnd', () => {
     document.body.appendChild(secondEl);
 
     const { dnd, sourceEl, dispose } = setup(
-      [pointerSensor(), ghost({ prepareClone: prepareGhostClone() })],
+      [pointerSensor(), ghost()],
       {},
-      { ...platform, rootElement: () => portal }
+      {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: prepareGhostClone,
+      }
     );
     drag(createDraggable(dnd, { id: 'other', data: () => ({ value: 1 }) }))(
       secondEl
@@ -6217,8 +6414,12 @@ describe('dnd', () => {
     const dnd = createDnd({
       resolveTarget,
       itemType: itemType<Item>(),
-      platform: { ...platform, rootElement: () => portal },
-      plugins: [ghost({ prepareClone: prepareGhostClone() })],
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone: prepareGhostClone,
+      },
+      plugins: [ghost()],
     });
     // Created but never attached: there is nothing to clone.
     createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) });

@@ -1,4 +1,4 @@
-import type { Identified } from '../helpers/list.ts';
+import type { Identified } from '../helpers/list.js';
 
 export const SINGLE_LIST = '';
 export const ITEM_PREFIX = 'sortable-item:';

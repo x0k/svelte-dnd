@@ -10,7 +10,7 @@ export {
   platformOf,
   status,
   subscribe,
-} from './dnd.ts';
+} from './dnd.js';
 export {
   currentPointOf,
   deltaOf,
@@ -24,7 +24,7 @@ export {
   targetOf,
   targetIdOf,
   updateShape,
-} from './operations.svelte.ts';
+} from './operations.svelte.js';
 export {
   accepts,
   createDraggable,
@@ -37,9 +37,9 @@ export {
   isDragged,
   isOver,
   withDraggableBindings,
-} from './entities.ts';
-export { dragHandle, handleOf, handlesOf } from './handles.ts';
-export { collisions, resolveTarget } from './targeting.ts';
+} from './entities.js';
+export { dragHandle, handleOf, handlesOf } from './handles.js';
+export { collisions, resolveTarget } from './targeting.js';
 export type {
   Dnd,
   DndEvent,
@@ -50,7 +50,7 @@ export type {
   DndSnapshot,
   DragStatus,
   Unsubscribe,
-} from './dnd.ts';
+} from './dnd.js';
 export type {
   Collision,
   Draggable,
@@ -67,7 +67,7 @@ export type {
   DroppableOptions,
   Entity,
   EntityAttachment,
-} from './entities.ts';
+} from './entities.js';
 export type {
   DragKind,
   DragOperation,
@@ -77,10 +77,9 @@ export type {
   StopOperationOptions,
   StopReason,
   TargetResolver,
-} from './operations.svelte.ts';
+} from './operations.svelte.js';
 export type {
   ActivationGesture,
-  AddClasses,
   Announcer,
   AnyPlatform,
   AppendChild,
@@ -89,18 +88,21 @@ export type {
   CloneElement,
   Contains,
   CreateAnnouncer,
-  DescendantsWithAttribute,
   ElementFromPoint,
   ElementsFromPoint,
   FocusElement,
+  GhostClonePreparer,
   IsAttached,
   IsInteractive,
   KeyGesture,
   KeySubscriptionOptions,
+  LabelOf,
   LayoutChangeGesture,
   LayoutRectOf,
   ListenOptions,
+  LockSelection,
   NativeEvent,
+  Now,
   OnClick,
   OnContextMenu,
   OnKeyDown,
@@ -121,16 +123,18 @@ export type {
   ReleasePointerCapture,
   RemoveAttribute,
   RemoveElement,
+  RequestFrame,
   RootElement,
+  ScheduleTimeout,
   ScrollBy,
   ScrollOffsetOf,
   ScrollableAncestorsOf,
   ScrollingElement,
   SetAttribute,
-  SetStyles,
-  SetUserSelect,
+  SetTabIndex,
+  TabIndexOf,
   TextContentOf,
-  UserSelectOf,
+  TranslateElement,
   ViewportRect,
   WheelGesture,
-} from './platform.ts';
+} from './platform.js';

@@ -1,12 +1,11 @@
 {
   "extends": "$app/tsconfig",
   "compilerOptions": {
-    "rewriteRelativeImportExtensions": true,
+    "allowImportingTsExtensions": false,
     "sourceMap": true,
     "strict": true,
     "module": "NodeNext",
     "moduleResolution": "NodeNext"
   },
-  "include": ["src"],
-  "exclude": ["src/routes/snippets"]
+  "include": ["src"]
 }

@@ -12,7 +12,7 @@ export {
   type KeyboardOverTargetContext,
   type KeyboardPickUpContext,
   type KeyboardTrigger,
-} from './keyboard-announcements.svelte.ts';
+} from './keyboard-announcements.svelte.js';
 export {
   pointerNavigation,
   type KeyboardNavigation,
@@ -22,13 +22,13 @@ export {
   type KeyboardPosition,
   type KeyboardRovingGroup,
   type PointerNavigationOptions,
-} from './keyboard-navigation.svelte.ts';
+} from './keyboard-navigation.svelte.js';
 export {
   keyboardSensor,
   type KeyboardSensorOptions,
   type KeyboardSensorPlatform,
   type KeyboardSensorPlugin,
-} from './keyboard-sensor.svelte.ts';
+} from './keyboard-sensor.svelte.js';
 export {
   rovingFocus,
   type RovingFocusHooks,
@@ -37,4 +37,4 @@ export {
   type RovingFocusPlatform,
   type RovingFocusRememberContext,
   type RovingFocusStrategy,
-} from './roving-focus.svelte.ts';
+} from './roving-focus.svelte.js';

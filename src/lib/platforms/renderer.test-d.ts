@@ -12,17 +12,16 @@ import {
   type PlatformCapabilities,
   type PointerGesture,
   type TextContentOf,
-} from '../core/index.ts';
-import type { Rect } from '../helpers/collision.ts';
+} from '../core/index.js';
+import type { Rect } from '../helpers/collision.js';
 import {
   rendererAttributes,
-  rendererClasses,
   rendererCore,
   rendererText,
   rendererTraversal,
   rendererTree,
   type PointerGestureOf,
-} from './renderer.ts';
+} from './renderer.js';
 
 interface FragmentNode {
   kind: 'fragment';
@@ -98,8 +97,13 @@ type PointerCapabilities = Pick<
   | 'contains'
   | 'capturePointer'
   | 'releasePointerCapture'
-  | 'userSelectOf'
-  | 'setUserSelect'
+  | 'lockSelection'
+  | 'labelOf'
+  | 'tabIndexOf'
+  | 'setTabIndex'
+  | 'requestFrame'
+  | 'now'
+  | 'scheduleTimeout'
 >;
 
 type Operation = PlatformCapabilities<ElementNode>;
@@ -120,8 +124,13 @@ const scrollingElement: Operation['scrollingElement'] = () => null;
 const isInteractive: Operation['isInteractive'] = () => false;
 const capturePointer: Operation['capturePointer'] = () => {};
 const releasePointerCapture: Operation['releasePointerCapture'] = () => {};
-const userSelectOf: Operation['userSelectOf'] = () => '';
-const setUserSelect: Operation['setUserSelect'] = () => {};
+const lockSelection: Operation['lockSelection'] = () => () => {};
+const labelOf: Operation['labelOf'] = () => null;
+const tabIndexOf: Operation['tabIndexOf'] = () => null;
+const setTabIndex: Operation['setTabIndex'] = () => {};
+const requestFrame: Operation['requestFrame'] = () => () => {};
+const now: Operation['now'] = () => 0;
+const scheduleTimeout: Operation['scheduleTimeout'] = () => () => {};
 
 test('rendererCore builds the core port', () => {
   const platform = rendererCore(renderer, { rectOf, isAttached });
@@ -154,14 +163,7 @@ test('derived capability builders compose only what is needed', () => {
   expectTypeOf(text.textContentOf).toEqualTypeOf<TextContentOf<ElementNode>>();
   const traversal = rendererTraversal(renderer);
   expectTypeOf(traversal).toEqualTypeOf<
-    Pick<
-      PlatformCapabilities<ElementNode>,
-      'contains' | 'descendantsWithAttribute'
-    >
-  >();
-  const classes = rendererClasses(renderer);
-  expectTypeOf(classes).toEqualTypeOf<
-    Pick<PlatformCapabilities<ElementNode>, 'addClasses'>
+    Pick<PlatformCapabilities<ElementNode>, 'contains'>
   >();
   const tree = rendererTree(renderer);
   expectTypeOf(tree).toEqualTypeOf<
@@ -173,7 +175,6 @@ test('derived capability builders compose only what is needed', () => {
     ...attributes,
     ...text,
     ...traversal,
-    ...classes,
     ...tree,
   };
   expectTypeOf(platform).toExtend<Platform<ElementNode>>();
@@ -221,7 +222,6 @@ test('onPointerDown is conditionally required', () => {
     ...rendererAttributes(renderer),
     ...rendererText(renderer),
     ...rendererTraversal(renderer),
-    ...rendererClasses(renderer),
     ...rendererTree(renderer),
     onPointerMove,
     onPointerUp,
@@ -239,8 +239,13 @@ test('onPointerDown is conditionally required', () => {
     isInteractive,
     capturePointer,
     releasePointerCapture,
-    userSelectOf,
-    setUserSelect,
+    lockSelection,
+    labelOf,
+    tabIndexOf,
+    setTabIndex,
+    requestFrame,
+    now,
+    scheduleTimeout,
   };
   expectTypeOf(full).toExtend<PointerCapabilities>();
   expectTypeOf(full).toExtend<

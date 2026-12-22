@@ -5,11 +5,11 @@ import {
   type CollisionDetector,
   type CollisionInput,
   type Rect,
-} from '../helpers/collision.ts';
-import type { DragModifier } from '../helpers/modifiers.ts';
-import { draggables, subscribe } from './dnd.ts';
-import type { Dnd, Unsubscribe } from './dnd.ts';
-import { subscribeHandles } from './handles.ts';
+} from '../helpers/collision.js';
+import type { DragModifier } from '../helpers/modifiers.js';
+import { draggables, subscribe } from './dnd.js';
+import type { Dnd, Unsubscribe } from './dnd.js';
+import { subscribeHandles } from './handles.js';
 import {
   asDraggable,
   asDroppable,
@@ -18,10 +18,10 @@ import {
   type RecordBrand,
   type DRAGGABLE_BRAND,
   type DROPPABLE_BRAND,
-} from './internals.ts';
-import type { DragOperation } from './operations.svelte.ts';
-import type { AnyPlatform, NativeEvent, PlatformElement } from './platform.ts';
-import type { DndRuntime } from './runtime.ts';
+} from './internals.js';
+import type { DragOperation } from './operations.svelte.js';
+import type { AnyPlatform, NativeEvent, PlatformElement } from './platform.js';
+import type { DndRuntime } from './runtime.js';
 
 // ── Entities ──
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
 
   import {
     createDnd,
@@ -8,7 +8,7 @@
     drag,
     resolveTarget,
   } from '#lib/core/index.js';
-  import * as platform from '#lib/platforms/dom.js';
+  import * as platform from '#lib/platforms/dom/dom.js';
   import {
     clickSuppression,
     pointerSensor,
@@ -30,44 +30,28 @@
     ],
   });
 
+  const MIN_PANE_WIDTH = 120;
   let paneWidth = $state(320);
-  let startWidth = 320;
-  let container: HTMLDivElement | undefined = $state();
-
-  // Keep the left pane inside the card: the resizer takes 12px and the
-  // right pane needs roughly 100px to stay legible.
-  function clampWidth(value: number): number {
-    const maxWidth = Math.min(
-      640,
-      Math.max(120, (container?.clientWidth ?? 640) - 12 - 100)
-    );
-    return Math.min(maxWidth, Math.max(120, value));
-  }
+  let startWidth = 0;
+  let containerWidth = $state(Infinity);
+  const maxWidth = $derived(
+    Math.max(MIN_PANE_WIDTH, containerWidth - 12 - 112)
+  );
+  const width = $derived(
+    Math.min(Math.max(MIN_PANE_WIDTH, paneWidth), maxWidth)
+  );
 
   const resizer = createDraggable(resizerDnd, {
     id: 'resizer',
     onStart() {
-      startWidth = paneWidth;
+      startWidth = width;
     },
     onMove({ op }) {
-      paneWidth = clampWidth(startWidth + deltaOf(op).x);
+      paneWidth = Math.min(
+        maxWidth,
+        Math.max(MIN_PANE_WIDTH, startWidth + deltaOf(op).x)
+      );
     },
-  });
-
-  onMount(() => {
-    if (!container) return;
-    // Desktop keeps 320px; narrow cards start at half of the available
-    // width instead of overflowing.
-    paneWidth = clampWidth(
-      Math.min(320, Math.round((container.clientWidth - 12) / 2))
-    );
-    startWidth = paneWidth;
-
-    const observer = new ResizeObserver(() => {
-      paneWidth = clampWidth(paneWidth);
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
   });
 
   onDestroy(() => {
@@ -75,19 +59,17 @@
   });
 </script>
 
-<p class="mt-2 mb-4">
-  Left pane width: <strong>{paneWidth}px</strong>
-</p>
+<p class="mt-2 mb-4">Drag the divider between the panes.</p>
 
 <div
-  bind:this={container}
+  bind:clientWidth={containerWidth}
   class="flex h-[180px] overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
 >
   <div
     class="pane-left flex-none bg-neutral-100 p-4 dark:bg-neutral-800"
-    style:width="{paneWidth}px"
+    style="width: {width}px"
   >
-    Left pane<br />{paneWidth}px
+    Left pane
   </div>
   <div
     class="resizer w-3 flex-none cursor-col-resize bg-neutral-300 hover:bg-neutral-400 active:bg-neutral-600 dark:bg-neutral-700 dark:hover:bg-neutral-600 dark:active:bg-neutral-500"
