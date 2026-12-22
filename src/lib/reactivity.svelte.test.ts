@@ -41,7 +41,7 @@ function fire(
 
 describe('template reactivity', () => {
   it('should update isDragged/isOver bindings during a drag', async () => {
-    const { getByTestId } = render(ReactiveProbe);
+    const { getByTestId } = await render(ReactiveProbe);
     const item = getByTestId('item');
     const zone = getByTestId('zone');
 
@@ -64,7 +64,7 @@ describe('template reactivity', () => {
   });
 
   it('should mount dragHandle attachments without effect loops', async () => {
-    const { getByTestId } = render(HandleProbe);
+    const { getByTestId } = await render(HandleProbe);
     const item = getByTestId('item');
     const handle = getByTestId('handle');
 

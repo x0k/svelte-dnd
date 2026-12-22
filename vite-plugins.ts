@@ -38,11 +38,19 @@ function publicSpecifier(specifier: string): string {
   if (specifier === '#lib/core/index.js') {
     return '@x0k/svelte-dnd';
   }
+  if (specifier === '#lib/platforms/dom/dom.js') {
+    return '@x0k/svelte-dnd/platforms/dom';
+  }
   if (specifier.startsWith('#lib/helpers/')) {
     return `@x0k/svelte-dnd/lib/${specifier.slice('#lib/helpers/'.length).replace(/\.js$/, '')}`;
   }
   if (specifier.startsWith('#lib/')) {
-    return `@x0k/svelte-dnd/${specifier.slice('#lib/'.length).replace(/\.js$/, '')}`;
+    const subpath = specifier
+      .slice('#lib/'.length)
+      .replace(/(?:\/index)?\.svelte\.js$/, '')
+      .replace(/\/index\.js$/, '')
+      .replace(/\.js$/, '');
+    return `@x0k/svelte-dnd/${subpath}`;
   }
   return specifier.replace(/\.js$/, '');
 }

@@ -172,9 +172,9 @@
             columnDragged && 'opacity-35',
           ]}
         >
-          <span class="column-title text-base font-semibold"
-            >{column.title}</span
-          >
+          <span class="column-title text-base font-semibold">
+            {column.title}
+          </span>
           <ColumnHandle {@attach dragHandle(columnEntities.draggable)} />
         </div>
 

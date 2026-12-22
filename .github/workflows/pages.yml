@@ -1,12 +1,13 @@
 name: Deploy demo to GitHub Pages
 
 # Publishes the showcase app (adapter-static output in build/) to
-# https://x0k.github.io/svelte-dnd/ on every push to main.
+# https://x0k.github.io/svelte-dnd/ when a release PR is merged or manually.
 # One-time repo setup: Settings -> Pages -> Build and deployment ->
 # Source: "GitHub Actions".
 
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches: [main]
   workflow_dispatch:
 
@@ -22,6 +23,14 @@ concurrency:
 jobs:
   deploy:
     name: Build and deploy
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'changeset-release/main' &&
+        github.event.pull_request.user.login == 'github-actions[bot]'
+      )
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -33,7 +42,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

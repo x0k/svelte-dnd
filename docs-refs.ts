@@ -609,11 +609,11 @@ async function exportSourceEntries(exportsField, libDir) {
     }
     const typesPath =
       typeof value === 'string' ? value : (value?.types ?? value?.default);
-    if (!typesPath || !typesPath.startsWith('./dist/')) {
+    if (!typesPath || !typesPath.startsWith('./dist/types/')) {
       continue;
     }
     const relative = typesPath
-      .slice('./dist/'.length)
+      .slice('./dist/types/'.length)
       .replace(/\.d\.ts$/, '.ts');
     const sourcePattern = path.join(libDir, relative);
     if (key.includes('*')) {

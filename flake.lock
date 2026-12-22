@@ -97,16 +97,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796998515,
-        "narHash": "sha256-dl37jBc/CHVASIqJvMIAA7P1l9SujFFGOPZpUlzqK1Y=",
+        "lastModified": 1797654677,
+        "narHash": "sha256-DS58DZBooEUdYRO63aL0Bxfn1VmSr0MkJeeiLmvLuMs=",
         "owner": "pietdevries94",
         "repo": "playwright-web-flake",
-        "rev": "5cd3bc35585a24c009d23ff443ddac1fecfd85e4",
+        "rev": "0f42454e747b5a59092cf91ac9ac80acb8378d92",
         "type": "github"
       },
       "original": {
         "owner": "pietdevries94",
-        "ref": "1.66.0",
+        "ref": "1.66.1",
         "repo": "playwright-web-flake",
         "type": "github"
       }

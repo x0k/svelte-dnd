@@ -88,6 +88,7 @@ Dispose the sortable before its context; `using` works for both.
 
 ## Documentation
 
+- [Demos](https://x0k.github.io/svelte-dnd/demos)
 - [Core concepts](https://x0k.github.io/svelte-dnd/concepts)
 - [Plugins and modifiers](https://x0k.github.io/svelte-dnd/plugins)
 - [Sortable preset](https://x0k.github.io/svelte-dnd/sortable)
