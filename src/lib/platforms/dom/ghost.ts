@@ -14,7 +14,7 @@
 // `prepareGhostClone` platform capability with DOM APIs and CSS styling.
 
 import type { GhostClonePreparer } from '../../core/index.js';
-import type { Shape } from '../../helpers/collision.ts';
+import type { Shape } from '../../helpers/collision.js';
 
 /** Options for {@linkcode createGhostClonePreparer}. */
 export interface PrepareGhostCloneOptions {

@@ -23,22 +23,22 @@ import {
   type KeyGesture,
   type TranslateElement,
   type GhostClonePreparer,
-} from './core/index.ts';
-import * as dom from './platforms/dom/dom.ts';
+} from './core/index.js';
+import * as dom from './platforms/dom/dom.js';
 import {
   createGhostClonePreparer,
   prepareGhostClone,
-} from './platforms/dom/ghost.ts';
-import { layoutRectOf } from './platforms/dom/layout.ts';
+} from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
 import {
   autoscroll,
   autoscrollSpeed,
   type AutoscrollSpeed,
-} from './plugins/autoscroll.svelte.ts';
-import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.ts';
-import { dragScroll } from './plugins/drag-scroll.svelte.ts';
-import { dragState } from './plugins/drag-state.svelte.ts';
-import { ghost } from './plugins/ghost.svelte.ts';
+} from './plugins/autoscroll.svelte.js';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
+import { dragScroll } from './plugins/drag-scroll.svelte.js';
+import { dragState } from './plugins/drag-state.svelte.js';
+import { ghost } from './plugins/ghost.svelte.js';
 import {
   keyboardAnnouncements,
   keyboardSensor,
@@ -50,8 +50,8 @@ import {
   type KeyboardSensorOptions,
   type RovingFocusHooks,
   type RovingFocusStrategy,
-} from './plugins/keyboard-sensor/index.ts';
-import { layoutChange } from './plugins/layout-change.svelte.ts';
+} from './plugins/keyboard-sensor/index.js';
+import { layoutChange } from './plugins/layout-change.svelte.js';
 import {
   clickSuppression,
   pointerSensor,
@@ -61,7 +61,7 @@ import {
   type PointerSensorOptions,
   type SelectionLockHooks,
   type TouchPointerHooks,
-} from './plugins/pointer-sensor/index.ts';
+} from './plugins/pointer-sensor/index.js';
 import {
   createSortableList,
   createSortableLists,
@@ -74,7 +74,7 @@ import {
   type SortableMultiConfig,
   type SortableSingleConfig,
   type StickyRecipe,
-} from './sortable/index.ts';
+} from './sortable/index.js';
 
 const platform = {
   ...dom,

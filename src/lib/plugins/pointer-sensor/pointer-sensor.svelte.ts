@@ -15,10 +15,10 @@ import {
   type PlatformElement,
   type PointerGesture,
   type Unsubscribe,
-} from '../../core/index.ts';
-import type { ClickSuppressionStrategy } from './click-suppression.svelte.ts';
-import type { SelectionLockStrategy } from './selection-lock.svelte.ts';
-import type { TouchPointerStrategy } from './touch-pointer.svelte.ts';
+} from '../../core/index.js';
+import type { ClickSuppressionStrategy } from './click-suppression.svelte.js';
+import type { SelectionLockStrategy } from './selection-lock.svelte.js';
+import type { TouchPointerStrategy } from './touch-pointer.svelte.js';
 
 export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */

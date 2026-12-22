@@ -1,8 +1,8 @@
 import { flushSync, tick } from 'svelte';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
-import { subscribeHandles } from './core/handles.ts';
-import { collisions, resolveTarget } from './core/index.ts';
+import { subscribeHandles } from './core/handles.js';
+import { collisions, resolveTarget } from './core/index.js';
 import {
   accepts,
   createDnd,
@@ -39,20 +39,20 @@ import {
   targetOf,
   targetIdOf,
   updateShape,
-} from './core/index.ts';
-import { closestCenter, rectIntersection } from './helpers/collision.ts';
+} from './core/index.js';
+import { closestCenter, rectIntersection } from './helpers/collision.js';
 import {
   restrictToAxis,
   restrictToBounds,
   snapToGrid,
   type DragModifier,
-} from './helpers/modifiers.ts';
-import * as dom from './platforms/dom/dom.ts';
+} from './helpers/modifiers.js';
+import * as dom from './platforms/dom/dom.js';
 import {
   createGhostClonePreparer,
   prepareGhostClone,
-} from './platforms/dom/ghost.ts';
-import { layoutRectOf } from './platforms/dom/layout.ts';
+} from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
 
 const platform = { ...dom, prepareGhostClone: prepareGhostClone };
 type DomPlatform = typeof platform;
@@ -67,20 +67,20 @@ import type {
   NativeEvent,
   Platform,
   TargetResolver,
-} from './core/index.ts';
-import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.ts';
-import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.ts';
-import { dragScroll } from './plugins/drag-scroll.svelte.ts';
-import { dragState } from './plugins/drag-state.svelte.ts';
-import { ghost } from './plugins/ghost.svelte.ts';
+} from './core/index.js';
+import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.js';
+import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
+import { dragScroll } from './plugins/drag-scroll.svelte.js';
+import { dragState } from './plugins/drag-state.svelte.js';
+import { ghost } from './plugins/ghost.svelte.js';
 import {
   keyboardAnnouncements,
   keyboardSensor,
   pointerNavigation,
   type KeyboardAnnouncementStrategy,
   type KeyboardMessages,
-} from './plugins/keyboard-sensor/index.ts';
-import { layoutChange } from './plugins/layout-change.svelte.ts';
+} from './plugins/keyboard-sensor/index.js';
+import { layoutChange } from './plugins/layout-change.svelte.js';
 import {
   clickSuppression,
   pointerSensor,
@@ -89,7 +89,7 @@ import {
   type ClickSuppressionStrategy,
   type SelectionLockStrategy,
   type TouchPointerStrategy,
-} from './plugins/pointer-sensor/index.ts';
+} from './plugins/pointer-sensor/index.js';
 
 interface Item {
   value: number;

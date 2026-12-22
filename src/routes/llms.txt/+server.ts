@@ -1,4 +1,4 @@
-import { absoluteHref, listPages } from '../docs-index.ts';
+import { absoluteHref, listPages } from '../docs-index.js';
 
 export const prerender = true;
 

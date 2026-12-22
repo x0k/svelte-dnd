@@ -1,4 +1,4 @@
-import type { AnyPlatform, CreateAnnouncer, Dnd } from '../../core/index.ts';
+import type { AnyPlatform, CreateAnnouncer, Dnd } from '../../core/index.js';
 
 /** Which key(s) pick up and drop a keyboard drag. */
 export type KeyboardTrigger = 'space' | 'enter' | 'space_or_enter';

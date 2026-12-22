@@ -5,7 +5,7 @@ import {
   type PlatformCapabilities,
   type PlatformElement,
   type Unsubscribe,
-} from '../../core/index.ts';
+} from '../../core/index.js';
 
 /** Platform operations available to click suppression hooks. */
 export type ClickSuppressionPlatform<El> = Pick<

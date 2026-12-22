@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Point, RectLike } from './collision.ts';
-import { restrictToAxis, restrictToBounds, snapToGrid } from './modifiers.ts';
+import type { Point, RectLike } from './collision.js';
+import { restrictToAxis, restrictToBounds, snapToGrid } from './modifiers.js';
 
 const shape = { left: 0, top: 0, width: 10, height: 10 };
 

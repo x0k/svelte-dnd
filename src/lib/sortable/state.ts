@@ -1,5 +1,5 @@
-import type { Identified } from '../helpers/list.ts';
-import { SINGLE_LIST } from './ids.ts';
+import type { Identified } from '../helpers/list.js';
+import { SINGLE_LIST } from './ids.js';
 
 export interface SortableSingleOptions<Item> {
   /** Single-list mode: the current items, read on every move. */

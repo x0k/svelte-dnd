@@ -60,7 +60,7 @@ import {
   type Unsubscribe,
   type ViewportRect,
   type WheelGesture,
-} from '../../core/index.ts';
+} from '../../core/index.js';
 
 /**
  * Measures an element's bounding rect. Implements the core

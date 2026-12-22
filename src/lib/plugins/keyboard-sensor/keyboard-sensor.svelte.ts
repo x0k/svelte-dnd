@@ -21,23 +21,23 @@ import {
   type PlatformCapabilities,
   type PlatformElement,
   type Unsubscribe,
-} from '../../core/index.ts';
+} from '../../core/index.js';
 import type {
   KeyboardAnnouncementStrategy,
   KeyboardFinishContext,
   KeyboardMoveContext,
   KeyboardTrigger,
-} from './keyboard-announcements.svelte.ts';
+} from './keyboard-announcements.svelte.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
   KeyboardNavigationSource,
   KeyboardPosition,
-} from './keyboard-navigation.svelte.ts';
+} from './keyboard-navigation.svelte.js';
 import type {
   RovingFocusItemContext,
   RovingFocusStrategy,
-} from './roving-focus.svelte.ts';
+} from './roving-focus.svelte.js';
 
 export interface KeyboardSensorOptions {
   /**

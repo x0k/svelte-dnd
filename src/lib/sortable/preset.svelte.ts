@@ -18,7 +18,7 @@ import {
   type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
-} from '../core/index.ts';
+} from '../core/index.js';
 import {
   closestCenter,
   insertionIndex,
@@ -26,25 +26,25 @@ import {
   type CollisionInput,
   type Point,
   type Rect,
-} from '../helpers/collision.ts';
+} from '../helpers/collision.js';
 import {
   insertItem,
   moveItem,
   removeItem,
   type Identified,
-} from '../helpers/list.ts';
+} from '../helpers/list.js';
 import {
   locateItem,
   itemDroppableId,
   listDroppableId,
   type Located,
-} from './ids.ts';
+} from './ids.js';
 import {
   sortableConfigState,
   type SortableConfig,
   type SortableMultiConfig,
   type SortableSingleConfig,
-} from './state.ts';
+} from './state.js';
 
 /**
  * The platform operations sortable requires: the core `Platform` plus

@@ -10,7 +10,7 @@ import {
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-} from '../core/index.ts';
+} from '../core/index.js';
 
 export interface DragStateOptions {
   /** Attribute written on the active dragged element. @default 'data-drag-state' */

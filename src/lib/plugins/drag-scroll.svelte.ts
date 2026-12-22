@@ -9,7 +9,7 @@ import {
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-} from '../core/index.ts';
+} from '../core/index.js';
 
 /**
  * The platform operations drag-scroll retargeting requires: a global scroll

@@ -1,4 +1,4 @@
-import { PACKAGE_NAME } from '../constants.ts';
+import { PACKAGE_NAME } from '../constants.js';
 import {
   draggables,
   droppables,
@@ -7,23 +7,23 @@ import {
   type AnyPlatform,
   type Dnd,
   type Unsubscribe,
-} from '../core/index.ts';
-import { midpoint, type Rect } from '../helpers/collision.ts';
-import { removeItem } from '../helpers/list.ts';
+} from '../core/index.js';
+import { midpoint, type Rect } from '../helpers/collision.js';
+import { removeItem } from '../helpers/list.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
   KeyboardNavigationOperation,
   KeyboardNavigationSource,
   KeyboardPosition,
-} from '../plugins/keyboard-sensor/keyboard-navigation.svelte.ts';
-import { locateItem, listDroppableId, SINGLE_LIST } from './ids.ts';
-import type { LayoutPlatform } from './preset.svelte.ts';
+} from '../plugins/keyboard-sensor/keyboard-navigation.svelte.js';
+import { locateItem, listDroppableId, SINGLE_LIST } from './ids.js';
+import type { LayoutPlatform } from './preset.svelte.js';
 import {
   sortableConfigState,
   type SortableConfig,
   type SortableConfigState,
-} from './state.ts';
+} from './state.js';
 
 /** Generic sortable keyboard plugin type (see `DndPlugin`). */
 export type SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(

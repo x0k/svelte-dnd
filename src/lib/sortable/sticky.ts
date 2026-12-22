@@ -7,10 +7,10 @@ import {
   type DragOperation,
   type Droppable,
   type TargetResolver,
-} from '../core/index.ts';
-import type { Identified } from '../helpers/list.ts';
-import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.ts';
-import { sortableConfigState, type SortableConfig } from './state.ts';
+} from '../core/index.js';
+import type { Identified } from '../helpers/list.js';
+import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.js';
+import { sortableConfigState, type SortableConfig } from './state.js';
 
 /** Sticky-target recipe created by `stickyTargets(config)`; wrap a resolver. */
 export interface StickyRecipe {

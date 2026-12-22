@@ -13,17 +13,17 @@ import {
   type DragOperation,
   type TargetResolver,
   type Unsubscribe,
-} from '../core/index.ts';
-import type { Rect } from '../helpers/collision.ts';
-import type { Identified } from '../helpers/list.ts';
-import { removeItem } from '../helpers/list.ts';
-import { itemDroppableId, listDroppableId } from './ids.ts';
-import type { LayoutPlatform } from './preset.svelte.ts';
+} from '../core/index.js';
+import type { Rect } from '../helpers/collision.js';
+import type { Identified } from '../helpers/list.js';
+import { removeItem } from '../helpers/list.js';
+import { itemDroppableId, listDroppableId } from './ids.js';
+import type { LayoutPlatform } from './preset.svelte.js';
 import {
   sortableConfigState,
   type SortableConfig,
   type SortableConfigState,
-} from './state.ts';
+} from './state.js';
 
 /** Generic drop-out recipe plugin type (see `DndPlugin`). */
 export type DropOutPlugin = <Data, Plat extends AnyPlatform>(

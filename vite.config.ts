@@ -5,7 +5,7 @@ import { playwright } from '@vitest/browser-playwright';
 import { mdsvex } from 'mdsvex';
 import { defineConfig } from 'vitest/config';
 
-import { docsRefs, highlight, shikiImport } from './vite-plugins.ts';
+import { docsRefs, highlight, shikiImport } from './vite-plugins.js';
 
 export default defineConfig({
   plugins: [

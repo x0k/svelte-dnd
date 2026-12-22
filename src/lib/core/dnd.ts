@@ -1,21 +1,21 @@
-import type { Point } from '../helpers/collision.ts';
-import type { DragModifier } from '../helpers/modifiers.ts';
-import type { Draggable, Droppable } from './entities.ts';
+import type { Point } from '../helpers/collision.js';
+import type { DragModifier } from '../helpers/modifiers.js';
+import type { Draggable, Droppable } from './entities.js';
 import {
   asOperation,
   asRuntime,
   type DndBrand,
   type DND_BRAND,
-} from './internals.ts';
+} from './internals.js';
 import type {
   DragKind,
   DragOperation,
   PointerId,
   StopReason,
   TargetResolver,
-} from './operations.svelte.ts';
-import type { AnyPlatform, NativeEvent } from './platform.ts';
-import { DndRuntime } from './runtime.ts';
+} from './operations.svelte.js';
+import type { AnyPlatform, NativeEvent } from './platform.js';
+import { DndRuntime } from './runtime.js';
 
 // ── Events ──
 

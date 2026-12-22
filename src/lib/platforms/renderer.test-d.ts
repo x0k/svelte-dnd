@@ -12,8 +12,8 @@ import {
   type PlatformCapabilities,
   type PointerGesture,
   type TextContentOf,
-} from '../core/index.ts';
-import type { Rect } from '../helpers/collision.ts';
+} from '../core/index.js';
+import type { Rect } from '../helpers/collision.js';
 import {
   rendererAttributes,
   rendererCore,
@@ -21,7 +21,7 @@ import {
   rendererTraversal,
   rendererTree,
   type PointerGestureOf,
-} from './renderer.ts';
+} from './renderer.js';
 
 interface FragmentNode {
   kind: 'fragment';

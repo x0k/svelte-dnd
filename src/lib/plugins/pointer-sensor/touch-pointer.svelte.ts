@@ -4,8 +4,8 @@ import {
   type Dnd,
   type PlatformCapabilities,
   type PlatformElement,
-} from '../../core/index.ts';
-import type { Point } from '../../helpers/collision.ts';
+} from '../../core/index.js';
+import type { Point } from '../../helpers/collision.js';
 
 /** Options for `touchPointer()`. */
 export interface TouchPointerOptions {

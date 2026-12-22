@@ -1,6 +1,6 @@
-import type { KeyGesture, PointerId, StopReason } from '../../core/index.ts';
-import type { Point } from '../../helpers/collision.ts';
-import type { Identified } from '../../helpers/list.ts';
+import type { KeyGesture, PointerId, StopReason } from '../../core/index.js';
+import type { Point } from '../../helpers/collision.js';
+import type { Identified } from '../../helpers/list.js';
 
 /**
  * Position of a dragged item inside a structured navigation target (e.g. a

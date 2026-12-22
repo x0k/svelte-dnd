@@ -1,5 +1,5 @@
-import type { Point, Rect, Shape } from '../helpers/collision.ts';
-import type { Unsubscribe } from './dnd.ts';
+import type { Point, Rect, Shape } from '../helpers/collision.js';
+import type { Unsubscribe } from './dnd.js';
 
 // ── Platform ──
 

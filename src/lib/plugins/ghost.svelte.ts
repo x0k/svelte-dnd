@@ -12,8 +12,8 @@ import {
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-} from '../core/index.ts';
-import type { Rect } from '../helpers/collision.ts';
+} from '../core/index.js';
+import type { Rect } from '../helpers/collision.js';
 
 /**
  * The platform capabilities ghost requires: cloning, root lookup, clone

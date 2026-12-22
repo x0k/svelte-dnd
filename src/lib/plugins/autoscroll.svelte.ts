@@ -10,8 +10,8 @@ import {
   type PlatformElement,
   type PointerId,
   type Unsubscribe,
-} from '../core/index.ts';
-import type { Point, Rect } from '../helpers/collision.ts';
+} from '../core/index.js';
+import type { Point, Rect } from '../helpers/collision.js';
 
 /** Scroll speed profile in px/s for the pointer's distance from an edge. */
 export type AutoscrollSpeed = (distanceToEdge: number) => number;

@@ -1,6 +1,6 @@
 import { DEV } from 'esm-env';
 
-import type { Point, RectLike, Shape } from './collision.ts';
+import type { Point, RectLike, Shape } from './collision.js';
 
 /**
  * Rewrites a move point before it is stored and collision-tested.

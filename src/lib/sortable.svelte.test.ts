@@ -23,12 +23,12 @@ import {
   subscribe,
   targetIdOf,
   type Draggable,
-} from './core/index.ts';
-import { restrictToBounds } from './helpers/modifiers.ts';
-import * as dom from './platforms/dom/dom.ts';
-import { prepareGhostClone } from './platforms/dom/ghost.ts';
-import { layoutRectOf } from './platforms/dom/layout.ts';
-import { ghost } from './plugins/ghost.svelte.ts';
+} from './core/index.js';
+import { restrictToBounds } from './helpers/modifiers.js';
+import * as dom from './platforms/dom/dom.js';
+import { prepareGhostClone } from './platforms/dom/ghost.js';
+import { layoutRectOf } from './platforms/dom/layout.js';
+import { ghost } from './plugins/ghost.svelte.js';
 
 const platform = {
   ...dom,
@@ -40,7 +40,7 @@ import {
   keyboardSensor,
   pointerNavigation,
   rovingFocus,
-} from './plugins/keyboard-sensor/index.ts';
+} from './plugins/keyboard-sensor/index.js';
 import {
   createSortableList,
   createSortableLists,
@@ -49,7 +49,7 @@ import {
   sortableKeyboard,
   stickyTargets,
   type SortableList,
-} from './sortable/index.ts';
+} from './sortable/index.js';
 
 interface Item {
   id: string;

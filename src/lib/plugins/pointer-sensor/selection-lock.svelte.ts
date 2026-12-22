@@ -5,8 +5,8 @@ import {
   type PlatformCapabilities,
   type PlatformElement,
   type Unsubscribe,
-} from '../../core/index.ts';
-import type { Identified } from '../../helpers/list.ts';
+} from '../../core/index.js';
+import type { Identified } from '../../helpers/list.js';
 
 /** Platform operations available to selection locking. */
 export type SelectionLockPlatform<El> = Pick<

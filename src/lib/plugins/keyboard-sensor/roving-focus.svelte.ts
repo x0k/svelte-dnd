@@ -5,9 +5,9 @@ import {
   type KeyGesture,
   type PlatformCapabilities,
   type PlatformElement,
-} from '../../core/index.ts';
-import type { Identified } from '../../helpers/list.ts';
-import type { KeyboardNavigation } from './keyboard-navigation.svelte.ts';
+} from '../../core/index.js';
+import type { Identified } from '../../helpers/list.js';
+import type { KeyboardNavigation } from './keyboard-navigation.svelte.js';
 
 /** Platform operations available to a roving focus strategy. */
 export type RovingFocusPlatform<El> = Pick<

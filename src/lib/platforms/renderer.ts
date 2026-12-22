@@ -42,7 +42,7 @@ import type {
   RemoveElement,
   SetAttribute,
   TextContentOf,
-} from '../core/index.ts';
+} from '../core/index.js';
 
 /** Converts a raw renderer event into a pointer gesture; `null` ignores it. */
 export type PointerGestureOf<El> = (

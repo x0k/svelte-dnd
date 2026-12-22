@@ -5,7 +5,7 @@ import {
   type IsInteractive,
   type LayoutRectOf,
   type PointerGesture,
-} from '../core/index.ts';
+} from '../core/index.js';
 import {
   rendererAttributes,
   rendererCore,
@@ -13,7 +13,7 @@ import {
   rendererTraversal,
   rendererTree,
   type PointerGestureOf,
-} from './renderer.ts';
+} from './renderer.js';
 
 interface TestFragment {
   type: 'fragment';

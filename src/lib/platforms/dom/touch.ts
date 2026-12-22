@@ -34,7 +34,7 @@ import {
   type PointerGesture,
   type ReleasePointerCapture,
   type Unsubscribe,
-} from '../../core/index.ts';
+} from '../../core/index.js';
 
 /**
  * Synthetic touch pointer ids start well above the small integers browsers
