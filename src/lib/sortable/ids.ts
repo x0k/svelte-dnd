@@ -1,4 +1,5 @@
 import type { Identified } from '../helpers/list.js';
+import type { SortableListsMap } from './lists.js';
 
 export const SINGLE_LIST = '';
 export const ITEM_PREFIX = 'sortable-item:';
@@ -20,10 +21,10 @@ export interface Located<Item> {
 
 export function locateItem<Item extends Identified<string>>(
   itemId: string,
-  lists: Record<string, readonly Item[]>
+  lists: SortableListsMap<Item, string>
 ): Located<Item> | undefined {
-  for (const listId in lists) {
-    const items = lists[listId];
+  for (const listId of lists.keys()) {
+    const items = lists.get(listId);
     if (!items) {
       continue;
     }

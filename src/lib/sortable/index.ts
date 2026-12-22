@@ -9,16 +9,19 @@ export {
 export {
   sortableConfig,
   type ItemOfLists,
+  type ListIdOfLists,
   type SortableCommonOptions,
   type SortableConfig,
   type SortableConfigOptions,
   type SortableKeyboardOptions,
-  type SortableListsRecord,
+  type SortableMove,
   type SortableMultiConfig,
   type SortableMultiOptions,
+  type SortablePosition,
   type SortableSingleConfig,
   type SortableSingleOptions,
 } from './state.js';
+export { asListsMap, type SortableListsMap } from './lists.js';
 export {
   removeOnDropOut,
   type DropOutPlugin,

@@ -65,13 +65,17 @@ import {
 import {
   createSortableList,
   createSortableLists,
+  asListsMap,
   removeOnDropOut,
   sortableConfig,
   sortableKeyboard,
   stickyTargets,
   type DropOutRecipe,
   type SortableKeyboard,
+  type SortableListsMap,
+  type SortableMove,
   type SortableMultiConfig,
+  type SortablePosition,
   type SortableSingleConfig,
   type StickyRecipe,
 } from './sortable/index.js';
@@ -342,17 +346,19 @@ test('createDnd type inference', () => {
   // `sortableConfig()`, so list state and options such as `axis` have a
   // single source of truth. Install `keyboard.plugin` before
   // `keyboardSensor({ navigation: keyboard.navigation })`.
-  let inferredItems: Item[] = [];
+  const inferredItems: Item[] = [];
   const keyboardListConfig = sortableConfig({
     items: () => inferredItems,
-    onItemsChange: (next) => {
-      expectTypeOf(next).toEqualTypeOf<Item[]>();
-      inferredItems = next;
+    onMove: (move) => {
+      expectTypeOf(move).toEqualTypeOf<SortableMove<Item, ''>>();
+      expectTypeOf(move.item).toEqualTypeOf<Item>();
+      expectTypeOf(move.from).toEqualTypeOf<SortablePosition<''>>();
+      expectTypeOf(move.to).toEqualTypeOf<SortablePosition<''> | undefined>();
     },
     axis: 'y',
     disabled: (listId) => {
-      expectTypeOf(listId).toEqualTypeOf<string>();
-      return listId === 'archive';
+      expectTypeOf(listId).toEqualTypeOf<''>();
+      return listId === '';
     },
   });
   expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig>();
@@ -372,12 +378,12 @@ test('createDnd type inference', () => {
   // `accepts` filters sources by live payload and accepts type guards.
   const filteredConfig = sortableConfig({
     items: () => inferredItems,
-    onItemsChange: () => {},
+    onMove: () => {},
     accepts: (value): value is Item => typeof value === 'object',
   });
   sortableConfig({
     items: () => inferredItems,
-    onItemsChange: () => {},
+    onMove: () => {},
     accepts: () => true,
   });
   void filteredConfig;
@@ -385,12 +391,12 @@ test('createDnd type inference', () => {
   sortableKeyboard();
   sortableConfig({
     items: () => inferredItems,
-    onItemsChange: () => {},
+    onMove: () => {},
     // @ts-expect-error disabled must be a predicate, not a boolean
     disabled: true,
   });
   // @ts-expect-error raw list options are not a sortable config
-  sortableKeyboard({ items: () => inferredItems, onItemsChange: () => {} });
+  sortableKeyboard({ items: () => inferredItems, onMove: () => {} });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
   // the returned entities stay attachable.
@@ -422,22 +428,33 @@ test('createDnd type inference', () => {
   });
   createSortableList(pinned, keyboardListConfig);
 
-  let keyboardLists: Record<'left' | 'right', Item[]> = {
+  const keyboardLists: Record<'left' | 'right', Item[]> = {
     left: [],
     right: [],
   };
   const multiListConfig = sortableConfig({
-    lists: () => keyboardLists,
-    onListsChange: (next) => {
-      expectTypeOf(next).toEqualTypeOf<Record<'left' | 'right', Item[]>>();
-      keyboardLists = next;
+    lists: () => asListsMap(keyboardLists),
+    onMove: (move) => {
+      expectTypeOf(move).toEqualTypeOf<SortableMove<Item, 'left' | 'right'>>();
+      expectTypeOf(move.from.listId).toEqualTypeOf<'left' | 'right'>();
+    },
+    disabled: (listId) => {
+      expectTypeOf(listId).toEqualTypeOf<'left' | 'right'>();
+      return listId === 'right';
     },
   });
-  expectTypeOf(multiListConfig).toEqualTypeOf<SortableMultiConfig>();
+  // @ts-expect-error records must be adapted explicitly with asListsMap
+  sortableConfig({ lists: () => keyboardLists, onMove: () => {} });
+  expectTypeOf(multiListConfig).toEqualTypeOf<
+    SortableMultiConfig<'left' | 'right'>
+  >();
   sortableKeyboard(multiListConfig);
   stickyTargets(multiListConfig);
   removeOnDropOut(multiListConfig);
-  createSortableLists(pinned, multiListConfig);
+  const multiSortable = createSortableLists(pinned, multiListConfig);
+  multiSortable.list('left');
+  // @ts-expect-error list id must be one of the configured map keys
+  multiSortable.list('missing');
   // @ts-expect-error single-list config cannot configure a multi-list preset
   createSortableLists(pinned, keyboardListConfig);
   // @ts-expect-error multi-list config cannot configure a single-list preset
@@ -459,13 +476,13 @@ test('createDnd type inference', () => {
     platform: cherryPlatform,
     itemType: itemType<Item>(),
   });
-  let cherryItems: Item[] = [];
+  const cherryItems: Item[] = [];
   createSortableList(
     cherryPicked,
     sortableConfig({
       items: () => cherryItems,
-      onItemsChange: (next) => {
-        cherryItems = next;
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
       },
     })
   );
@@ -910,22 +927,28 @@ test('createDnd type inference', () => {
   refreshDrag(programmatic, 1);
   refreshDrag(programmatic, 'pointer', new Event('scroll'));
 
-  // Multi-list: the lists record shape is inferred from `lists()`, so
-  // `onListsChange` needs no cast to assign back to typed state.
-  let columns: Record<'first' | 'second', Item[]> = { first: [], second: [] };
+  // Multi-list: the moved item and list id types are inferred from `lists()`,
+  // and `onMove` receives typed positions.
+  const columns: Record<'first' | 'second', Item[]> = { first: [], second: [] };
   createSortableLists(
     cherryPicked,
     sortableConfig({
-      lists: () => columns,
-      onListsChange: (next) => {
-        columns = next;
+      lists: () => asListsMap(columns),
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from).toEqualTypeOf<
+          SortablePosition<'first' | 'second'>
+        >();
+        expectTypeOf(move.to).toEqualTypeOf<
+          SortablePosition<'first' | 'second'> | undefined
+        >();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
       },
     })
   );
 
-  // Heterogeneous lists: each list keeps its own item type in
-  // `onListsChange` (no widening to the union of all item types).
-  let hetero: { a: AItem[]; b: BItem[] } = { a: [], b: [] };
+  // Heterogeneous lists: the moved item is the union of all list item types.
+  const hetero: { a: AItem[]; b: BItem[] } = { a: [], b: [] };
   const heteroDnd = createDnd({
     resolveTarget,
     plugins: [],
@@ -935,9 +958,90 @@ test('createDnd type inference', () => {
   createSortableLists(
     heteroDnd,
     sortableConfig({
-      lists: () => hetero,
-      onListsChange: (next) => {
-        hetero = next;
+      lists: () => asListsMap(hetero),
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<AItem | BItem>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'a' | 'b'>();
+      },
+    })
+  );
+
+  // Map-like list sources: a `Map`/`ReadonlyMap` or custom map subset with
+  // `get` and `keys` satisfies the minimal map interface and carries its
+  // key type into move positions.
+  const stringMap = new Map<string, Item[]>([
+    ['first', []],
+    ['second', []],
+  ]);
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => stringMap,
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<string>();
+      },
+    })
+  );
+
+  const mapColumns = new Map<'first' | 'second', Item[]>();
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => mapColumns,
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+      },
+    })
+  );
+
+  const readonlyMap: ReadonlyMap<'first' | 'second', readonly Item[]> =
+    new Map();
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => readonlyMap,
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+      },
+    })
+  );
+
+  const mapLike: SortableListsMap<Item, 'first' | 'second'> = {
+    get: (listId) => (listId === 'first' ? [] : undefined),
+    keys: () => ['first', 'second'],
+  };
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => mapLike,
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+      },
+    })
+  );
+
+  // `asListsMap` adapts record-shaped state, including typed interfaces
+  // that do not have a string index signature.
+  interface InterfaceColumns {
+    left: Item[];
+    right: Item[];
+  }
+  const interfaceColumns: InterfaceColumns = { left: [], right: [] };
+  const adapted = asListsMap(interfaceColumns);
+  expectTypeOf(adapted).toEqualTypeOf<
+    SortableListsMap<Item, 'left' | 'right'>
+  >();
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => adapted,
+      onMove: (move) => {
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from.listId).toEqualTypeOf<'left' | 'right'>();
       },
     })
   );

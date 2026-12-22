@@ -27,18 +27,14 @@ import {
   type Point,
   type Rect,
 } from '../helpers/collision.js';
-import {
-  insertItem,
-  moveItem,
-  removeItem,
-  type Identified,
-} from '../helpers/list.js';
+import { insertItem, moveItem, type Identified } from '../helpers/list.js';
 import {
   locateItem,
   itemDroppableId,
   listDroppableId,
   type Located,
 } from './ids.js';
+import type { SortableListsMap } from './lists.js';
 import {
   sortableConfigState,
   type SortableConfig,
@@ -90,13 +86,14 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
 /** Multi-list sortable: a single-list sortable plus container droppables. */
 export interface SortableLists<
   Item,
+  ListId extends string,
   Plat extends AnyPlatform,
 > extends SortableList<Item, Plat> {
   /**
    * Container droppable for a list: covers the empty list and area around
    * its items, placing drops by pointer position. Attach to the container.
    */
-  list(listId: string): Droppable<Item, Item, Plat>;
+  list(listId: ListId): Droppable<Item, Item, Plat>;
 }
 
 /**
@@ -125,25 +122,24 @@ export function createSortableList<
   return createSortableCore(
     dnd,
     config,
-    () => state.readLists() as Record<string, readonly Item[]>,
-    (lists) => state.writeLists(lists)
+    () => state.readLists() as SortableListsMap<Item, string>
   );
 }
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
 export function createSortableLists<
   Item extends Identified<string>,
+  ListId extends string,
   Plat extends AnyPlatform,
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
-  config: SortableMultiConfig
-): SortableLists<Item, Plat> {
+  config: SortableMultiConfig<ListId>
+): SortableLists<Item, ListId, Plat> {
   const state = sortableConfigState(config);
   return createSortableCore(
     dnd,
     config,
-    () => state.readLists() as Record<string, readonly Item[]>,
-    (lists) => state.writeLists(lists)
+    () => state.readLists() as SortableListsMap<Item, string>
   );
 }
 
@@ -156,9 +152,8 @@ function createSortableCore<
 >(
   dnd: Dnd<Item, LayoutPlatform<Plat>>,
   config: SortableConfig,
-  readLists: () => Record<string, readonly Item[]>,
-  emitLists: (lists: Record<string, readonly Item[]>) => void
-): SortableLists<Item, Plat> {
+  readLists: () => SortableListsMap<Item, string>
+): SortableLists<Item, string, Plat> {
   type El = PlatformElement<Plat>;
   const state = sortableConfigState(config);
   const axis = $derived(config.axis);
@@ -197,7 +192,7 @@ function createSortableCore<
 
   function locate(
     itemId: string,
-    lists: Record<string, readonly Item[]>
+    lists: SortableListsMap<Item, string>
   ): Located<Item> | undefined {
     return locateItem(itemId, lists);
   }
@@ -206,12 +201,12 @@ function createSortableCore<
   function locatePair(
     firstId: string,
     secondId: string,
-    lists: Record<string, readonly Item[]>
+    lists: SortableListsMap<Item, string>
   ): [Located<Item> | undefined, Located<Item> | undefined] {
     let first: Located<Item> | undefined;
     let second: Located<Item> | undefined;
-    for (const listId in lists) {
-      const items = lists[listId];
+    for (const listId of lists.keys()) {
+      const items = lists.get(listId);
       if (!items) {
         continue;
       }
@@ -268,18 +263,17 @@ function createSortableCore<
     targetListId: string,
     op: DragOperation<Item, Plat>,
     point: Point = currentPointOf(op),
-    lists: Record<string, readonly Item[]> = readLists(),
-    prelocated?: { listId: string; item: Item }
+    lists: SortableListsMap<Item, string> = readLists(),
+    prelocated?: Located<Item>
   ): void {
-    const targetItems = lists[targetListId];
+    const targetItems = lists.get(targetListId);
     const located = prelocated ?? locate(draggedId, lists);
     if (!targetItems || !located) {
       return;
     }
     const { listId: sourceListId, item: draggedItem } = located;
-    const sourceItems = lists[sourceListId];
     // Target items paired with transform-free layout rects; local arrays so
-    // a nested `emitLists` state update cannot clobber them.
+    // a nested state update cannot clobber them.
     const candidates: Item[] = [];
     const rects: Rect[] = [];
     for (const candidate of targetItems) {
@@ -301,12 +295,20 @@ function createSortableCore<
       if (next === targetItems) {
         return;
       }
-      emitLists({ ...lists, [targetListId]: next });
+      state.writeMove({
+        item: draggedItem,
+        from: { listId: sourceListId, index: located.index },
+        to: { listId: targetListId, index: next.indexOf(draggedItem) },
+      });
     } else {
-      emitLists({
-        ...lists,
-        [sourceListId]: removeItem(sourceItems, draggedId),
-        [targetListId]: insertItem(targetItems, draggedItem, beforeId),
+      const nextTarget = insertItem(targetItems, draggedItem, beforeId);
+      state.writeMove({
+        item: draggedItem,
+        from: { listId: sourceListId, index: located.index },
+        to: {
+          listId: targetListId,
+          index: nextTarget.indexOf(draggedItem),
+        },
       });
     }
   }
@@ -410,20 +412,10 @@ function createSortableCore<
     if (current.listId === origin.listId && current.index === origin.index) {
       return;
     }
-    const sourceItems = lists[current.listId]!;
-    const remaining = removeItem(sourceItems, origin.itemId);
-    if (current.listId === origin.listId) {
-      emitLists({
-        ...lists,
-        [origin.listId]: insertAt(remaining, current.item, origin.index),
-      });
-      return;
-    }
-    const targetItems = lists[origin.listId] ?? [];
-    emitLists({
-      ...lists,
-      [current.listId]: remaining,
-      [origin.listId]: insertAt(targetItems, current.item, origin.index),
+    state.writeMove({
+      item: current.item,
+      from: { listId: current.listId, index: current.index },
+      to: { listId: origin.listId, index: origin.index },
     });
   }
 
@@ -589,10 +581,4 @@ function createSortableCore<
       offOver();
     },
   };
-}
-
-function insertAt<T>(items: readonly T[], item: T, index: number): T[] {
-  const next = [...items];
-  next.splice(Math.max(0, Math.min(index, next.length)), 0, item);
-  return next;
 }

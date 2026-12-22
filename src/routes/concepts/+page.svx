@@ -17,7 +17,16 @@ Dispose a context with `dnd[Symbol.dispose]()` (or `using`) when its surface
 unmounts. Disposal cancels active drags, clears registrations, and runs plugin
 cleanups, releasing listeners, animation frames, live regions, and ghost
 clones owned by plugins. Svelte attachment cleanup only detaches nodes; it
-does not dispose the context. Page-lifetime singletons can skip disposal.
+does not dispose the context. Use `own(dnd, value)` for setup that lives with
+the context or enclosing Svelte scope, such as a sortable created inside a
+snippet. Call it during component, snippet, or block initialization; calling
+it outside Svelte initialization throws. `own` returns the value and disposes
+it when that scope is destroyed, or when the context is disposed (before
+active drags are canceled, newest first), whichever happens first.
+Page-lifetime singletons can skip disposal. Scope-aware disposal is a temporary
+`$effect.pre` workaround, not a recommended long-term pattern; it can be used
+until Svelte links `using` declarations to component lifecycles
+([sveltejs/svelte#16192](https://github.com/sveltejs/svelte/pull/16192)).
 
 ## Platform
 
