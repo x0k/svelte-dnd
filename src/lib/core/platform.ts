@@ -100,7 +100,7 @@ export interface Announcer {
 
 /**
  * The element type a platform measures, derived from `rectOf`'s parameter
- * (so `El` never needs to be passed explicitly; `HTMLElement` for DOM).
+ * (so `El` never needs to be passed explicitly).
  */
 export type PlatformElement<Plat> = Plat extends {
   rectOf: (element: infer El) => unknown;

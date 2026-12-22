@@ -34,8 +34,8 @@ const dnd = createDnd({
 });
 ```
 
-The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom/core`. Sortable
-presets require `layoutRectOf`, which is isolated in
+The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom/core`.
+Sortable presets require `layoutRectOf`, which is isolated in
 `@x0k/svelte-dnd/platforms/dom/layout`. Optional DOM helpers live in their
 own modules too: `platforms/dom/ghost` for clone preparation and
 `platforms/dom/touch` for touch input. The composition above satisfies every
@@ -68,6 +68,9 @@ transforms. It subtracts ancestor scrolling and clips the box to overflow
 ancestors' padding boxes, so scrolled-away or clipped parts do not count as
 targets. Fully clipped boxes collapse to zero size. It is isolated in its own
 module so apps that do not use sortable presets do not include it.
+
+For SVG and other elements without a CSS layout-box chain, `layoutRectOf`
+falls back to `getBoundingClientRect()`.
 
 Use it instead of `getBoundingClientRect()` when measuring for hit tests
 during FLIP animations.

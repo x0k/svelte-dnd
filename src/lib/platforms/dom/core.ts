@@ -66,7 +66,7 @@ import {
  * Measures an element's bounding rect. Implements the core
  * `Platform.rectOf` port.
  */
-export const rectOf: RectOf<HTMLElement> = (element) =>
+export const rectOf: RectOf<Element> = (element) =>
   element.getBoundingClientRect();
 
 /**
@@ -74,10 +74,9 @@ export const rectOf: RectOf<HTMLElement> = (element) =>
  * Implements the core `Platform.isAttached` port (a disconnected
  * element's `getBoundingClientRect` is a meaningless zero rect).
  */
-export const isAttached: IsAttached<HTMLElement> = (element) =>
-  element.isConnected;
+export const isAttached: IsAttached<Element> = (element) => element.isConnected;
 
-function isScrollable(el: HTMLElement): boolean {
+function isScrollable(el: Element): boolean {
   const style = getComputedStyle(el);
   return (
     (style.overflowY === 'auto' ||
@@ -88,43 +87,41 @@ function isScrollable(el: HTMLElement): boolean {
   );
 }
 
-function toPlatformElement(node: Node | null): HTMLElement | null {
-  // SVG and other non-HTML nodes map to their nearest HTML ancestor
-  // (HTMLElement is this adapter's element type).
-  while (node && !(node instanceof HTMLElement)) {
+function toPlatformElement(node: Node | null): Element | null {
+  // Map text and other non-element nodes to their nearest element ancestor.
+  while (node && node.nodeType !== Node.ELEMENT_NODE) {
     node = node.parentNode;
   }
-  return node;
+  return node as Element | null;
 }
 
 /** The topmost element at a point (autoscroll capability). */
-export const elementFromPoint: ElementFromPoint<HTMLElement> = (point) =>
+export const elementFromPoint: ElementFromPoint<Element> = (point) =>
   toPlatformElement(document.elementFromPoint(point.x, point.y));
 
 /**
- * Elements under a point, topmost first, mapped to their HTML elements
- * (wheel hit-testing). SVG descendants map to their nearest HTML
- * ancestor and duplicates are removed.
+ * Elements under a point, topmost first, mapped to platform elements
+ * (wheel hit-testing). Duplicates are removed.
  */
-export const elementsFromPoint: ElementsFromPoint<HTMLElement> = (point) => {
-  const result = new Set<HTMLElement>();
+export const elementsFromPoint: ElementsFromPoint<Element> = (point) => {
+  const result = new Set<Element>();
   for (const element of document.elementsFromPoint(point.x, point.y)) {
-    const html = toPlatformElement(element);
-    if (html) {
-      result.add(html);
+    const platformElement = toPlatformElement(element);
+    if (platformElement) {
+      result.add(platformElement);
     }
   }
   return Array.from(result);
 };
 
 /** Scrollable ancestors of an element, nearest first (autoscroll capability). */
-export const scrollableAncestorsOf: ScrollableAncestorsOf<HTMLElement> = (
+export const scrollableAncestorsOf: ScrollableAncestorsOf<Element> = (
   element
 ) => {
-  const scrollables: HTMLElement[] = [];
+  const scrollables: Element[] = [];
   let node: Element | null = element;
   while (node && node !== document.body) {
-    if (node instanceof HTMLElement && isScrollable(node)) {
+    if (isScrollable(node)) {
       scrollables.push(node);
     }
     node = node.parentElement;
@@ -133,7 +130,7 @@ export const scrollableAncestorsOf: ScrollableAncestorsOf<HTMLElement> = (
 };
 
 /** Scrolls an element by the given delta (autoscroll capability). */
-export const scrollBy: ScrollBy<HTMLElement> = (element, dx, dy) => {
+export const scrollBy: ScrollBy<Element> = (element, dx, dy) => {
   const left = element.scrollLeft;
   const top = element.scrollTop;
   element.scrollLeft = left + dx;
@@ -142,7 +139,7 @@ export const scrollBy: ScrollBy<HTMLElement> = (element, dx, dy) => {
 };
 
 /** Current scroll offset of an element (wheel forwarding operation). */
-export const scrollOffsetOf: ScrollOffsetOf<HTMLElement> = (element) => ({
+export const scrollOffsetOf: ScrollOffsetOf<Element> = (element) => ({
   x: element.scrollLeft,
   y: element.scrollTop,
 });
@@ -158,10 +155,8 @@ export const viewportRect: ViewportRect = () => ({
 });
 
 /** The document scrolling element (autoscroll fallback scroller), or `null`. */
-export const scrollingElement: ScrollingElement<HTMLElement> = () =>
-  document.scrollingElement instanceof HTMLElement
-    ? document.scrollingElement
-    : null;
+export const scrollingElement: ScrollingElement<Element> = () =>
+  document.scrollingElement;
 
 // ── Gesture wrappers ──
 //
@@ -179,7 +174,7 @@ function wrapActivation(event: Event): ActivationGesture {
   };
 }
 
-function wrapPointer(event: PointerEvent): PointerGesture<HTMLElement> {
+function wrapPointer(event: PointerEvent): PointerGesture<Element> {
   return {
     ...wrapActivation(event),
     pointerId: event.pointerId,
@@ -192,7 +187,7 @@ function wrapPointer(event: PointerEvent): PointerGesture<HTMLElement> {
   };
 }
 
-function wrapWheel(event: WheelEvent): WheelGesture<HTMLElement> {
+function wrapWheel(event: WheelEvent): WheelGesture<Element> {
   return {
     ...wrapActivation(event),
     point: { x: event.clientX, y: event.clientY },
@@ -207,7 +202,7 @@ function wrapWheel(event: WheelEvent): WheelGesture<HTMLElement> {
 
 function onWindowPointer(
   type: 'pointermove' | 'pointerup' | 'pointercancel',
-  handler: (gesture: PointerGesture<HTMLElement>) => void
+  handler: (gesture: PointerGesture<Element>) => void
 ): Unsubscribe {
   const listener = (event: PointerEvent) => handler(wrapPointer(event));
   window.addEventListener(type, listener);
@@ -215,22 +210,23 @@ function onWindowPointer(
 }
 
 /** Pointer-down subscription on an element (pointer-sensor capability). */
-export const onPointerDown: OnPointerDown<HTMLElement> = (element, handler) => {
-  const listener = (event: PointerEvent) => handler(wrapPointer(event));
+export const onPointerDown: OnPointerDown<Element> = (element, handler) => {
+  const listener: EventListener = (event) =>
+    handler(wrapPointer(event as PointerEvent));
   element.addEventListener('pointerdown', listener);
   return () => element.removeEventListener('pointerdown', listener);
 };
 
 /** Global pointer-move subscription (pointer-sensor capability). */
-export const onPointerMove: OnPointerMove<HTMLElement> = (handler) =>
+export const onPointerMove: OnPointerMove<Element> = (handler) =>
   onWindowPointer('pointermove', handler);
 
 /** Global pointer-up subscription (pointer-sensor capability). */
-export const onPointerUp: OnPointerUp<HTMLElement> = (handler) =>
+export const onPointerUp: OnPointerUp<Element> = (handler) =>
   onWindowPointer('pointerup', handler);
 
 /** Global pointer-cancel subscription (pointer-sensor capability). */
-export const onPointerCancel: OnPointerCancel<HTMLElement> = (handler) =>
+export const onPointerCancel: OnPointerCancel<Element> = (handler) =>
   onWindowPointer('pointercancel', handler);
 
 /** Global contextmenu subscription (pointer-sensor capability). */
@@ -305,13 +301,13 @@ export const onTouchMove: OnTouchMove = (handler) => {
 };
 
 /** Global non-passive wheel subscription (drag-scroll capability). */
-export const onWheel: OnWheel<HTMLElement> = (handler) => {
+export const onWheel: OnWheel<Element> = (handler) => {
   const listener = (event: WheelEvent) => handler(wrapWheel(event));
   window.addEventListener('wheel', listener, { capture: true, passive: false });
   return () => window.removeEventListener('wheel', listener, { capture: true });
 };
 
-function wrapKey(event: KeyboardEvent): KeyGesture<HTMLElement> {
+function wrapKey(event: KeyboardEvent): KeyGesture<Element> {
   return {
     key: event.key,
     shiftKey: event.shiftKey,
@@ -327,8 +323,8 @@ function wrapKey(event: KeyboardEvent): KeyGesture<HTMLElement> {
 
 function onKey(
   type: 'keydown' | 'keyup',
-  handler: (gesture: KeyGesture<HTMLElement>) => void,
-  options?: KeySubscriptionOptions<HTMLElement>
+  handler: (gesture: KeyGesture<Element>) => void,
+  options?: KeySubscriptionOptions<Element>
 ): Unsubscribe {
   const listener: EventListener = (event) => {
     if (event instanceof KeyboardEvent) {
@@ -341,15 +337,15 @@ function onKey(
 }
 
 /** Key-down subscription on an element or globally (shared capability). */
-export const onKeyDown: OnKeyDown<HTMLElement> = (handler, options) =>
+export const onKeyDown: OnKeyDown<Element> = (handler, options) =>
   onKey('keydown', handler, options);
 
 /** Key-up subscription on an element or globally (shared capability). */
-export const onKeyUp: OnKeyUp<HTMLElement> = (handler, options) =>
+export const onKeyUp: OnKeyUp<Element> = (handler, options) =>
   onKey('keyup', handler, options);
 
 /** Whether `element` is inside `ancestor` (shared sensor capability). */
-export const contains: Contains<HTMLElement> = (ancestor, element) =>
+export const contains: Contains<Element> = (ancestor, element) =>
   ancestor.contains(element);
 
 const INTERACTIVE_SELECTOR = [
@@ -368,7 +364,7 @@ const INTERACTIVE_SELECTOR = [
  * (sensor capability). The selector vocabulary is DOM-specific and stays in
  * the DOM adapter; other platforms define their own interactive semantics.
  */
-export const isInteractive: IsInteractive<HTMLElement> = (target, boundary) => {
+export const isInteractive: IsInteractive<Element> = (target, boundary) => {
   const match = target.closest(INTERACTIVE_SELECTOR);
   if (match === null || match === boundary) {
     return false;
@@ -385,10 +381,7 @@ function isMissingPointerError(error: unknown): boolean {
 }
 
 /** Captures the pointer to an element; ignores gestures with no active pointer. */
-export const capturePointer: CapturePointer<HTMLElement> = (
-  element,
-  pointerId
-) => {
+export const capturePointer: CapturePointer<Element> = (element, pointerId) => {
   try {
     element.setPointerCapture(pointerId);
   } catch (error) {
@@ -402,7 +395,7 @@ export const capturePointer: CapturePointer<HTMLElement> = (
 };
 
 /** Releases pointer capture if this element still holds it (best effort). */
-export const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
+export const releasePointerCapture: ReleasePointerCapture<Element> = (
   element,
   pointerId
 ) => {
@@ -423,53 +416,56 @@ export const releasePointerCapture: ReleasePointerCapture<HTMLElement> = (
  * returns an idempotent release function. The previous inline value is
  * restored on release only if the consumer has not changed it meanwhile.
  */
-export const lockSelection: LockSelection<HTMLElement> = (element) => {
-  const previous = element.style.userSelect;
-  element.style.userSelect = 'none';
+function inlineStyleOf(element: Element): CSSStyleDeclaration | undefined {
+  const style = (element as { style?: CSSStyleDeclaration }).style;
+  return style && typeof style.setProperty === 'function' ? style : undefined;
+}
+
+export const lockSelection: LockSelection<Element> = (element) => {
+  const style = inlineStyleOf(element);
+  if (!style) {
+    return () => {};
+  }
+  const previous = style.userSelect;
+  style.userSelect = 'none';
   let active = true;
   return () => {
     if (!active) {
       return;
     }
     active = false;
-    if (element.style.userSelect === 'none') {
-      element.style.userSelect = previous;
+    if (style.userSelect === 'none') {
+      style.userSelect = previous;
     }
   };
 };
 
 /** Attribute value of an element, or `null` (element capability). */
-export const attributeOf: AttributeOf<HTMLElement> = (element, name) =>
+export const attributeOf: AttributeOf<Element> = (element, name) =>
   element.getAttribute(name);
 
 /** Sets an element attribute (element capability). */
-export const setAttribute: SetAttribute<HTMLElement> = (
-  element,
-  name,
-  value
-) => {
+export const setAttribute: SetAttribute<Element> = (element, name, value) => {
   element.setAttribute(name, value);
 };
 
 /** Removes an element attribute (element capability). */
-export const removeAttribute: RemoveAttribute<HTMLElement> = (
-  element,
-  name
-) => {
+export const removeAttribute: RemoveAttribute<Element> = (element, name) => {
   element.removeAttribute(name);
 };
 
 /** Text content of an element, or `null` (element capability). */
-export const textContentOf: TextContentOf<HTMLElement> = (element) =>
+export const textContentOf: TextContentOf<Element> = (element) =>
   element.textContent;
 
 /** Focuses an element without scrolling (element capability). */
-export const focusElement: FocusElement<HTMLElement> = (element) => {
-  element.focus({ preventScroll: true });
+export const focusElement: FocusElement<Element> = (element) => {
+  const focus = (element as { focus?: (options?: FocusOptions) => void }).focus;
+  focus?.call(element, { preventScroll: true });
 };
 
 /** Explicit label of an element: its `aria-label`, or `null`. */
-export const labelOf: LabelOf<HTMLElement> = (element) =>
+export const labelOf: LabelOf<Element> = (element) =>
   element.getAttribute('aria-label');
 
 function parseTabIndex(raw: string | null): number | null {
@@ -480,11 +476,11 @@ function parseTabIndex(raw: string | null): number | null {
 }
 
 /** Current `tabindex` of an element as an integer, or `null` when unset/invalid. */
-export const tabIndexOf: TabIndexOf<HTMLElement> = (element) =>
+export const tabIndexOf: TabIndexOf<Element> = (element) =>
   parseTabIndex(element.getAttribute('tabindex'));
 
 /** Sets or removes an element's `tabindex` as an integer attribute. */
-export const setTabIndex: SetTabIndex<HTMLElement> = (element, value) => {
+export const setTabIndex: SetTabIndex<Element> = (element, value) => {
   if (value === null) {
     element.removeAttribute('tabindex');
   } else {
@@ -508,14 +504,14 @@ export const scheduleTimeout: ScheduleTimeout = (callback, delay) => {
 };
 
 /** Deep-clones an element (ghost capability). */
-export const cloneElement: CloneElement<HTMLElement> = (element) => {
+export const cloneElement: CloneElement<Element> = (element) => {
   const clone = element.cloneNode(true);
-  // Avoid `instanceof HTMLElement`: elements created in another realm (for
-  // example an iframe) are still valid HTML elements but fail the check.
+  // Avoid `instanceof Element`: elements created in another realm (for
+  // example an iframe) are still valid elements but fail the check.
   if (clone.nodeType !== Node.ELEMENT_NODE) {
-    throw new Error('@x0k/svelte-dnd: cloned node is not an HTMLElement');
+    throw new Error('@x0k/svelte-dnd: cloned node is not an Element');
   }
-  return clone as HTMLElement;
+  return clone as Element;
 };
 
 /**
@@ -523,24 +519,20 @@ export const cloneElement: CloneElement<HTMLElement> = (element) => {
  * `translate` property. Keeping `transform` free lets consumer CSS transforms
  * (such as `rotate`) compose without rotating the translation itself.
  */
-export const translateElement: TranslateElement<HTMLElement> = (
-  element,
-  x,
-  y
-) => {
-  element.style.setProperty('translate', `${x}px ${y}px`);
+export const translateElement: TranslateElement<Element> = (element, x, y) => {
+  inlineStyleOf(element)?.setProperty('translate', `${x}px ${y}px`);
 };
 
 /** Appends a child element (ghost capability). */
-export const appendChild: AppendChild<HTMLElement> = (parent, child) => {
+export const appendChild: AppendChild<Element> = (parent, child) => {
   parent.appendChild(child);
 };
 
 /** The default root element for clones: `document.body` (ghost capability). */
-export const rootElement: RootElement<HTMLElement> = () => document.body;
+export const rootElement: RootElement<Element> = () => document.body;
 
 /** Removes an element from its tree (ghost capability). */
-export const removeElement: RemoveElement<HTMLElement> = (element) => {
+export const removeElement: RemoveElement<Element> = (element) => {
   element.remove();
 };
 

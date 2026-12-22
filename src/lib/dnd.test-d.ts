@@ -1,3 +1,4 @@
+import type { Attachment } from 'svelte/attachments';
 import { expectTypeOf, test } from 'vitest';
 
 import {
@@ -23,6 +24,7 @@ import {
   type KeyGesture,
   type TranslateElement,
   type GhostClonePreparer,
+  type EntityAttachment,
 } from './core/index.js';
 import * as dom from './platforms/dom/core.js';
 import {
@@ -257,13 +259,13 @@ test('createDnd type inference', () => {
     clickSuppression()(storedPlugins)
   ).toEqualTypeOf<ClickSuppressionHooks>();
   expectTypeOf(touchPointer()(storedPlugins)).toEqualTypeOf<
-    TouchPointerHooks<HTMLElement>
+    TouchPointerHooks<Element>
   >();
   expectTypeOf(selectionLock()(storedPlugins)).toEqualTypeOf<
-    SelectionLockHooks<HTMLElement>
+    SelectionLockHooks<Element>
   >();
   expectTypeOf(rovingFocus()(storedPlugins)).toEqualTypeOf<
-    RovingFocusHooks<HTMLElement>
+    RovingFocusHooks<Element>
   >();
   expectTypeOf(
     keyboardAnnouncements({
@@ -596,17 +598,30 @@ test('createDnd type inference', () => {
     removeElement: platform.removeElement,
   };
   expectTypeOf(platform.translateElement).toEqualTypeOf<
-    TranslateElement<HTMLElement>
+    TranslateElement<Element>
   >();
   expectTypeOf(platform.prepareGhostClone).toEqualTypeOf<
-    GhostClonePreparer<HTMLElement>
+    GhostClonePreparer<Element>
   >();
-  expectTypeOf(prepareGhostClone).toEqualTypeOf<
-    GhostClonePreparer<HTMLElement>
-  >();
+  expectTypeOf(prepareGhostClone).toEqualTypeOf<GhostClonePreparer<Element>>();
   expectTypeOf(
     createGhostClonePreparer({ classes: ['ghost'], zIndex: 10 })
-  ).toEqualTypeOf<GhostClonePreparer<HTMLElement>>();
+  ).toEqualTypeOf<GhostClonePreparer<Element>>();
+  expectTypeOf(drag(sampleDraggable)).toEqualTypeOf<
+    EntityAttachment<Element>
+  >();
+  expectTypeOf(drag(sampleDraggable)).toExtend<Attachment<SVGSVGElement>>();
+  expectTypeOf(drag(sampleDraggable)).toExtend<Attachment<HTMLElement>>();
+  expectTypeOf(drop(sampleDroppable)).toExtend<Attachment<SVGCircleElement>>();
+  drag(sampleDraggable)(null as unknown as SVGSVGElement);
+  drop(sampleDroppable)(null as unknown as SVGCircleElement);
+  layoutRectOf(null as unknown as SVGSVGElement);
+  prepareGhostClone(null as unknown as SVGSVGElement, {
+    left: 0,
+    top: 0,
+    width: 1,
+    height: 1,
+  });
   createDnd({ resolveTarget, platform: ghostPlatform, plugins: [ghost()] });
   createDnd({
     resolveTarget,
@@ -634,10 +649,7 @@ test('createDnd type inference', () => {
     },
     plugins: [ghost()],
   });
-  const customPrepareClone: GhostClonePreparer<HTMLElement> = (
-    _clone,
-    shape
-  ) => ({
+  const customPrepareClone: GhostClonePreparer<Element> = (_clone, shape) => ({
     left: shape.left,
     top: shape.top,
     width: shape.width,
@@ -654,7 +666,7 @@ test('createDnd type inference', () => {
     plugins: [ghost()],
   });
   // @ts-expect-error prepareGhostClone must return the clone origin
-  const invalidPrepareClone: GhostClonePreparer<HTMLElement> = () => {};
+  const invalidPrepareClone: GhostClonePreparer<Element> = () => {};
   void invalidPrepareClone;
   // @ts-expect-error ghost takes no options
   ghost({ prepareGhostClone: prepareGhostClone });
