@@ -85,7 +85,7 @@ export interface KeyboardMessages {
 export interface KeyboardAnnouncementsOptions {
   /**
    * Creates the announcer that speaks messages (for example `createAnnouncer`
-   * from `@x0k/svelte-dnd/platforms/dom`). The strategy owns and disposes it.
+   * from `@x0k/svelte-dnd/platforms/dom/core`). The strategy owns and disposes it.
    */
   createAnnouncer: CreateAnnouncer;
   /** Override any announcement text or formatter. */

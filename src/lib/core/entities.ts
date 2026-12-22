@@ -7,18 +7,8 @@ import {
   type Rect,
 } from '../helpers/collision.js';
 import type { DragModifier } from '../helpers/modifiers.js';
-import { draggables, subscribe } from './dnd.js';
-import type { Dnd, Unsubscribe } from './dnd.js';
-import { subscribeHandles } from './handles.js';
-import {
-  asDraggable,
-  asDroppable,
-  asEntity,
-  asRuntime,
-  type RecordBrand,
-  type DRAGGABLE_BRAND,
-  type DROPPABLE_BRAND,
-} from './internals.js';
+import type { Dnd } from './dnd.js';
+import { asRuntime } from './model.js';
 import type { DragOperation } from './operations.svelte.js';
 import type { AnyPlatform, NativeEvent, PlatformElement } from './platform.js';
 import type { DndRuntime } from './runtime.js';
@@ -188,6 +178,24 @@ export interface DroppableOptions<
  * attachment binds an element (replacing any descriptor with the same id).
  * Detaching unregisters it; there is no entity disposal.
  */
+/**
+ * Type-only carrier for an entity/operation record: invariant in `Data`.
+ * `Plat` is carried by a method to stay bivariant, matching `Dnd`'s
+ * platform-capability checks over the self-referential platform type.
+ */
+export interface RecordBrand<Data, Plat extends AnyPlatform> {
+  /** Phantom self-map: makes `Data` invariant so contexts cannot mix payload types. */
+  readonly data: (data: Data) => Data;
+  /**
+   * Phantom method: method parameters are checked bivariantly even under
+   * `strictFunctionTypes`. A property (`readonly platform: Plat`) would be
+   * covariant and recurse through `Dnd`'s platform brand.
+   */
+  platform(platform: Plat): void;
+}
+
+/** Type-only sentinel for a draggable record. Erased at runtime. */
+declare const DRAGGABLE_BRAND: unique symbol;
 declare const DRAGGABLE_ITEM: unique symbol;
 
 export interface Draggable<Item, Data, Plat extends AnyPlatform> {
@@ -202,6 +210,8 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data`; see `Draggable`).
  */
+/** Type-only sentinel for a droppable record. Erased at runtime. */
+declare const DROPPABLE_BRAND: unique symbol;
 declare const DROPPABLE_ITEM: unique symbol;
 
 export interface Droppable<Item, Data, Plat extends AnyPlatform> {
@@ -392,6 +402,29 @@ export class DroppableImpl<
   }
 }
 
+/** Internal: downcasts an opaque draggable to its implementation. */
+export function asDraggable<Item, Data, Plat extends AnyPlatform>(
+  draggable: Draggable<Item, Data, Plat>
+): DraggableImpl<Item, Data, Plat> {
+  return draggable as DraggableImpl<Item, Data, Plat>;
+}
+
+/** Internal: downcasts an opaque droppable to its implementation. */
+export function asDroppable<Item, Data, Plat extends AnyPlatform>(
+  droppable: Droppable<Item, Data, Plat>
+): DroppableImpl<Item, Data, Plat> {
+  return droppable as DroppableImpl<Item, Data, Plat>;
+}
+
+/** Internal: downcasts an opaque entity to its implementation. */
+export function asEntity<Item, Data, Plat extends AnyPlatform>(
+  entity: Entity<Item, Data, Plat>
+): DraggableImpl<Item, Data, Plat> | DroppableImpl<Item, Data, Plat> {
+  return entity as
+    | DraggableImpl<Item, Data, Plat>
+    | DroppableImpl<Item, Data, Plat>;
+}
+
 /**
  * Creates a draggable descriptor; registration happens when it is bound
  * with the `drag` attachment. Throws on a disposed context.
@@ -513,91 +546,4 @@ export function isDisabled<Item, Data, Plat extends AnyPlatform>(
   entity: Entity<Item, Data, Plat>
 ): boolean {
   return asEntity(entity).owner.isDisabled(entity);
-}
-
-/**
- * Shared per-draggable binding lifecycle for sensors: binds every
- * registered draggable, follows registry add/remove and handle changes,
- * rebinds on replacement nodes, and cleans up on disposal. `bindOne` runs
- * per element and may return a per-element cleanup.
- */
-export function withDraggableBindings<Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, Plat>,
-  bindOne: (
-    draggable: Draggable<Data, Data, Plat>,
-    element: PlatformElement<Plat>
-  ) => (() => void) | void
-): Unsubscribe {
-  // Binding bookkeeping, never read reactively.
-  const cleanups = new Map<string, () => void>();
-  const boundEls = new Map<string, PlatformElement<Plat>>();
-  const boundEntities = new Map<string, Draggable<Data, Data, Plat>>();
-
-  function unbind(id: string): void {
-    // Untracked: cleanups may read reactive state and must not subscribe
-    // the effect that triggered the unbind.
-    untrack(() => {
-      const cleanup = cleanups.get(id);
-      if (!cleanup) {
-        return;
-      }
-      cleanups.delete(id);
-      boundEls.delete(id);
-      boundEntities.delete(id);
-      cleanup();
-    });
-  }
-
-  function bind(draggable: Draggable<Data, Data, Plat>): void {
-    // Untracked: registry notifications fire inside attachment effects, so
-    // reading reactive state via bindOne would subscribe those effects to
-    // state they write (effect_update_depth_exceeded).
-    untrack(() => {
-      const el = elementOf(draggable);
-      if (!el) {
-        return;
-      }
-      if (cleanups.has(draggable.id)) {
-        // Keep the binding only when element and descriptor are unchanged;
-        // a replacement descriptor needs fresh listener closures.
-        if (
-          boundEls.get(draggable.id) === el &&
-          boundEntities.get(draggable.id) === draggable
-        ) {
-          return;
-        }
-        unbind(draggable.id);
-      }
-      const cleanup = bindOne(draggable, el);
-      boundEls.set(draggable.id, el);
-      boundEntities.set(draggable.id, draggable);
-      cleanups.set(draggable.id, cleanup ?? (() => {}));
-    });
-  }
-
-  for (const draggable of draggables(dnd).values()) {
-    bind(draggable);
-  }
-
-  const offHandles = subscribeHandles(dnd, (entity) => {
-    // The entity's handle set changed: rebind so per-element listeners
-    // and styles follow the current handles. No-ops when unbound.
-    unbind(entity.id);
-    bind(entity);
-  });
-  const offDraggable = subscribe(dnd, 'draggable', (event) => {
-    if (event.added) {
-      bind(event.entity);
-    } else {
-      unbind(event.entity.id);
-    }
-  });
-
-  return () => {
-    offHandles();
-    offDraggable();
-    for (const id of [...cleanups.keys()]) {
-      unbind(id);
-    }
-  };
 }

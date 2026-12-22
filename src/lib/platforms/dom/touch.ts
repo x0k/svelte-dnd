@@ -1,6 +1,6 @@
 // Touch-normalized DOM pointer input.
 //
-//   import * as platform from '@x0k/svelte-dnd/platforms/dom';
+//   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 //   import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom/touch';
 //
 //   createDnd({
@@ -139,7 +139,7 @@ function isMissingPointerError(error: unknown): boolean {
 /**
  * Builds the pointer input operations of the DOM platform with touch
  * gestures tracked through Touch Events. Spread the result over
- * `@x0k/svelte-dnd/platforms/dom`; sensors and presets stay unchanged.
+ * `@x0k/svelte-dnd/platforms/dom/core`; sensors and presets stay unchanged.
  */
 export function createTouchInput(): TouchInput {
   const touches = new Map<number, TouchRecord>();

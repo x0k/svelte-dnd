@@ -24,7 +24,7 @@ import {
   type TranslateElement,
   type GhostClonePreparer,
 } from './core/index.js';
-import * as dom from './platforms/dom/dom.js';
+import * as dom from './platforms/dom/core.js';
 import {
   createGhostClonePreparer,
   prepareGhostClone,
@@ -478,7 +478,7 @@ test('createDnd type inference', () => {
   >();
 
   // A platform missing a plugin's capability groups is rejected at
-  // compile time (the composed `platforms/dom` + `layoutRectOf` satisfies every group;
+  // compile time (the composed `platforms/dom/core` + `layoutRectOf` satisfies every group;
   // cherry-pickers must include the groups their plugins extend):
   const minimalPlatform = {
     rectOf: platform.rectOf,

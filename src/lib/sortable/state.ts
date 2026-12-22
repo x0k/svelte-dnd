@@ -64,7 +64,7 @@ export type SortableRecipeOptions =
   | SortableSingleOptions<Identified<string>>
   | SortableMultiOptions<SortableListsRecord>;
 
-/** Type-only brand erased at runtime, matching `core/internals.ts`. */
+/** Type-only brand erased at runtime. */
 declare const SORTABLE_CONFIG_BRAND: unique symbol;
 
 /**

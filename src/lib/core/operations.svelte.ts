@@ -2,15 +2,14 @@ import { untrack } from 'svelte';
 
 import type { CollisionInput, Point, Shape } from '../helpers/collision.js';
 import type { Dnd } from './dnd.js';
-import type { Draggable, Droppable } from './entities.js';
 import {
   asDraggable,
   asDroppable,
-  asOperation,
-  asRuntime,
+  type Draggable,
+  type Droppable,
   type RecordBrand,
-  type OPERATION_BRAND,
-} from './internals.js';
+} from './entities.js';
+import { asRuntime } from './model.js';
 import type { AnyPlatform, NativeEvent } from './platform.js';
 import type { DndRuntime } from './runtime.js';
 
@@ -39,6 +38,9 @@ export type DragKind = 'pointer' | 'keyboard' | 'programmatic';
  * (number), or any collision-free value (e.g. a symbol) for other sensors.
  */
 export type PointerId = number | string | symbol;
+
+/** Type-only sentinel for an operation record. Erased at runtime. */
+declare const OPERATION_BRAND: unique symbol;
 
 export interface DragOperation<Data, Plat extends AnyPlatform> {
   readonly pointerId: PointerId;
@@ -151,6 +153,13 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   get detectorInput(): CollisionInput {
     return this.#detectorInput;
   }
+}
+
+/** Internal: downcasts an opaque operation to its implementation. */
+export function asOperation<Data, Plat extends AnyPlatform>(
+  op: DragOperation<Data, Plat>
+): Operation<Data, Plat> {
+  return op as Operation<Data, Plat>;
 }
 
 function assignTarget<Data, Plat extends AnyPlatform>(

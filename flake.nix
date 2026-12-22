@@ -3,7 +3,7 @@
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs?ref=nixos-unstable";
     playwright = {
-      url = "github:pietdevries94/playwright-web-flake/1.66.0";
+      url = "github:pietdevries94/playwright-web-flake/1.66.1";
       # Build the browsers against this repo's nixpkgs (26.11) so their
       # interpreter/glibc matches the rest of the shell. Without this the
       # pinned flake's older unstable glibc mismatches newer system libs.

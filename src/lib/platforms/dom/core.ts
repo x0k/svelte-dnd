@@ -3,7 +3,7 @@
 // no pre-bundled platform object — compose one from the operations your
 // plugins require:
 //
-//   import * as platform from '@x0k/svelte-dnd/platforms/dom';
+//   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 //   createDnd({ platform, … });
 //
 // or cherry-pick the operations you use. Targeting is a context option

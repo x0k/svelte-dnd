@@ -8,7 +8,7 @@
     drag,
     resolveTarget,
   } from '#lib/core/index.js';
-  import * as platform from '#lib/platforms/dom/dom.js';
+  import * as platform from '#lib/platforms/dom/core.js';
   import {
     clickSuppression,
     pointerSensor,

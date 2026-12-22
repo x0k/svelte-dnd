@@ -42,7 +42,12 @@ function publicSpecifier(specifier: string): string {
     return `@x0k/svelte-dnd/lib/${specifier.slice('#lib/helpers/'.length).replace(/\.js$/, '')}`;
   }
   if (specifier.startsWith('#lib/')) {
-    return `@x0k/svelte-dnd/${specifier.slice('#lib/'.length).replace(/\.js$/, '')}`;
+    const subpath = specifier
+      .slice('#lib/'.length)
+      .replace(/(?:\/index)?\.svelte\.js$/, '')
+      .replace(/\/index\.js$/, '')
+      .replace(/\.js$/, '');
+    return `@x0k/svelte-dnd/${subpath}`;
   }
   return specifier.replace(/\.js$/, '');
 }

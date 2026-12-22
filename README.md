@@ -33,7 +33,7 @@ A sortable list with pointer dragging and a ghost preview:
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
   import { createSortableList, sortableConfig } from '@x0k/svelte-dnd/sortable';
-  import * as platform from '@x0k/svelte-dnd/platforms/dom';
+  import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
   import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
@@ -88,6 +88,7 @@ Dispose the sortable before its context; `using` works for both.
 
 ## Documentation
 
+- [Demos](https://x0k.github.io/svelte-dnd/demos)
 - [Core concepts](https://x0k.github.io/svelte-dnd/concepts)
 - [Plugins and modifiers](https://x0k.github.io/svelte-dnd/plugins)
 - [Sortable preset](https://x0k.github.io/svelte-dnd/sortable)

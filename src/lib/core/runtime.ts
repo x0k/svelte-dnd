@@ -6,12 +6,16 @@ import type { DragModifier } from '../helpers/modifiers.js';
 import type {
   CreateDndOptions,
   Dnd,
+  DndBrand,
   DndEventHandler,
   DndEventMap,
   DndEventType,
-  Unsubscribe,
+  DND_BRAND,
 } from './dnd.js';
 import {
+  asDraggable,
+  asDroppable,
+  asEntity,
   DraggableImpl,
   type Draggable,
   type Droppable,
@@ -19,19 +23,12 @@ import {
 } from './entities.js';
 import { HandleStore } from './handles.js';
 import {
-  asDraggable,
-  asDroppable,
-  asEntity,
   asOperation,
-  type DndBrand,
-  type DND_BRAND,
-} from './internals.js';
-import {
   stopDragInternal,
   type DragOperation,
   type PointerId,
 } from './operations.svelte.js';
-import type { AnyPlatform, PlatformElement } from './platform.js';
+import type { AnyPlatform, PlatformElement, Unsubscribe } from './platform.js';
 
 /** Typed handler sets, one per event type. */
 type DispatchHandlerSets<Data, Plat extends AnyPlatform> = {

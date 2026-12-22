@@ -5,9 +5,14 @@
 
 import type { CollisionInput } from '../helpers/collision.js';
 import type { Dnd } from './dnd.js';
-import type { Collision, Draggable, Droppable } from './entities.js';
-import { asDroppable, asOperation, asRuntime } from './internals.js';
-import type { DragOperation } from './operations.svelte.js';
+import {
+  asDroppable,
+  type Collision,
+  type Draggable,
+  type Droppable,
+} from './entities.js';
+import { asRuntime } from './model.js';
+import { asOperation, type DragOperation } from './operations.svelte.js';
 import type { AnyPlatform } from './platform.js';
 import type { DndRuntime } from './runtime.js';
 

@@ -1,20 +1,16 @@
 import type { Point } from '../helpers/collision.js';
 import type { DragModifier } from '../helpers/modifiers.js';
 import type { Draggable, Droppable } from './entities.js';
+import { asRuntime } from './model.js';
 import {
   asOperation,
-  asRuntime,
-  type DndBrand,
-  type DND_BRAND,
-} from './internals.js';
-import type {
-  DragKind,
-  DragOperation,
-  PointerId,
-  StopReason,
-  TargetResolver,
+  type DragKind,
+  type DragOperation,
+  type PointerId,
+  type StopReason,
+  type TargetResolver,
 } from './operations.svelte.js';
-import type { AnyPlatform, NativeEvent } from './platform.js';
+import type { AnyPlatform, NativeEvent, Unsubscribe } from './platform.js';
 import { DndRuntime } from './runtime.js';
 
 // ── Events ──
@@ -83,8 +79,6 @@ export type DndEventHandler<
 
 export type DragStatus = 'idle' | 'dragging';
 
-export type Unsubscribe = () => void;
-
 // ── Plugins ──
 
 /**
@@ -116,6 +110,23 @@ export type DndPlugin<Data, Plat extends AnyPlatform> = (
 
 // ── Context ──
 
+/**
+ * Type-only sentinel for a context record. Erased at runtime; brands the
+ * opaque `Dnd` interface so plain objects cannot masquerade as contexts.
+ */
+export declare const DND_BRAND: unique symbol;
+
+/**
+ * Type-only carrier for a context record: invariant in `Data`,
+ * covariant in `Plat`.
+ */
+export interface DndBrand<Data, Plat extends AnyPlatform> {
+  /** Phantom self-map: makes `Data` invariant so contexts cannot mix payload types. */
+  readonly data: (data: Data) => Data;
+  /** Phantom value: makes `Dnd` covariant in `Plat`. */
+  readonly platform: Plat;
+}
+
 /** A drag-and-drop context. */
 export interface Dnd<Data, Plat extends AnyPlatform> extends Disposable {
   /**
@@ -145,7 +156,7 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
    * The platform port: how to measure elements (`rectOf`) and whether they
    * are attached (`isAttached`). The DOM functions live at
-   * `@x0k/svelte-dnd/platforms/dom` (star-import or cherry-pick); custom
+   * `@x0k/svelte-dnd/platforms/dom/core` (star-import or cherry-pick); custom
    * renderers supply their own. `Plat` is inferred from this object and
    * `Data` from typed plugins or `itemType: itemType<Item>()`, so prefer
    * no explicit type arguments. The element type is derived from the

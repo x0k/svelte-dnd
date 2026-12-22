@@ -16,7 +16,7 @@ autoscroll:
 
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 import {
   clickSuppression,

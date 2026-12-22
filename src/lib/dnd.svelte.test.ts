@@ -47,7 +47,7 @@ import {
   snapToGrid,
   type DragModifier,
 } from './helpers/modifiers.js';
-import * as dom from './platforms/dom/dom.js';
+import * as dom from './platforms/dom/core.js';
 import {
   createGhostClonePreparer,
   prepareGhostClone,

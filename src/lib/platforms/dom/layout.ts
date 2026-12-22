@@ -1,5 +1,5 @@
 // Optional DOM layout-box measurement (transform-free, scroll- and
-// clip-aware). Isolated from `platforms/dom` so apps and the sortable
+// clip-aware). Isolated from `platforms/dom/core` so apps and the sortable
 // preset opt in to its CSS-layout emulation explicitly:
 //
 //   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';

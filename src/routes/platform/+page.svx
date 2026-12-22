@@ -23,7 +23,7 @@ The DOM adapter provides the core port and plugin capabilities:
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
@@ -34,7 +34,7 @@ const dnd = createDnd({
 });
 ```
 
-The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom`. Sortable
+The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom/core`. Sortable
 presets require `layoutRectOf`, which is isolated in
 `@x0k/svelte-dnd/platforms/dom/layout`. Optional DOM helpers live in their
 own modules too: `platforms/dom/ghost` for clone preparation and
@@ -48,7 +48,7 @@ sortable-only context with no plugins needs just the core port plus
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
-import { isAttached, rectOf } from '@x0k/svelte-dnd/platforms/dom';
+import { isAttached, rectOf } from '@x0k/svelte-dnd/platforms/dom/core';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 
 const dnd = createDnd({
@@ -84,7 +84,7 @@ tracks touches through them and synthesizes the pointer stream sensors
 consume:
 
 ```ts
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom/touch';
 
@@ -185,7 +185,7 @@ capability to follow the pointer.
 ## Writing a custom platform
 
 Implement the core port and the extra operations your plugins need. The DOM
-adapter in `@x0k/svelte-dnd/platforms/dom` is a complete reference; its
+adapter in `@x0k/svelte-dnd/platforms/dom/core` is a complete reference; its
 exports are named after the platform operations they implement.
 
 ```ts

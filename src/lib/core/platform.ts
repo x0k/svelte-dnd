@@ -1,9 +1,11 @@
 import type { Point, Rect, Shape } from '../helpers/collision.js';
-import type { Unsubscribe } from './dnd.js';
+
+/** Unsubscribe callback returned by event subscriptions and cleanups. */
+export type Unsubscribe = () => void;
 
 // ── Platform ──
 
-/** Measures an element's rect (DOM adapter: `rectOf` in `platforms/dom`). */
+/** Measures an element's rect (DOM adapter: `rectOf` in `platforms/dom/core`). */
 export type RectOf<El> = (element: El) => Rect;
 
 /**

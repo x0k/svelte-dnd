@@ -474,8 +474,8 @@
               {result.title}{#if result.heading}<span
                   class="ml-1 font-normal text-neutral-500 dark:text-neutral-400"
                 >
-                  · {result.heading}</span
-                >{/if}
+                  · {result.heading}
+                </span>{/if}
             </span>
             {#if result.excerpt}
               <span
