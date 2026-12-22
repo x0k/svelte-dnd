@@ -26,7 +26,7 @@ The platform tells core how to measure an element and whether it is attached:
 - `rectOf(element)` measures an element.
 - `isAttached(element)` says whether that measurement is meaningful.
 
-For DOM apps, import `@x0k/svelte-dnd/platforms/dom`; for Svelte custom
+For DOM apps, import `@x0k/svelte-dnd/platforms/dom/core`; for Svelte custom
 renderers, compose a platform from `@x0k/svelte-dnd/platforms/renderer`. See
 [Platform]({resolve('/platform')}) for details.
 

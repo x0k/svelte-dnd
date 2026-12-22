@@ -61,11 +61,6 @@
       "svelte": "./dist/src/plugins/*.svelte.js",
       "default": "./dist/src/plugins/*.svelte.js"
     },
-    "./platforms/dom": {
-      "types": "./dist/types/platforms/dom/dom.d.ts",
-      "svelte": "./dist/src/platforms/dom/dom.js",
-      "default": "./dist/src/platforms/dom/dom.js"
-    },
     "./platforms/dom/*": {
       "types": "./dist/types/platforms/dom/*.d.ts",
       "svelte": "./dist/src/platforms/dom/*.js",

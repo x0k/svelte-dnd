@@ -16,7 +16,7 @@
     operation,
     resolveTarget,
   } from '#lib/core/index.js';
-  import * as domPlatform from '#lib/platforms/dom/dom.js';
+  import * as domPlatform from '#lib/platforms/dom/core.js';
   import { createGhostClonePreparer } from '#lib/platforms/dom/ghost.js';
   import { layoutRectOf } from '#lib/platforms/dom/layout.js';
   import { createTouchInput } from '#lib/platforms/dom/touch.js';

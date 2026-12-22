@@ -1,6 +1,6 @@
 // DOM-specific ghost clone preparation for the ghost plugin.
 //
-//   import * as platform from '@x0k/svelte-dnd/platforms/dom';
+//   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 //   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
 //   import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 //

@@ -25,7 +25,7 @@ import {
   type Draggable,
 } from './core/index.js';
 import { restrictToBounds } from './helpers/modifiers.js';
-import * as dom from './platforms/dom/dom.js';
+import * as dom from './platforms/dom/core.js';
 import { prepareGhostClone } from './platforms/dom/ghost.js';
 import { layoutRectOf } from './platforms/dom/layout.js';
 import { ghost } from './plugins/ghost.svelte.js';

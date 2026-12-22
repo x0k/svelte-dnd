@@ -3,7 +3,7 @@ import type { Unsubscribe } from './dnd.js';
 
 // ── Platform ──
 
-/** Measures an element's rect (DOM adapter: `rectOf` in `platforms/dom`). */
+/** Measures an element's rect (DOM adapter: `rectOf` in `platforms/dom/core`). */
 export type RectOf<El> = (element: El) => Rect;
 
 /**

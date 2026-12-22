@@ -157,7 +157,7 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
    * The platform port: how to measure elements (`rectOf`) and whether they
    * are attached (`isAttached`). The DOM functions live at
-   * `@x0k/svelte-dnd/platforms/dom` (star-import or cherry-pick); custom
+   * `@x0k/svelte-dnd/platforms/dom/core` (star-import or cherry-pick); custom
    * renderers supply their own. `Plat` is inferred from this object and
    * `Data` from typed plugins or `itemType: itemType<Item>()`, so prefer
    * no explicit type arguments. The element type is derived from the

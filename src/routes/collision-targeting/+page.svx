@@ -50,7 +50,7 @@ strategy. Wrap or replace it:
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 
 const dnd = createDnd({
   plugins: [],

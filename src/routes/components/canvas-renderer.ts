@@ -22,7 +22,7 @@ import type {
 import type { Rect } from '#lib/helpers/collision.js';
 // The canvas demo runs in the browser, so it reuses the DOM adapter's generic
 // frame/clock/timer capabilities; its own element capabilities live below.
-export { requestFrame, now, scheduleTimeout } from '#lib/platforms/dom/dom.js';
+export { requestFrame, now, scheduleTimeout } from '#lib/platforms/dom/core.js';
 
 interface CanvasFragment {
   type: 'fragment';

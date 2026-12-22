@@ -113,7 +113,7 @@ import {
   resolveTarget,
   type Draggable,
 } from '@x0k/svelte-dnd';
-import * as platform from '@x0k/svelte-dnd/platforms/dom';
+import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 
 interface Note {
   id: string;
@@ -176,7 +176,7 @@ restores the item.
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import { restrictToBounds } from '@x0k/svelte-dnd/lib/modifiers';
-import * as domPlatform from '@x0k/svelte-dnd/platforms/dom';
+import * as domPlatform from '@x0k/svelte-dnd/platforms/dom/core';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
