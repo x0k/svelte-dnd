@@ -346,17 +346,19 @@ works.
 
 ```ts
 const listConfig = sortableConfig({
-  items: () => items,
+  lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    const source = columns[from.listId];
+    source.splice(from.index, 1);
     if (to) {
-      items.splice(to.index, 0, item);
+      const target = columns[to.listId];
+      target.splice(to.index, 0, item);
     }
   },
-  disabled: (listId) => listId === 'archive',
+  disabled: (listId) => listId === 'done',
 });
 const keyboard = sortableKeyboard(listConfig);
-const sortable = createSortableList(dnd, listConfig);
+const sortable = createSortableLists(dnd, listConfig);
 ```
 
 In single-list mode the list id passed to `disabled` is `''`. Without this

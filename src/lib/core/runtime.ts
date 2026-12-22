@@ -420,10 +420,10 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
       try {
         // Owned resources are torn down before active drags are canceled,
         // newest first, so their listeners do not run during teardown.
-        const owned = [...this.#owned].reverse();
-        this.#owned.clear();
-        for (const cleanup of owned) {
-          cleanup();
+        for (const cleanup of [...this.#owned].reverse()) {
+          if (this.#owned.delete(cleanup)) {
+            cleanup();
+          }
         }
       } finally {
         try {
