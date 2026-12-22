@@ -3,19 +3,14 @@ import type { DragModifier } from '../helpers/modifiers.js';
 import type { Draggable, Droppable } from './entities.js';
 import {
   asOperation,
-  asRuntime,
-  type DndBrand,
-  type DND_BRAND,
-} from './internals.js';
-import type {
-  DragKind,
-  DragOperation,
-  PointerId,
-  StopReason,
-  TargetResolver,
+  type DragKind,
+  type DragOperation,
+  type PointerId,
+  type StopReason,
+  type TargetResolver,
 } from './operations.svelte.js';
 import type { AnyPlatform, NativeEvent } from './platform.js';
-import { DndRuntime } from './runtime.js';
+import { asRuntime, DndRuntime } from './runtime.js';
 
 // ── Events ──
 
@@ -115,6 +110,23 @@ export type DndPlugin<Data, Plat extends AnyPlatform> = (
 ) => Unsubscribe;
 
 // ── Context ──
+
+/**
+ * Type-only sentinel for a context record. Erased at runtime; brands the
+ * opaque `Dnd` interface so plain objects cannot masquerade as contexts.
+ */
+export declare const DND_BRAND: unique symbol;
+
+/**
+ * Type-only carrier for a context record: invariant in `Data`,
+ * covariant in `Plat`.
+ */
+export interface DndBrand<Data, Plat extends AnyPlatform> {
+  /** Phantom self-map: makes `Data` invariant so contexts cannot mix payload types. */
+  readonly data: (data: Data) => Data;
+  /** Phantom value: makes `Dnd` covariant in `Plat`. */
+  readonly platform: Plat;
+}
 
 /** A drag-and-drop context. */
 export interface Dnd<Data, Plat extends AnyPlatform> extends Disposable {

@@ -3,9 +3,13 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import { PACKAGE_NAME } from '../constants.js';
 import type { Dnd, Unsubscribe } from './dnd.js';
-import type { Draggable, EntityAttachment } from './entities.js';
-import { asDraggable, asRuntime } from './internals.js';
+import {
+  asDraggable,
+  type Draggable,
+  type EntityAttachment,
+} from './entities.js';
 import type { AnyPlatform, PlatformElement } from './platform.js';
+import { asRuntime } from './runtime.js';
 
 /**
  * Per-context handle attachments. They are optional sensor metadata, not

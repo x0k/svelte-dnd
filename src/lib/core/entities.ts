@@ -10,18 +10,9 @@ import type { DragModifier } from '../helpers/modifiers.js';
 import { draggables, subscribe } from './dnd.js';
 import type { Dnd, Unsubscribe } from './dnd.js';
 import { subscribeHandles } from './handles.js';
-import {
-  asDraggable,
-  asDroppable,
-  asEntity,
-  asRuntime,
-  type RecordBrand,
-  type DRAGGABLE_BRAND,
-  type DROPPABLE_BRAND,
-} from './internals.js';
 import type { DragOperation } from './operations.svelte.js';
 import type { AnyPlatform, NativeEvent, PlatformElement } from './platform.js';
-import type { DndRuntime } from './runtime.js';
+import { asRuntime, type DndRuntime } from './runtime.js';
 
 // ── Entities ──
 
@@ -188,6 +179,24 @@ export interface DroppableOptions<
  * attachment binds an element (replacing any descriptor with the same id).
  * Detaching unregisters it; there is no entity disposal.
  */
+/**
+ * Type-only carrier for an entity/operation record: invariant in `Data`.
+ * `Plat` is carried by a method to stay bivariant, matching `Dnd`'s
+ * platform-capability checks over the self-referential platform type.
+ */
+export interface RecordBrand<Data, Plat extends AnyPlatform> {
+  /** Phantom self-map: makes `Data` invariant so contexts cannot mix payload types. */
+  readonly data: (data: Data) => Data;
+  /**
+   * Phantom method: method parameters are checked bivariantly even under
+   * `strictFunctionTypes`. A property (`readonly platform: Plat`) would be
+   * covariant and recurse through `Dnd`'s platform brand.
+   */
+  platform(platform: Plat): void;
+}
+
+/** Type-only sentinel for a draggable record. Erased at runtime. */
+declare const DRAGGABLE_BRAND: unique symbol;
 declare const DRAGGABLE_ITEM: unique symbol;
 
 export interface Draggable<Item, Data, Plat extends AnyPlatform> {
@@ -202,6 +211,8 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
  * A droppable entity. `Item` is the payload type it works with (usually
  * the context's `Data`; see `Draggable`).
  */
+/** Type-only sentinel for a droppable record. Erased at runtime. */
+declare const DROPPABLE_BRAND: unique symbol;
 declare const DROPPABLE_ITEM: unique symbol;
 
 export interface Droppable<Item, Data, Plat extends AnyPlatform> {
@@ -390,6 +401,29 @@ export class DroppableImpl<
       op,
     });
   }
+}
+
+/** Internal: downcasts an opaque draggable to its implementation. */
+export function asDraggable<Item, Data, Plat extends AnyPlatform>(
+  draggable: Draggable<Item, Data, Plat>
+): DraggableImpl<Item, Data, Plat> {
+  return draggable as DraggableImpl<Item, Data, Plat>;
+}
+
+/** Internal: downcasts an opaque droppable to its implementation. */
+export function asDroppable<Item, Data, Plat extends AnyPlatform>(
+  droppable: Droppable<Item, Data, Plat>
+): DroppableImpl<Item, Data, Plat> {
+  return droppable as DroppableImpl<Item, Data, Plat>;
+}
+
+/** Internal: downcasts an opaque entity to its implementation. */
+export function asEntity<Item, Data, Plat extends AnyPlatform>(
+  entity: Entity<Item, Data, Plat>
+): DraggableImpl<Item, Data, Plat> | DroppableImpl<Item, Data, Plat> {
+  return entity as
+    | DraggableImpl<Item, Data, Plat>
+    | DroppableImpl<Item, Data, Plat>;
 }
 
 /**

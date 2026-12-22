@@ -6,12 +6,17 @@ import type { DragModifier } from '../helpers/modifiers.js';
 import type {
   CreateDndOptions,
   Dnd,
+  DndBrand,
   DndEventHandler,
   DndEventMap,
   DndEventType,
+  DND_BRAND,
   Unsubscribe,
 } from './dnd.js';
 import {
+  asDraggable,
+  asDroppable,
+  asEntity,
   DraggableImpl,
   type Draggable,
   type Droppable,
@@ -19,14 +24,7 @@ import {
 } from './entities.js';
 import { HandleStore } from './handles.js';
 import {
-  asDraggable,
-  asDroppable,
-  asEntity,
   asOperation,
-  type DndBrand,
-  type DND_BRAND,
-} from './internals.js';
-import {
   stopDragInternal,
   type DragOperation,
   type PointerId,
@@ -474,4 +472,11 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
       handlers.clear();
     }
   }
+}
+
+/** Internal: downcasts an opaque context to its runtime implementation. */
+export function asRuntime<Data, Plat extends AnyPlatform>(
+  dnd: Dnd<Data, Plat>
+): DndRuntime<Data, Plat> {
+  return dnd as DndRuntime<Data, Plat>;
 }
