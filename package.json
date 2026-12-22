@@ -1,6 +1,6 @@
 {
   "name": "@x0k/svelte-dnd",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A small, headless drag-and-drop engine for Svelte 5",
   "keywords": [
     "dnd",
