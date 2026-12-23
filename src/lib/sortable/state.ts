@@ -9,13 +9,17 @@ export interface SortablePosition<ListId extends string> {
 }
 
 /**
- * A single reorder operation reported by a sortable recipe. `to` is omitted
- * when the item is removed (for example by a drop-out recipe). The target
- * index is the item's index after it has been removed from its source list.
+ * A single reorder operation reported by a sortable recipe. `from` is
+ * omitted when the item is inserted from outside the configured lists (for
+ * example a foreign drag payload dropped onto them); `to` is omitted when
+ * the item is removed (for example by a drop-out recipe). The target index
+ * is the item's index after it has been removed from its source list.
  */
 export interface SortableMove<Item, ListId extends string> {
   item: Item;
-  from: SortablePosition<ListId>;
+  /** Source position, omitted when inserting an item from outside the lists. */
+  from?: SortablePosition<ListId>;
+  /** Target position, omitted when removing the item. */
   to?: SortablePosition<ListId>;
 }
 
@@ -23,9 +27,10 @@ export interface SortableSingleOptions<Item> {
   /** Single-list mode: the current items, read on every move. */
   items: () => readonly Item[];
   /**
-   * Called with each individual move on every (live) reorder. Apply it to
-   * your model or replace the list yourself. The target index is the item's
-   * index after removal from the source list.
+   * Called with each individual move on every (live) reorder or foreign drop.
+   * Apply it to your model or replace the list yourself. The target index is
+   * the item's index after it has been removed from its source list. `from`
+   * is omitted when inserting an item from outside the configured lists.
    */
   onMove: (move: SortableMove<Item, ''>) => void;
 }
@@ -53,9 +58,11 @@ export interface SortableMultiOptions<
    */
   lists: () => Lists;
   /**
-   * Called with each individual move on every (live) reorder. Apply it to
-   * your model or replace the lists yourself. The target index is the item's
-   * index after removal from the source list.
+   * Called with each individual move on every (live) reorder or foreign drop.
+   * Apply it to your model or replace the lists yourself. The target index
+   * is the item's index after it has been removed from its source list.
+   * `from` is omitted when inserting an item from outside the configured
+   * lists.
    */
   onMove: (
     move: SortableMove<ItemOfLists<Lists>, ListIdOfLists<Lists>>

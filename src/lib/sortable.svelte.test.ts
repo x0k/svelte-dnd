@@ -65,9 +65,11 @@ function applyItemMove<Item extends { id: string }>(
   move: SortableMove<Item, string>
 ): Item[] {
   const next = [...items];
-  const [item] = next.splice(move.from.index, 1);
+  if (move.from) {
+    next.splice(move.from.index, 1);
+  }
   if (move.to) {
-    next.splice(move.to.index, 0, item!);
+    next.splice(move.to.index, 0, move.item);
   }
   return next;
 }
@@ -80,18 +82,20 @@ function applyMapListsMove<Item extends { id: string }>(
   for (const [listId, items] of lists) {
     next.set(listId, [...items]);
   }
-  const source = next.get(move.from.listId);
-  if (!source) {
-    return next;
+  if (move.from) {
+    const source = next.get(move.from.listId);
+    if (!source) {
+      return next;
+    }
+    source.splice(move.from.index, 1);
   }
-  const [item] = source.splice(move.from.index, 1);
   if (move.to) {
     let target = next.get(move.to.listId);
     if (!target) {
       target = [];
       next.set(move.to.listId, target);
     }
-    target.splice(move.to.index, 0, item!);
+    target.splice(move.to.index, 0, move.item);
   }
   return next;
 }
@@ -106,16 +110,18 @@ function applyListsMove<
   for (const key in lists) {
     next[key] = [...lists[key]!] as Lists[typeof key][number][];
   }
-  const source = next[move.from.listId as keyof Lists];
-  if (!source) {
-    return next;
+  if (move.from) {
+    const source = next[move.from.listId as keyof Lists];
+    if (!source) {
+      return next;
+    }
+    source.splice(move.from.index, 1);
   }
-  const [item] = source.splice(move.from.index, 1);
   if (move.to) {
     const targetId = move.to.listId as keyof Lists;
     const target =
       next[targetId] ?? ([] as unknown as Lists[typeof targetId][number][]);
-    target.splice(move.to.index, 0, item!);
+    target.splice(move.to.index, 0, move.item);
     next[targetId] = target;
   }
   return next;
@@ -231,7 +237,7 @@ describe('sortable (single list)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const moves: Array<{
       id: string;
-      from: { listId: string; index: number };
+      from?: { listId: string; index: number };
       to?: { listId: string; index: number };
     }> = [];
     const dnd = createDnd({
@@ -250,12 +256,7 @@ describe('sortable (single list)', () => {
             from: move.from,
             to: move.to,
           });
-          const next = [...items];
-          const [item] = next.splice(move.from.index, 1);
-          if (move.to) {
-            next.splice(move.to.index, 0, item!);
-          }
-          items = next;
+          items = applyItemMove(items, move);
         },
       })
     );
@@ -2119,6 +2120,176 @@ describe('sortable (live: false)', () => {
   });
 });
 
+describe('sortable (foreign drops)', () => {
+  it('reports a dropped foreign payload as an insertion through onMove', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const externalItem: Item = { id: 'x', tag: 'external' };
+    const moves: SortableMove<Item, string>[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onMove: (move) => {
+          moves.push(move);
+          items = applyItemMove(items, move);
+        },
+      })
+    );
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+    const externalDraggable = createDraggable(dnd, {
+      id: externalItem.id,
+      data: () => externalItem,
+    });
+    const externalEl = box(
+      document.body,
+      'position:absolute;left:0;top:200px;width:100px;height:50px;'
+    );
+    cleanups.push(externalEl.detach);
+    cleanups.push(
+      drag(externalDraggable)(externalEl.el) as unknown as () => void
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: externalItem.id,
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    // Foreign payloads are reported on release, not as live previews.
+    moveDrag(dnd, 1, { x: 10, y: 70 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
+    expect(moves).toEqual([]);
+    expect(ids(items)).toEqual(['a', 'b', 'c']);
+
+    stopDrag(dnd, 1);
+    expect(moves).toEqual([
+      {
+        item: externalItem,
+        to: { listId: '', index: 1 },
+      },
+    ]);
+    expect(Object.hasOwn(moves[0]!, 'from')).toBe(false);
+    expect(ids(items)).toEqual(['a', 'x', 'b', 'c']);
+
+    for (const cleanup of cleanups) cleanup();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('inserts a foreign payload into a list container with its resolved position', () => {
+    interface Columns {
+      left: Item[];
+      right: Item[];
+    }
+    let lists: Columns = {
+      left: [{ id: 'a' }],
+      right: [{ id: 'b' }],
+    };
+    const externalItem: Item = { id: 'x', tag: 'external' };
+    const moves: SortableMove<Item, 'left' | 'right'>[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => asListsMap(lists),
+        onMove: (move) => {
+          moves.push(move);
+          const next: Columns = {
+            left: [...lists.left],
+            right: [...lists.right],
+          };
+          if (move.from) {
+            next[move.from.listId].splice(move.from.index, 1);
+          }
+          if (move.to) {
+            next[move.to.listId].splice(move.to.index, 0, move.item);
+          }
+          lists = next;
+        },
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    for (const [listId, items] of Object.entries(lists) as [
+      keyof Columns,
+      Item[],
+    ][]) {
+      const x = listId === 'left' ? 0 : 200;
+      const container = box(
+        document.body,
+        `position:absolute;left:${x}px;top:0;width:120px;height:200px;`
+      );
+      cleanups.push(container.detach);
+      cleanups.push(
+        drop(sortable.list(listId))(container.el) as unknown as () => void
+      );
+      cleanups.push(
+        ...attachItems(
+          container.el,
+          sortable,
+          items,
+          (i) =>
+            `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+        )
+      );
+    }
+    const externalDraggable = createDraggable(dnd, {
+      id: externalItem.id,
+      data: () => externalItem,
+    });
+    const externalEl = box(
+      document.body,
+      'position:absolute;left:0;top:250px;width:100px;height:50px;'
+    );
+    cleanups.push(externalEl.detach);
+    cleanups.push(
+      drag(externalDraggable)(externalEl.el) as unknown as () => void
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: externalItem.id,
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 210, y: 100 });
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
+    expect(moves).toEqual([]);
+    stopDrag(dnd, 1);
+
+    expect(moves).toEqual([
+      {
+        item: externalItem,
+        to: { listId: 'right', index: 1 },
+      },
+    ]);
+    expect(Object.hasOwn(moves[0]!, 'from')).toBe(false);
+    expect(ids(lists.left)).toEqual(['a']);
+    expect(ids(lists.right)).toEqual(['b', 'x']);
+
+    for (const cleanup of cleanups) cleanup();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+});
+
 describe('sortable (multi list, transfer then reorder)', () => {
   it('reorders inside the destination list after a cross-list transfer', () => {
     let lists: Record<string, Item[]> = {
@@ -2826,21 +2997,14 @@ describe('sortable (remove on drop out)', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const moves: Array<{
       id: string;
-      from: { listId: string; index: number };
+      from?: { listId: string; index: number };
       to?: { listId: string; index: number };
     }> = [];
     const listOptions = sortableConfig({
       items: () => items,
       onMove: (move) => {
         moves.push({ id: move.item.id, from: move.from, to: move.to });
-        if (move.to) {
-          const next = [...items];
-          const [item] = next.splice(move.from.index, 1);
-          next.splice(move.to.index, 0, item!);
-          items = next;
-        } else {
-          items = items.filter((item) => item.id !== move.item.id);
-        }
+        items = applyItemMove(items, move);
       },
     });
     const dropOut = removeOnDropOut(listOptions);

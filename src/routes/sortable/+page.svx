@@ -23,7 +23,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -57,8 +59,11 @@ fresh options without a manual disposal step.
 pointer or keyboard moves an item. `from` and `to` are `{ listId, index }`
 positions; in single-list mode `listId` is `''`. `to.index` is the item's
 index after removal from its source list, and `to` is omitted when a recipe
-removes the item (such as drop-out). Update your state in the callback; the
-preset re-reads `items()` / `lists()` before every move.
+removes the item (such as drop-out). `from` is omitted when a foreign payload
+is dropped onto the sortable: `item` is the dropped payload and `to` is its
+resolved insertion position. Foreign payloads are reported on release. Update
+your state in the callback; the preset re-reads `items()` / `lists()` before
+every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
@@ -101,7 +106,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -171,8 +178,10 @@ import {
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -213,8 +222,10 @@ const columns: Columns = { backlog: [], done: [] };
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -246,8 +257,10 @@ const isColumn = (value: unknown): value is ColumnDef =>
 const itemConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -258,7 +271,9 @@ const itemConfig = sortableConfig({
 const columnConfig = sortableConfig({
   items: () => columnOrder,
   onMove({ item, from, to }) {
-    columnOrder.splice(from.index, 1);
+    if (from) {
+      columnOrder.splice(from.index, 1);
+    }
     if (to) {
       columnOrder.splice(to.index, 0, item);
     }
@@ -303,7 +318,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -348,8 +365,10 @@ works.
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
