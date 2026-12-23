@@ -180,6 +180,98 @@ function box(
   return { el, detach: () => el.remove() };
 }
 
+function setupNestedBoard(
+  initialItems: Record<string, Item[]> = {
+    left: [{ id: 'a' }, { id: 'b' }],
+    right: [{ id: 'c' }],
+  },
+  itemOptions?: (item: Item) => { disabled?: () => boolean } | undefined
+) {
+  const columns: Item[] = [{ id: 'left' }, { id: 'right' }];
+  let itemsByColumn = initialItems;
+  const itemConfig = sortableConfig({
+    lists: () => asListsMap(itemsByColumn),
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        itemsByColumn = applyListsMove(itemsByColumn, move);
+      },
+    }),
+  });
+  const columnConfig = sortableConfig({
+    items: () => columns,
+    axis: 'x',
+    onEvent: moveBehavior({
+      live: false,
+      onMove: ({ item, from, to }) => {
+        if (from) {
+          columns.splice(from.index, 1);
+        }
+        if (to) {
+          columns.splice(to.index, 0, item);
+        }
+      },
+    }),
+  });
+  const keyboard = sortableKeyboard(itemConfig, columnConfig);
+  const dnd = createDnd({
+    resolveTarget,
+    platform,
+    itemType: itemType<Item>(),
+    plugins: [
+      keyboard.plugin,
+      keyboardSensor({
+        navigation: keyboard.navigation,
+        roving: rovingFocus(),
+      }),
+    ],
+  });
+  const itemSortable = createSortableLists(dnd, itemConfig);
+  const columnSortable = createSortableList(dnd, columnConfig);
+  const cleanups: (() => void)[] = [];
+  const columnElements: Record<string, HTMLElement> = {};
+  const itemElements: Record<string, HTMLElement> = {};
+  columns.forEach((column, columnIndex) => {
+    const { el: columnEl, detach: detachColumn } = box(
+      document.body,
+      `position:absolute;left:${columnIndex * 150}px;top:0;width:120px;height:200px;`
+    );
+    columnElements[column.id] = columnEl;
+    cleanups.push(detachColumn);
+    const columnEntities = columnSortable.item(column);
+    cleanups.push(drag(columnEntities.draggable)(columnEl) as () => void);
+    cleanups.push(drop(columnEntities.droppable)(columnEl) as () => void);
+    itemsByColumn[column.id]!.forEach((item, itemIndex) => {
+      const { el: itemEl, detach: detachItem } = box(
+        columnEl,
+        `position:absolute;left:0;top:${itemIndex * 60}px;width:100px;height:50px;`
+      );
+      itemElements[item.id] = itemEl;
+      cleanups.push(detachItem);
+      const entities = itemSortable.item(item, itemOptions?.(item));
+      cleanups.push(drag(entities.draggable)(itemEl) as () => void);
+      cleanups.push(drop(entities.droppable)(itemEl) as () => void);
+    });
+  });
+  return {
+    dnd,
+    columns,
+    get itemsByColumn() {
+      return itemsByColumn;
+    },
+    columnElements,
+    itemElements,
+    dispose() {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      itemSortable[Symbol.dispose]();
+      columnSortable[Symbol.dispose]();
+      dnd[Symbol.dispose]();
+      document.body.replaceChildren();
+    },
+  };
+}
+
 describe('sortable (single list)', () => {
   it('reorders live by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -853,6 +945,173 @@ describe('sortable keyboard navigation', () => {
     sortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
+  });
+
+  it('keeps idle roving focus and tab stops within the focused nested group', async () => {
+    const board = setupNestedBoard();
+    const items = board.itemElements;
+    const columns = board.columnElements;
+
+    // One tab stop per group starts on the first item/column.
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('-1');
+    expect(items['c']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+
+    items['a']!.focus();
+    fireKey(items['a']!, 'ArrowDown');
+    expect(document.activeElement).toBe(items['b']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('-1');
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(items['c']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+
+    // The last item consumes ArrowDown at its boundary instead of handing
+    // focus to the next column section.
+    fireKey(items['b']!, 'ArrowDown');
+    expect(document.activeElement).toBe(items['b']);
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+
+    fireKey(items['b']!, 'Home');
+    expect(document.activeElement).toBe(items['a']);
+    fireKey(items['a']!, 'End');
+    expect(document.activeElement).toBe(items['b']);
+    fireKey(items['b']!, 'ArrowUp');
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('-1');
+
+    // Idle roving on a column section moves between columns only and leaves
+    // the item groups' tab stops untouched.
+    columns['left']!.focus();
+    fireKey(columns['left']!, 'ArrowRight');
+    expect(document.activeElement).toBe(columns['right']);
+    expect(columns['left']!.getAttribute('tabindex')).toBe('-1');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('0');
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('-1');
+    expect(items['c']!.getAttribute('tabindex')).toBe('0');
+
+    // Pickup and cancel belong to the focused item and keep its roving stop.
+    items['a']!.focus();
+    fireKey(items['a']!, ' ');
+    expect(status(board.dnd)).toBe('dragging');
+    expect(operation(board.dnd)?.sourceId).toBe('a');
+    fireKey(items['a']!, 'Escape');
+    expect(status(board.dnd)).toBe('idle');
+    expect(operation(board.dnd)).toBeUndefined();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+
+    board.dispose();
+  });
+
+  it('moves roving tab stops with keyboard-dragged items between columns and restores them on cancel', async () => {
+    const board = setupNestedBoard();
+    const items = board.itemElements;
+    const columns = board.columnElements;
+
+    items['a']!.focus();
+    fireKey(items['a']!, ' ');
+    fireKey(items['a']!, 'ArrowRight');
+    expect(ids(board.itemsByColumn['left'] ?? [])).toEqual(['b']);
+    expect(ids(board.itemsByColumn['right'] ?? [])).toEqual(['a', 'c']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(items['c']!.getAttribute('tabindex')).toBe('-1');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+
+    // Reordering inside the destination list keeps the moved item's stop.
+    fireKey(items['a']!, 'ArrowDown');
+    expect(ids(board.itemsByColumn['right'] ?? [])).toEqual(['c', 'a']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['c']!.getAttribute('tabindex')).toBe('-1');
+
+    fireKey(items['a']!, ' ');
+    expect(status(board.dnd)).toBe('idle');
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(items['c']!.getAttribute('tabindex')).toBe('-1');
+
+    // Moving to another column transfers the active stop there; cancelling
+    // restores both the original slot and its roving stop.
+    fireKey(items['a']!, ' ');
+    fireKey(items['a']!, 'ArrowLeft');
+    expect(ids(board.itemsByColumn['left'] ?? [])).toEqual(['b', 'a']);
+    expect(ids(board.itemsByColumn['right'] ?? [])).toEqual(['c']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('-1');
+    expect(items['c']!.getAttribute('tabindex')).toBe('0');
+
+    fireKey(items['a']!, 'Escape');
+    expect(status(board.dnd)).toBe('idle');
+    expect(ids(board.itemsByColumn['left'] ?? [])).toEqual(['b']);
+    expect(ids(board.itemsByColumn['right'] ?? [])).toEqual(['c', 'a']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(items['a']);
+    expect(items['a']!.getAttribute('tabindex')).toBe('0');
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(items['c']!.getAttribute('tabindex')).toBe('-1');
+
+    board.dispose();
+  });
+
+  it('keeps focus and pickup on disabled nested items and interactive descendants', () => {
+    const board = setupNestedBoard(
+      {
+        left: [{ id: 'a' }, { id: 'b' }],
+        right: [{ id: 'c' }],
+      },
+      (item) => (item.id === 'b' ? { disabled: () => true } : undefined)
+    );
+    const items = board.itemElements;
+    const columns = board.columnElements;
+
+    // Roving still reaches the disabled item, but the pickup trigger stays
+    // there instead of bubbling up to pick up its column.
+    items['a']!.focus();
+    fireKey(items['a']!, 'ArrowDown');
+    expect(document.activeElement).toBe(items['b']);
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    fireKey(items['b']!, ' ');
+    expect(status(board.dnd)).toBe('idle');
+    expect(operation(board.dnd)).toBeUndefined();
+    expect(document.activeElement).toBe(items['b']);
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+
+    // Keys inside a nested control belong to that control for the item and
+    // every enclosing draggable.
+    const input = document.createElement('input');
+    items['a']!.append(input);
+    input.focus();
+    fireKey(input, 'ArrowDown');
+    expect(document.activeElement).toBe(input);
+    expect(items['b']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['left']!.getAttribute('tabindex')).toBe('0');
+    expect(columns['right']!.getAttribute('tabindex')).toBe('-1');
+    fireKey(input, ' ');
+    expect(status(board.dnd)).toBe('idle');
+    expect(operation(board.dnd)).toBeUndefined();
+    expect(document.activeElement).toBe(input);
+    input.remove();
+
+    board.dispose();
   });
 
   it('forgets a roving group tab stop when the group disappears and reappears', () => {
