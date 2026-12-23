@@ -47,6 +47,7 @@ import {
   snapToGrid,
   type DragModifier,
 } from './helpers/modifiers.js';
+import { createAnnouncer } from './platforms/dom/announcer.js';
 import * as dom from './platforms/dom/core.js';
 import {
   createGhostClonePreparer,
@@ -54,7 +55,11 @@ import {
 } from './platforms/dom/ghost.js';
 import { layoutRectOf } from './platforms/dom/layout.js';
 
-const platform = { ...dom, prepareGhostClone: prepareGhostClone };
+const platform = {
+  ...dom,
+  prepareGhostClone: prepareGhostClone,
+  createAnnouncer,
+};
 type DomPlatform = typeof platform;
 
 import type {

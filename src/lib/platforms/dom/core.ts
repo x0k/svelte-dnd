@@ -11,13 +11,11 @@
 
 import {
   type ActivationGesture,
-  type Announcer,
   type AppendChild,
   type AttributeOf,
   type CapturePointer,
   type CloneElement,
   type Contains,
-  type CreateAnnouncer,
   type ElementFromPoint,
   type ElementsFromPoint,
   type FocusElement,
@@ -534,34 +532,4 @@ export const rootElement: RootElement<Element> = () => document.body;
 /** Removes an element from its tree (ghost capability). */
 export const removeElement: RemoveElement<Element> = (element) => {
   element.remove();
-};
-
-/**
- * Creates a polite live-region announcer: the visually-hidden region is
- * created lazily on first use and removed on `Symbol.dispose`. No-ops
- * outside a DOM environment.
- */
-export const createAnnouncer: CreateAnnouncer = (): Announcer => {
-  let region: HTMLElement | undefined;
-  return {
-    announce(message) {
-      if (typeof document === 'undefined') {
-        return;
-      }
-      region ??= (() => {
-        const el = document.createElement('div');
-        el.setAttribute('aria-live', 'polite');
-        el.setAttribute('aria-atomic', 'true');
-        el.style.cssText =
-          'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
-        document.body.append(el);
-        return el;
-      })();
-      region.textContent = message;
-    },
-    [Symbol.dispose]() {
-      region?.remove();
-      region = undefined;
-    },
-  };
 };

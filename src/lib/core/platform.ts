@@ -279,6 +279,11 @@ export type CloneElement<El> = (element: El) => El;
  * platforms can update their own layout offset.
  */
 export type TranslateElement<El> = (element: El, x: number, y: number) => void;
+/**
+ * Creates a polite live-region announcer. The DOM implementation lives in
+ * `@x0k/svelte-dnd/platforms/dom/announcer`; custom platforms can supply their
+ * own for `keyboardAnnouncements()`.
+ */
 export type CreateAnnouncer = () => Announcer;
 
 export type AppendChild<El> = (parent: El, child: El) => void;

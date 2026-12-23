@@ -25,6 +25,7 @@ import {
   type Draggable,
 } from './core/index.js';
 import { restrictToBounds } from './helpers/modifiers.js';
+import { createAnnouncer } from './platforms/dom/announcer.js';
 import * as dom from './platforms/dom/core.js';
 import { prepareGhostClone } from './platforms/dom/ghost.js';
 import { layoutRectOf } from './platforms/dom/layout.js';
@@ -34,6 +35,7 @@ const platform = {
   ...dom,
   layoutRectOf,
   prepareGhostClone: prepareGhostClone,
+  createAnnouncer,
 };
 import {
   keyboardAnnouncements,

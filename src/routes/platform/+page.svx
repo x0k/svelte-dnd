@@ -37,7 +37,8 @@ const dnd = createDnd({
 The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom/core`.
 Sortable presets require `layoutRectOf`, which is isolated in
 `@x0k/svelte-dnd/platforms/dom/layout`. Optional DOM helpers live in their
-own modules too: `platforms/dom/ghost` for clone preparation and
+own modules too: `platforms/dom/ghost` for clone preparation,
+`platforms/dom/announcer` for keyboard-announcement live regions and
 `platforms/dom/touch` for touch input. The composition above satisfies every
 built-in plugin and preset. Touch drags that cross live reordered lists also
 want the optional touch input helper described below.
@@ -163,6 +164,10 @@ operation names.
 | Sortable presets | `layoutRectOf` |
 
 Conditional entries apply only when that strategy is configured.
+`keyboardAnnouncements()` uses the platform's `textContentOf` and `labelOf` for
+accessible labels; the announcer itself is strategy-owned. The DOM
+implementation is `createAnnouncer` from
+`@x0k/svelte-dnd/platforms/dom/announcer`.
 
 Scheduling and clock reads go through `requestFrame`, `now` and
 `scheduleTimeout` rather than host globals, so a custom platform can supply
@@ -188,8 +193,9 @@ capability to follow the pointer.
 ## Writing a custom platform
 
 Implement the core port and the extra operations your plugins need. The DOM
-adapter in `@x0k/svelte-dnd/platforms/dom/core` is a complete reference; its
-exports are named after the platform operations they implement.
+adapter in `@x0k/svelte-dnd/platforms/dom/core` (together with the optional
+helpers above) is a complete reference; its exports are named after the
+platform operations they implement.
 
 ```ts
 import { createDnd, resolveTarget, type Platform } from '@x0k/svelte-dnd';
