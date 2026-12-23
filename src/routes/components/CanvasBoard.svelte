@@ -29,6 +29,7 @@
   import {
     createSortableLists,
     asListsMap,
+    moveBehavior,
     sortableConfig,
   } from '#lib/sortable/index.js';
 
@@ -133,16 +134,18 @@
     dnd,
     sortableConfig({
       lists: () => asListsMap(columns),
-      onMove({ item, from, to }) {
-        if (from) {
-          const source = columns[from.listId];
-          source.splice(from.index, 1);
-        }
-        if (to) {
-          const target = columns[to.listId];
-          target.splice(to.index, 0, item);
-        }
-      },
+      onEvent: moveBehavior({
+        onMove({ item, from, to }) {
+          if (from) {
+            const source = columns[from.listId];
+            source.splice(from.index, 1);
+          }
+          if (to) {
+            const target = columns[to.listId];
+            target.splice(to.index, 0, item);
+          }
+        },
+      }),
     })
   );
 

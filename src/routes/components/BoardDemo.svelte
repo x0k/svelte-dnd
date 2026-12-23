@@ -5,15 +5,12 @@
 
   import {
     createDnd,
-    currentPointOf,
     drag,
     dragHandle,
     drop,
-    elementOf,
     isDragged,
     isOver,
     itemType,
-    operation,
     resolveTarget,
   } from '#lib/core/index.js';
   import * as domPlatform from '#lib/platforms/dom/core.js';
@@ -39,6 +36,7 @@
     createSortableList,
     createSortableLists,
     asListsMap,
+    moveBehavior,
     sortableConfig,
     sortableKeyboard,
   } from '#lib/sortable/index.js';
@@ -49,6 +47,7 @@
     isColumn,
     isItem,
     type BoardEntity,
+    type ColumnDef,
   } from './board-data.js';
   import ColumnHandle from './ColumnHandle.svelte';
 
@@ -64,20 +63,27 @@
   // Both sortables share one context and accept only their own payload type.
   const itemConfig = sortableConfig({
     lists: () => asListsMap(itemsByColumn),
-    onMove({ item, from, to }) {
-      if (from) {
-        const source = itemsByColumn[from.listId];
-        source.splice(from.index, 1);
-      }
-      if (to) {
-        const target = itemsByColumn[to.listId];
-        target.splice(to.index, 0, item);
-      }
-    },
+    onEvent: moveBehavior({
+      onMove({ item, from, to }) {
+        if (from) {
+          const source = itemsByColumn[from.listId];
+          source.splice(from.index, 1);
+        }
+        if (to) {
+          const target = itemsByColumn[to.listId];
+          target.splice(to.index, 0, item);
+        }
+      },
+    }),
     accepts: isItem,
   });
-  const columnConfig = sortableConfig({
-    items: () => columnOrder,
+  let columnIndicator = $state<{
+    id: string;
+    side: 'before' | 'after';
+  }>();
+  const columnMove = moveBehavior<ColumnDef, ''>({
+    // Columns commit on drop instead of shifting live under the pointer.
+    live: false,
     onMove({ item, from, to }) {
       if (from) {
         columnOrder.splice(from.index, 1);
@@ -86,9 +92,21 @@
         columnOrder.splice(to.index, 0, item);
       }
     },
+  });
+  const columnConfig = sortableConfig({
+    items: () => columnOrder,
+    onEvent(event, context) {
+      columnMove(event, context);
+      const { target, phase, operation } = event;
+      columnIndicator =
+        phase === 'over' &&
+        operation === 'pointer' &&
+        target?.item &&
+        target.edge
+          ? { id: target.item.id, side: target.edge }
+          : undefined;
+    },
     axis: 'x',
-    // Columns commit on drop instead of shifting live under the pointer.
-    live: false,
     accepts: isColumn,
   });
   const keyboard = sortableKeyboard(itemConfig, columnConfig);
@@ -120,19 +138,6 @@
   const itemSortable = createSortableLists(dnd, itemConfig);
   const columnSortable = createSortableList(dnd, columnConfig);
 
-  function indicatorSide(
-    element: Element | undefined
-  ): 'before' | 'after' | undefined {
-    const op = operation(dnd);
-    if (!op || op.kind !== 'pointer' || !element) {
-      return undefined;
-    }
-    const rect = layoutRectOf(element);
-    return currentPointOf(op).x < rect.left + rect.width / 2
-      ? 'before'
-      : 'after';
-  }
-
   onDestroy(() => {
     itemSortable[Symbol.dispose]();
     columnSortable[Symbol.dispose]();
@@ -146,14 +151,6 @@
       {const columnDroppable = $derived(itemSortable.list(column.id))}
       {const columnEntities = $derived(columnSortable.item(column))}
       {const columnDragged = $derived(isDragged(columnEntities.draggable))}
-      {const columnTarget = $derived(
-        !columnDragged && isOver(columnEntities.droppable)
-      )}
-      {const columnIndicator = $derived(
-        columnTarget
-          ? indicatorSide(elementOf(columnEntities.droppable))
-          : undefined
-      )}
       <section
         animate:flip={{ duration: 350, easing: cubicOut }}
         class={[
@@ -168,13 +165,14 @@
         {@attach drag(columnEntities.draggable)}
         {@attach drop(columnEntities.droppable)}
       >
-        {#if columnIndicator}
+        {#if columnIndicator?.id === column.id}
           <span
             class={[
               'column-indicator pointer-events-none absolute inset-y-0 z-10 w-1 rounded-full bg-neutral-800 dark:bg-neutral-200',
-              columnIndicator === 'before' ? '-left-[11px]' : '-right-[11px]',
+              columnIndicator.side === 'before'
+                ? '-left-[11px]'
+                : '-right-[11px]',
             ]}
-            data-side={columnIndicator}
             aria-hidden="true"
           ></span>
         {/if}

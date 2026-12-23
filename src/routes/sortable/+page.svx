@@ -16,20 +16,23 @@ it is exported from `@x0k/svelte-dnd/platforms/dom/layout`; see
 
 ```ts
 import {
+  moveBehavior,
   createSortableList,
   sortableConfig,
 } from '@x0k/svelte-dnd/sortable';
 
 const listConfig = sortableConfig({
   items: () => items,
-  onMove({ item, from, to }) {
-    if (from) {
-      items.splice(from.index, 1);
-    }
-    if (to) {
-      items.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        items.splice(from.index, 1);
+      }
+      if (to) {
+        items.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const sortable = createSortableList(dnd, listConfig);
 ```
@@ -55,15 +58,14 @@ const sortable = createSortableList(dnd, listConfig);
 Rebinding them replaces the item's registrations, so repeated renders pick up
 fresh options without a manual disposal step.
 
-`onMove` receives each individual `{ item, from, to }` operation as the
-pointer or keyboard moves an item. `from` and `to` are `{ listId, index }`
-positions; in single-list mode `listId` is `''`. `to.index` is the item's
-index after removal from its source list, and `to` is omitted when a recipe
-removes the item (such as drop-out). `from` is omitted when a foreign payload
-is dropped onto the sortable: `item` is the dropped payload and `to` is its
-resolved insertion position. Foreign payloads are reported on release. Update
-your state in the callback; the preset re-reads `items()` / `lists()` before
-every move.
+`moveBehavior()` turns raw events into individual `{ item, from, to }` moves.
+`from` and `to` are `{ listId, index }` positions; in single-list mode
+`listId` is `''`. `to.index` is the item's index after removal from its
+source list, and `to` is omitted when it is removed (such as drop-out). `from`
+is omitted when a foreign payload is dropped onto the sortable: `item` is the
+dropped payload and `to` is its resolved insertion position. Foreign payloads
+are reported on release. Update your state in the callback; the preset
+re-reads `items()` / `lists()` before every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
@@ -81,6 +83,36 @@ happens, so add `createTouchInput()` from
 `@x0k/svelte-dnd/platforms/dom/touch` to keep the gesture alive; see
 [Platform]({resolve('/platform')}).
 
+### Insertion gaps
+
+When you render spacing or indicator elements between items, make them
+explicit drop targets with `sortable.gap(listId, index)`. `index` is the
+insertion slot in the currently rendered list (`0..items.length`); the preset
+normalizes it to the post-removal index like any other target. Gaps
+supplement the list container, take priority inside their own element, and
+carry no hovered `item`, so `swapBehavior()` ignores them.
+
+Because a gap is a regular droppable, `isOver(gap)` can style the indicator
+directly without mirroring event targets into component state:
+
+```svelte
+{#each items as item, index (item.id)}
+  {@const gap = sortable.gap('', index)}
+  <div class="gap" {@attach drop(gap)}>
+    <div class:visible={isOver(gap)}></div>
+  </div>
+  {@const entities = sortable.item(item)}
+  <div
+    {@attach drag(entities.draggable)}
+    {@attach drop(entities.droppable)}
+  >
+    {item.label}
+  </div>
+{/each}
+```
+
+The list still handles its remaining empty space and edges by geometry.
+
 ## Options
 
 Create one config with `sortableConfig()` and pass that same object to the
@@ -89,14 +121,84 @@ then have one source of truth instead of being repeated per factory.
 
 <!-- gen:options SortableSingleOptions, SortableMultiOptions, SortableCommonOptions, SortableKeyboardOptions -->
 
+### Behaviors and raw events
+
+The preset only resolves geometry and emits raw `SortableEvent` values to
+`onEvent`. A behavior is any `(event, context) => void` function: pass one
+directly or use a recipe such as `moveBehavior()` or `swapBehavior()`.
+
+Each event carries `dragId`, `phase` (`'start' | 'over' | 'drop' | 'cancel'`),
+`operation` (`'pointer' | 'keyboard'`), and `source`:
+
+- A **list source** `{ kind: 'list', item, position, origin }` describes a
+  payload from one of the configured lists. `position` is its current
+  location and `origin` its location at drag start.
+- A **foreign source** `{ kind: 'foreign', item }` describes a payload dropped
+  in from outside the configured lists.
+
+`target` is present when a hit was resolved:
+`{ listId, index, item?, edge? }`. `index` is already the insertion index
+after removing the dragged item from its source list, so move handlers can
+apply it directly. `item` is the hovered item when the pointer is over an
+item, and is omitted when the hit is on empty list space or an explicit gap.
+`edge` is `'before' | 'after'` for pointer item hits, matching which half of
+the hovered item the preset resolved; it is omitted for list, gap, and
+keyboard targets. Swap handlers use `item`; move handlers only need `listId`
+and `index`; insertion indicators can use `item` and `edge`.
+
+`target` is omitted on `start`, `cancel`, on `over` when no target is hit, on
+pointer drop-out removals, and on keyboard `drop` (keyboard steps apply
+through `over`). `context` exposes `readLists()`.
+
+`moveBehavior({ onMove })` translates events into sequential remove/insert
+moves: live pointer previews, keyboard steps, foreign inserts, targetless
+drop-out removals, and cancel/restores. Pass `live: false` to defer pointer
+previews until drop. `swapBehavior({ onSwap })` swaps the dragged item with
+the hovered item once on pointer drop; hovering does not preview or mutate,
+and dropping on list/gap space does not swap. Keyboard steps swap immediately,
+and canceling a keyboard drag replays earlier steps in reverse:
+
+```ts
+import { swapBehavior, sortableConfig } from '@x0k/svelte-dnd/sortable';
+
+const listConfig = sortableConfig({
+  items: () => items,
+  onEvent: swapBehavior({
+    onSwap({ item, from, target, to }) {
+      const next = [...items];
+      next[from.index] = target;
+      next[to.index] = item;
+      items = next;
+    },
+  }),
+});
+```
+
+For custom interactions—removals, custom drops, nested lists, or extra
+bookkeeping—pass a raw handler directly and update state from the event
+lifecycle. Multiple behaviors can be composed by calling them in order:
+
+```ts
+const move = moveBehavior({ onMove: applyMove });
+
+const listConfig = sortableConfig({
+  items: () => items,
+  onEvent(event, context) {
+    recordEvent(event);
+    move(event, context);
+  },
+});
+```
+
 ### Sticky targets and drop-out
 
 Sticky targets and drop-out are opt-in recipes built on the context's target
-resolver and plugins:
+resolver:
 
 ```ts
 import { createDnd, resolveTarget, itemType } from '@x0k/svelte-dnd';
 import {
+  moveBehavior,
   createSortableList,
   removeOnDropOut,
   sortableConfig,
@@ -105,14 +207,16 @@ import {
 
 const listConfig = sortableConfig({
   items: () => items,
-  onMove({ item, from, to }) {
-    if (from) {
-      items.splice(from.index, 1);
-    }
-    if (to) {
-      items.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        items.splice(from.index, 1);
+      }
+      if (to) {
+        items.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const sticky = stickyTargets(listConfig);
 const dropOut = removeOnDropOut(listConfig);
@@ -121,7 +225,6 @@ const dnd = createDnd({
   platform,
   resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
   itemType: itemType<Item>(),
-  plugins: [dropOut.plugin],
 });
 
 const sortable = createSortableList(dnd, listConfig);
@@ -129,16 +232,19 @@ const sortable = createSortableList(dnd, listConfig);
 
 - **`stickyTargets(config)`** returns `{ resolveTarget }`. The wrapper keeps
   the last sortable target and live preview when the pointer leaves every
-  target; releasing there drops at the last target. With `live: false`, the
-  drop uses the last hovered point. Retention clears if the target becomes
+  target; releasing there drops at the last target. With a non-live behavior
+  (`moveBehavior({ live: false })`), the drop uses the last hovered point.
+  Retention clears if the target becomes
   disabled, detaches, is replaced, disappears from the lists, or rejects the
   drag.
-- **`removeOnDropOut(config)`** returns `{ resolveTarget, plugin }`. The
-  resolver targets the source item when a non-canceled release lands outside
-  every list's measured bounds and the wrapped resolver returns no target; the
-  plugin removes it on drop. Explicit cancel still restores it. The source
-  item's droppable must be attached. While over the drop-out fallback, a live
-  preview reverts to the origin until a real target is hit again.
+- **`removeOnDropOut(config)`** returns `{ resolveTarget }`. The resolver
+  targets the source item when a non-canceled release lands outside every
+  list's measured bounds and the wrapped resolver returns no target. The
+  preset reports that fallback as a targetless raw `drop`, which
+  `moveBehavior()` turns into a removal (`to` is omitted). Explicit cancel
+  still restores the item. The source item's droppable must be attached.
+  While over the drop-out fallback, a live preview reverts to the origin
+  until a real target is hit again.
 
 A wrapped resolver's target always wins. Wrap `removeOnDropOut` closest to the
 base resolver and `stickyTargets` outside it so drop-out beats sticky
@@ -165,11 +271,13 @@ ARIA attributes itself; use `isDisabled(entities.draggable)` and
 ## Multiple lists
 
 Use `createSortableLists` instead of `createSortableList`. In addition to the
-shared item methods, it adds `sortable.list(listId)`, a container droppable
-that covers the list's empty area and the space just past its items.
+shared item and gap methods, it adds `sortable.list(listId)`, a container
+droppable that covers the list's empty area and the space just past its
+items.
 
 ```ts
 import {
+  moveBehavior,
   createSortableLists,
   asListsMap,
   sortableConfig,
@@ -177,16 +285,18 @@ import {
 
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
-  onMove({ item, from, to }) {
-    if (from) {
-      const source = columns[from.listId];
-      source.splice(from.index, 1);
-    }
-    if (to) {
-      const target = columns[to.listId];
-      target.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        const source = columns[from.listId];
+        source.splice(from.index, 1);
+      }
+      if (to) {
+        const target = columns[to.listId];
+        target.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const sortable = createSortableLists(dnd, listConfig);
 
@@ -208,6 +318,7 @@ typed interfaces without a string index signature, wrap it with
 
 ```ts
 import {
+  moveBehavior,
   createSortableLists,
   asListsMap,
   sortableConfig,
@@ -221,16 +332,18 @@ interface Columns {
 const columns: Columns = { backlog: [], done: [] };
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
-  onMove({ item, from, to }) {
-    if (from) {
-      const source = columns[from.listId];
-      source.splice(from.index, 1);
-    }
-    if (to) {
-      const target = columns[to.listId];
-      target.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        const source = columns[from.listId];
+        source.splice(from.index, 1);
+      }
+      if (to) {
+        const target = columns[to.listId];
+        target.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const sortable = createSortableLists(dnd, listConfig);
 ```
@@ -256,28 +369,32 @@ const isColumn = (value: unknown): value is ColumnDef =>
 
 const itemConfig = sortableConfig({
   lists: () => asListsMap(columns),
-  onMove({ item, from, to }) {
-    if (from) {
-      const source = columns[from.listId];
-      source.splice(from.index, 1);
-    }
-    if (to) {
-      const target = columns[to.listId];
-      target.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        const source = columns[from.listId];
+        source.splice(from.index, 1);
+      }
+      if (to) {
+        const target = columns[to.listId];
+        target.splice(to.index, 0, item);
+      }
+    },
+  }),
   accepts: isItem,
 });
 const columnConfig = sortableConfig({
   items: () => columnOrder,
-  onMove({ item, from, to }) {
-    if (from) {
-      columnOrder.splice(from.index, 1);
-    }
-    if (to) {
-      columnOrder.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        columnOrder.splice(from.index, 1);
+      }
+      if (to) {
+        columnOrder.splice(to.index, 0, item);
+      }
+    },
+  }),
   axis: 'x',
   accepts: isColumn,
 });
@@ -310,6 +427,7 @@ import {
   rovingFocus,
 } from '@x0k/svelte-dnd/plugins/keyboard-sensor';
 import {
+  moveBehavior,
   createSortableList,
   sortableConfig,
   sortableKeyboard,
@@ -317,14 +435,16 @@ import {
 
 const listConfig = sortableConfig({
   items: () => items,
-  onMove({ item, from, to }) {
-    if (from) {
-      items.splice(from.index, 1);
-    }
-    if (to) {
-      items.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        items.splice(from.index, 1);
+      }
+      if (to) {
+        items.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const keyboard = sortableKeyboard(listConfig);
 const dnd = createDnd({
@@ -364,16 +484,18 @@ works.
 ```ts
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
-  onMove({ item, from, to }) {
-    if (from) {
-      const source = columns[from.listId];
-      source.splice(from.index, 1);
-    }
-    if (to) {
-      const target = columns[to.listId];
-      target.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        const source = columns[from.listId];
+        source.splice(from.index, 1);
+      }
+      if (to) {
+        const target = columns[to.listId];
+        target.splice(to.index, 0, item);
+      }
+    },
+  }),
   disabled: (listId) => listId === 'done',
 });
 const keyboard = sortableKeyboard(listConfig);

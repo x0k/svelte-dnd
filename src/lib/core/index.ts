@@ -69,6 +69,7 @@ export type {
   EntityAttachment,
 } from './entities.js';
 export type {
+  CancelReason,
   DragKind,
   DragOperation,
   PointerId,

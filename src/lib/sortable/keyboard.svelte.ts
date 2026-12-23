@@ -9,6 +9,7 @@ import {
   type Unsubscribe,
 } from '../core/index.js';
 import { midpoint, type Rect } from '../helpers/collision.js';
+import type { Identified } from '../helpers/list.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
@@ -22,6 +23,8 @@ import {
   sortableConfigState,
   type SortableConfig,
   type SortableConfigState,
+  type SortablePosition,
+  type SortableTarget,
 } from './state.js';
 
 /** Generic sortable keyboard plugin type (see `DndPlugin`). */
@@ -210,15 +213,21 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     });
   }
 
+  interface KeyboardDrag {
+    sourceId: string;
+    dragId: PropertyKey;
+    origin: SortablePosition<string>;
+    token: number;
+    moveTo: (point: { x: number; y: number }) => void;
+  }
+
   function moveKeyboardItem(
-    draggedId: string,
+    drag: KeyboardDrag,
     targetListId: string,
-    targetIndex: number,
-    token: number,
-    moveTo: (point: { x: number; y: number }) => void
+    targetIndex: number
   ): boolean {
     const lists = state.readLists();
-    const located = locateItem(draggedId, lists);
+    const located = locateItem(drag.sourceId, lists);
     if (!located) {
       return false;
     }
@@ -227,28 +236,32 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     if (!targetItems) {
       return false;
     }
-    if (sourceListId === targetListId) {
-      const index = Math.max(
-        0,
-        Math.min(targetIndex, Math.max(0, targetItems.length - 1))
-      );
-      if (index === located.index) {
-        return false;
-      }
-      state.writeMove({
-        item: draggedItem,
-        from: { listId: sourceListId, index: located.index },
-        to: { listId: targetListId, index },
-      });
-    } else {
-      const index = Math.max(0, Math.min(targetIndex, targetItems.length));
-      state.writeMove({
-        item: draggedItem,
-        from: { listId: sourceListId, index: located.index },
-        to: { listId: targetListId, index },
-      });
+    const sameList = sourceListId === targetListId;
+    const index = sameList
+      ? Math.max(0, Math.min(targetIndex, targetItems.length - 1))
+      : Math.max(0, Math.min(targetIndex, targetItems.length));
+    if (sameList && index === located.index) {
+      return false;
     }
-    syncKeyboardTarget(targetListId, draggedId, token, moveTo);
+    const targetItem = targetItems[index];
+    const target: SortableTarget<Identified<string>, string> = {
+      listId: targetListId,
+      index,
+      ...(targetItem ? { item: targetItem } : {}),
+    };
+    state.emit({
+      dragId: drag.dragId,
+      phase: 'over',
+      operation: 'keyboard',
+      source: {
+        kind: 'list',
+        item: draggedItem,
+        position: { listId: sourceListId, index: located.index },
+        origin: { ...drag.origin },
+      },
+      target,
+    });
+    syncKeyboardTarget(targetListId, drag.sourceId, drag.token, drag.moveTo);
     return true;
   }
 
@@ -276,11 +289,19 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       op: KeyboardNavigationOperation
     ): KeyboardNavigationHandle | undefined {
       const lists = state.readLists();
-      if (!locateItem(op.sourceId, lists)) {
+      const initial = locateItem(op.sourceId, lists);
+      if (!initial) {
         return undefined;
       }
       const token = ++nextDragToken;
       activeDragToken = token;
+      const drag: KeyboardDrag = {
+        sourceId: op.sourceId,
+        dragId: op.pointerId,
+        origin: { listId: initial.listId, index: initial.index },
+        token,
+        moveTo: op.moveTo,
+      };
       let finished = false;
       const finish = () => {
         if (finished) {
@@ -309,37 +330,19 @@ function createNavigation<Data, Plat extends AnyPlatform>(
           const crossPrev = currentAxis === 'y' ? 'ArrowLeft' : 'ArrowUp';
           const crossNext = currentAxis === 'y' ? 'ArrowRight' : 'ArrowDown';
           if (key === withinPrev) {
-            moveKeyboardItem(
-              op.sourceId,
-              current.listId,
-              current.index - 1,
-              token,
-              op.moveTo
-            );
+            moveKeyboardItem(drag, current.listId, current.index - 1);
             return true;
           }
           if (key === withinNext) {
-            moveKeyboardItem(
-              op.sourceId,
-              current.listId,
-              current.index + 1,
-              token,
-              op.moveTo
-            );
+            moveKeyboardItem(drag, current.listId, current.index + 1);
             return true;
           }
           if (key === 'Home') {
-            moveKeyboardItem(op.sourceId, current.listId, 0, token, op.moveTo);
+            moveKeyboardItem(drag, current.listId, 0);
             return true;
           }
           if (key === 'End') {
-            moveKeyboardItem(
-              op.sourceId,
-              current.listId,
-              items.length - 1,
-              token,
-              op.moveTo
-            );
+            moveKeyboardItem(drag, current.listId, items.length - 1);
             return true;
           }
           if (key === crossPrev || key === crossNext) {
@@ -352,11 +355,9 @@ function createNavigation<Data, Plat extends AnyPlatform>(
               const targetItems = currentLists.get(targetListId);
               if (targetItems) {
                 moveKeyboardItem(
-                  op.sourceId,
+                  drag,
                   targetListId,
-                  Math.min(current.index, targetItems.length),
-                  token,
-                  op.moveTo
+                  Math.min(current.index, targetItems.length)
                 );
               }
             }

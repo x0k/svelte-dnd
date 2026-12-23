@@ -1,3 +1,4 @@
+import type { PointerId } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
 import { SINGLE_LIST } from './ids.js';
 import type { SortableListsMap } from './lists.js';
@@ -8,11 +9,73 @@ export interface SortablePosition<ListId extends string> {
   index: number;
 }
 
+/** Input that produced a sortable event. */
+export type SortableOperation = 'pointer' | 'keyboard';
+
+/** Lifecycle phase of a sortable interaction. */
+export type SortablePhase = 'start' | 'over' | 'drop' | 'cancel';
+
+/** The dragged payload when it belongs to one of the configured lists. */
+export interface SortableListSource<Item, ListId extends string> {
+  kind: 'list';
+  /** Live dragged payload. */
+  item: Item;
+  /** Current location; updated as live behavior mutates the lists. */
+  position: SortablePosition<ListId>;
+  /** Location at drag start. */
+  origin: SortablePosition<ListId>;
+}
+
+/** The dragged payload when it comes from outside the configured lists. */
+export interface SortableForeignSource<Item> {
+  kind: 'foreign';
+  item: Item;
+}
+
+/** Where the dragged payload came from. */
+export type SortableSource<Item, ListId extends string> =
+  | SortableListSource<Item, ListId>
+  | SortableForeignSource<Item>;
+
+/** Which half of a hovered item a pointer is over. */
+export type SortableEdge = 'before' | 'after';
+
 /**
- * A single reorder operation reported by a sortable recipe. `from` is
- * omitted when the item is inserted from outside the configured lists (for
- * example a foreign drag payload dropped onto them); `to` is omitted when
- * the item is removed (for example by a drop-out recipe). The target index
+ * A destination resolved by the sortable preset's geometry. `index` is
+ * already the insertion index after removing the dragged item from its
+ * source list, so a move can apply it without edge or slot correction.
+ */
+export interface SortableTarget<Item, ListId extends string> {
+  listId: ListId;
+  /** Insertion index after removing the dragged item (if it is in a list). */
+  index: number;
+  /** The hovered item when the hit is on an item rather than list space. */
+  item?: Item;
+  /**
+   * Which half of the hovered item a pointer hit. Present for pointer item
+   * hits alongside `item`; omitted for list, gap, and keyboard targets.
+   */
+  edge?: SortableEdge;
+}
+
+/**
+ * Raw sortable interaction event emitted by the preset before any behavior
+ * runs. `target` is omitted on `start` and `cancel`, on `over` when no
+ * target is hit, on keyboard `drop`, and on pointer drop-out removals.
+ */
+export interface SortableEvent<Item, ListId extends string> {
+  /** Correlates `start`/`over`/`drop`/`cancel` events of one drag. */
+  dragId: PointerId;
+  phase: SortablePhase;
+  operation: SortableOperation;
+  source: SortableSource<Item, ListId>;
+  target?: SortableTarget<Item, ListId>;
+}
+
+/**
+ * A single reorder operation produced by the `moveBehavior()` recipe.
+ * `from` is omitted when inserting an item from outside the configured
+ * lists; `to` is omitted when removing the item (drop-out). The target index
  * is the item's index after it has been removed from its source list.
  */
 export interface SortableMove<Item, ListId extends string> {
@@ -23,17 +86,50 @@ export interface SortableMove<Item, ListId extends string> {
   to?: SortablePosition<ListId>;
 }
 
-export interface SortableSingleOptions<Item> {
-  /** Single-list mode: the current items, read on every move. */
-  items: () => readonly Item[];
-  /**
-   * Called with each individual move on every (live) reorder or foreign drop.
-   * Apply it to your model or replace the list yourself. The target index is
-   * the item's index after it has been removed from its source list. `from`
-   * is omitted when inserting an item from outside the configured lists.
-   */
-  onMove: (move: SortableMove<Item, ''>) => void;
+/**
+ * A single swap operation produced by the `swapBehavior()` recipe. `item`
+ * currently sits at `from` and `target` sits at `to`; swapping them places
+ * `item` at `to` and `target` at `from`. The operation may span two lists.
+ */
+export interface SortableSwap<Item, ListId extends string> {
+  /** The dragged item. */
+  item: Item;
+  /** The dragged item's current position. */
+  from: SortablePosition<ListId>;
+  /** The item it swaps places with. */
+  target: Item;
+  /** The target item's current position. */
+  to: SortablePosition<ListId>;
 }
+
+/** Runtime information available to every sortable behavior. */
+export interface SortableBehaviorContext<
+  Item extends Identified<string>,
+  ListId extends string,
+> {
+  /** Reads the live list state, e.g. to resolve or restore previews. */
+  readLists(): SortableListsMap<Item, ListId>;
+}
+
+/**
+ * A sortable behavior consumes the raw event stream. Pass a custom function
+ * or the result of `moveBehavior()` / `swapBehavior()` as `onEvent` in
+ * `sortableConfig()`.
+ */
+export type SortableBehavior<
+  Item extends Identified<string>,
+  ListId extends string,
+> = (
+  event: SortableEvent<Item, ListId>,
+  context: SortableBehaviorContext<Item, ListId>
+) => void;
+
+export type SortableSingleOptions<Item extends Identified<string>> = {
+  /** Single-list mode: the current items, read on every behavior event. */
+  items: () => readonly Item[];
+  /** Raw event handler or a behavior recipe built on top of raw events. */
+  onEvent?: SortableBehavior<Item, ''>;
+};
 
 /** The item type carried by a lists map (see `SortableMultiOptions`). */
 export type ItemOfLists<
@@ -49,38 +145,21 @@ export type ListIdOfLists<
   ? ListId
   : string;
 
-export interface SortableMultiOptions<
+export type SortableMultiOptions<
   Lists extends SortableListsMap<Identified<string>, string>,
-> {
+> = {
   /**
    * Multi-list mode: map-like list state (`get()` and `keys()`), read on every
-   * move. Use `asListsMap()` to adapt record-shaped state.
+   * behavior event. Use `asListsMap()` to adapt record-shaped state.
    */
   lists: () => Lists;
-  /**
-   * Called with each individual move on every (live) reorder or foreign drop.
-   * Apply it to your model or replace the lists yourself. The target index
-   * is the item's index after it has been removed from its source list.
-   * `from` is omitted when inserting an item from outside the configured
-   * lists.
-   */
-  onMove: (
-    move: SortableMove<ItemOfLists<Lists>, ListIdOfLists<Lists>>
-  ) => void;
-}
+  /** Raw event handler or a behavior recipe built on top of raw events. */
+  onEvent?: SortableBehavior<ItemOfLists<Lists>, ListIdOfLists<Lists>>;
+};
 
 export interface SortableCommonOptions {
   /** Scroll axis of the lists. @default 'y' */
   axis?: 'x' | 'y';
-  /**
-   * Reorder live while dragging (default) or only at drop. Live, the
-   * preview reverts the dragged item to its origin when a pointer move
-   * leaves every droppable; scroll or layout changes under a stationary
-   * pointer keep the preview until the pointer moves or another target is
-   * hit. A cancel restores only the canceled drag's item, preserving other
-   * concurrent reorders. @default true
-   */
-  live?: boolean;
   /**
    * Restricts which drag sources may target this sortable's items and lists.
    * Receives the source's live payload; return `true` to accept it. Defaults
@@ -115,63 +194,60 @@ declare const SORTABLE_LIST_ID_BRAND: unique symbol;
  * to the sortable preset and every opt-in sortable recipe so list state and
  * shared options (such as `axis`) have a single source of truth.
  */
-export interface SortableConfigBase {
-  /** @internal Brands configs created by `sortableConfig()`. */
-  readonly [SORTABLE_CONFIG_BRAND]: true;
+export interface SortableConfigBase<Item extends Identified<string>> {
+  /**
+   * @internal Brands configs created by `sortableConfig()` and preserves the
+   * inferred item type (invariant).
+   */
+  readonly [SORTABLE_CONFIG_BRAND]: (item: Item) => Item;
   /** Which factory mode created this config. */
   readonly kind: 'single' | 'multi';
   /** Current list layout axis, read reactively. */
   readonly axis: 'x' | 'y';
-  /** Whether pointer reorders are live, read reactively. */
-  readonly live: boolean;
   /** Whether the source payload is accepted as a drop target. */
   accepts(data: unknown): boolean;
 }
 
-export interface SortableSingleConfig extends SortableConfigBase {
+export interface SortableSingleConfig<
+  Item extends Identified<string>,
+> extends SortableConfigBase<Item> {
   readonly kind: 'single';
 }
 
 export interface SortableMultiConfig<
+  Item extends Identified<string>,
   ListId extends string,
-> extends SortableConfigBase {
+> extends SortableConfigBase<Item> {
   readonly kind: 'multi';
   /** @internal Preserves the inferred list id type. */
   readonly [SORTABLE_LIST_ID_BRAND]?: ListId;
 }
 
-export type SortableConfig = SortableSingleConfig | SortableMultiConfig<string>;
+// Recipes accept configs for any item type.
+export type SortableConfig =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  | SortableSingleConfig<any>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  | SortableMultiConfig<any, string>;
 
 export interface SortableConfigState {
   readLists(): SortableListsMap<Identified<string>, string>;
-  writeMove(move: SortableMove<Identified<string>, string>): void;
+  /** Emits a raw event to the configured behavior. */
+  emit(event: SortableEvent<Identified<string>, string>): void;
   isDisabledForList(listId: string): boolean;
   /** Whether an explicit `accepts` predicate is configured. */
   hasAccepts(): boolean;
 }
 
-type SortableSingleConfigRuntime = Omit<
-  SortableSingleConfig,
-  typeof SORTABLE_CONFIG_BRAND
-> &
-  SortableConfigState;
-type SortableMultiConfigRuntime = Omit<
-  SortableMultiConfig<string>,
+type SortableConfigRuntime = Omit<
+  SortableConfigBase<Identified<string>>,
   typeof SORTABLE_CONFIG_BRAND
 > &
   SortableConfigState;
 
-/** Type-only brand cast, mirroring the opaque-record accessors in core. */
-function asSortableConfig<Config extends SortableConfig>(
-  config: Omit<Config, typeof SORTABLE_CONFIG_BRAND> & SortableConfigState
-): Config {
-  return config as unknown as Config;
-}
-
+type ErasedBehavior = SortableBehavior<Identified<string>, string>;
 type ErasedSortableBaseOptions = SortableCommonOptions &
-  SortableKeyboardOptions<never> & {
-    onMove: (move: SortableMove<never, never>) => void;
-  };
+  SortableKeyboardOptions<never> & { onEvent?: ErasedBehavior };
 type ErasedSortableRecipeOptions =
   | (ErasedSortableBaseOptions & {
       items: () => readonly Identified<string>[];
@@ -184,65 +260,57 @@ const acceptAll = () => true;
 
 /**
  * Creates the shared list configuration for a sortable preset and its
- * recipes. Single-list configs pass `items`; multi-list configs pass
- * `lists`. Both receive each reorder through `onMove`. `axis` applies to
- * pointer placement and keyboard navigation; `live` affects pointer drags
- * and `disabled` disables keyboard pickup per list.
+ * recipes. Single-list configs pass `items`; multi-list configs pass `lists`.
+ * Pass a raw `onEvent` behavior, or a recipe built on raw events such as
+ * `moveBehavior()` or `swapBehavior()`. `axis` applies to pointer placement
+ * and keyboard navigation; `disabled` disables keyboard pickup per list.
  */
 export function sortableConfig<Item extends Identified<string>>(
   options: SortableSingleOptions<Item> & SortableConfigOptions<''>
-): SortableSingleConfig;
+): SortableSingleConfig<Item>;
 export function sortableConfig<
   Lists extends SortableListsMap<Identified<string>, string>,
 >(
   options: SortableMultiOptions<Lists> &
     SortableConfigOptions<ListIdOfLists<Lists>>
-): SortableMultiConfig<ListIdOfLists<Lists>>;
-export function sortableConfig(
-  options: ErasedSortableRecipeOptions
-): SortableConfig {
-  const onMove = options.onMove as (
-    move: SortableMove<Identified<string>, string>
-  ) => void;
-  const disabled = options.disabled as
-    | ((listId: string) => boolean)
-    | undefined;
-  if ('items' in options) {
-    const singleLists: SortableListsMap<Identified<string>, ''> = {
-      get: (listId) => (listId === SINGLE_LIST ? options.items() : undefined),
-      keys: () => [SINGLE_LIST],
-    };
-    const config: SortableSingleConfigRuntime = {
-      kind: 'single',
-      get axis() {
-        return options.axis ?? 'y';
-      },
-      get live() {
-        return options.live ?? true;
-      },
-      accepts: (data) => (options.accepts ?? acceptAll)(data),
-      hasAccepts: () => options.accepts !== undefined,
-      readLists: () => singleLists,
-      writeMove: (move) => onMove(move),
-      isDisabledForList: (listId) => disabled?.(listId) ?? false,
-    };
-    return asSortableConfig<SortableSingleConfig>(config);
-  }
-  const config: SortableMultiConfigRuntime = {
-    kind: 'multi',
+): SortableMultiConfig<ItemOfLists<Lists>, ListIdOfLists<Lists>>;
+export function sortableConfig(options: unknown): SortableConfig {
+  const opts = options as ErasedSortableRecipeOptions;
+  const onEvent = opts.onEvent;
+  const disabled = opts.disabled as ((listId: string) => boolean) | undefined;
+  const singleLists: SortableListsMap<Identified<string>, ''> | undefined =
+    'items' in opts
+      ? {
+          get: (listId) => (listId === SINGLE_LIST ? opts.items() : undefined),
+          keys: () => [SINGLE_LIST],
+        }
+      : undefined;
+  const readLists: () => SortableListsMap<Identified<string>, string> =
+    singleLists
+      ? () => singleLists
+      : () =>
+          (
+            opts as Extract<ErasedSortableRecipeOptions, { lists: unknown }>
+          ).lists();
+  const context: SortableBehaviorContext<Identified<string>, string> = {
+    readLists: () => readLists(),
+  };
+  const emit = (event: SortableEvent<Identified<string>, string>): void => {
+    onEvent?.(event, context);
+  };
+  const config: SortableConfigRuntime = {
+    kind: singleLists ? 'single' : 'multi',
     get axis() {
-      return options.axis ?? 'y';
+      return opts.axis ?? 'y';
     },
-    get live() {
-      return options.live ?? true;
-    },
-    accepts: (data) => (options.accepts ?? acceptAll)(data),
-    hasAccepts: () => options.accepts !== undefined,
-    readLists: () => options.lists(),
-    writeMove: (move) => onMove(move),
+    accepts: (data) => (opts.accepts ?? acceptAll)(data),
+    hasAccepts: () => opts.accepts !== undefined,
+    readLists,
+    emit,
     isDisabledForList: (listId) => disabled?.(listId) ?? false,
   };
-  return asSortableConfig<SortableMultiConfig<string>>(config);
+  // The brand is type-only; the runtime config carries the full state.
+  return config as unknown as SortableConfig;
 }
 
 /** Internal state accessor for recipes and the sortable preset. */
