@@ -10,23 +10,36 @@ export {
   sortableConfig,
   type ItemOfLists,
   type ListIdOfLists,
+  type SortableBehavior,
+  type SortableBehaviorContext,
   type SortableCommonOptions,
   type SortableConfig,
   type SortableConfigOptions,
+  type SortableEdge,
+  type SortableEvent,
+  type SortableForeignSource,
   type SortableKeyboardOptions,
+  type SortableListSource,
   type SortableMove,
   type SortableMultiConfig,
   type SortableMultiOptions,
+  type SortableOperation,
+  type SortablePhase,
   type SortablePosition,
   type SortableSingleConfig,
   type SortableSingleOptions,
+  type SortableSource,
+  type SortableSwap,
+  type SortableTarget,
 } from './state.js';
-export { asListsMap, type SortableListsMap } from './lists.js';
 export {
-  removeOnDropOut,
-  type DropOutPlugin,
-  type DropOutRecipe,
-} from './drop-out.js';
+  moveBehavior,
+  swapBehavior,
+  type MoveBehaviorOptions,
+  type SwapBehaviorOptions,
+} from './behavior.js';
+export { asListsMap, type SortableListsMap } from './lists.js';
+export { removeOnDropOut, type DropOutRecipe } from './drop-out.js';
 export { stickyTargets, type StickyRecipe } from './sticky.js';
 export {
   sortableKeyboard,

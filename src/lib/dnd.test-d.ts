@@ -68,17 +68,26 @@ import {
   createSortableList,
   createSortableLists,
   asListsMap,
+  moveBehavior,
   removeOnDropOut,
   sortableConfig,
   sortableKeyboard,
   stickyTargets,
+  swapBehavior,
   type DropOutRecipe,
+  type SortableBehavior,
+  type SortableBehaviorContext,
+  type SortableEdge,
+  type SortableEvent,
   type SortableKeyboard,
   type SortableListsMap,
   type SortableMove,
   type SortableMultiConfig,
   type SortablePosition,
   type SortableSingleConfig,
+  type SortableSource,
+  type SortableSwap,
+  type SortableTarget,
   type StickyRecipe,
 } from './sortable/index.js';
 
@@ -351,24 +360,75 @@ test('createDnd type inference', () => {
   const inferredItems: Item[] = [];
   const keyboardListConfig = sortableConfig({
     items: () => inferredItems,
-    onMove: (move) => {
-      expectTypeOf(move).toEqualTypeOf<SortableMove<Item, ''>>();
-      expectTypeOf(move.item).toEqualTypeOf<Item>();
-      expectTypeOf(move.from).toEqualTypeOf<SortablePosition<''> | undefined>();
-      expectTypeOf(move.to).toEqualTypeOf<SortablePosition<''> | undefined>();
-    },
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        expectTypeOf(move).toEqualTypeOf<SortableMove<Item, ''>>();
+        expectTypeOf(move.item).toEqualTypeOf<Item>();
+        expectTypeOf(move.from).toEqualTypeOf<
+          SortablePosition<''> | undefined
+        >();
+        expectTypeOf(move.to).toEqualTypeOf<SortablePosition<''> | undefined>();
+      },
+    }),
     axis: 'y',
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<''>();
       return listId === '';
     },
   });
-  expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig>();
+  expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig<Item>>();
+  // Raw behaviors receive the typed event lifecycle and can be composed
+  // with recipes or used directly.
+  const rawBehavior: SortableBehavior<Item, ''> = (event, context) => {
+    expectTypeOf(event).toEqualTypeOf<SortableEvent<Item, ''>>();
+    expectTypeOf(context).toEqualTypeOf<SortableBehaviorContext<Item, ''>>();
+    expectTypeOf(event.source).toEqualTypeOf<SortableSource<Item, ''>>();
+    expectTypeOf(event.target).toEqualTypeOf<
+      SortableTarget<Item, ''> | undefined
+    >();
+    if (event.source.kind === 'list') {
+      expectTypeOf(event.source.item).toEqualTypeOf<Item>();
+      expectTypeOf(event.source.position).toEqualTypeOf<SortablePosition<''>>();
+      expectTypeOf(event.source.origin).toEqualTypeOf<SortablePosition<''>>();
+    } else {
+      expectTypeOf(event.source.item).toEqualTypeOf<Item>();
+    }
+    if (event.target) {
+      expectTypeOf(event.target.listId).toEqualTypeOf<''>();
+      expectTypeOf(event.target.index).toEqualTypeOf<number>();
+      expectTypeOf(event.target.item).toEqualTypeOf<Item | undefined>();
+      expectTypeOf(event.target.edge).toEqualTypeOf<SortableEdge | undefined>();
+    }
+  };
+  sortableConfig({
+    items: () => inferredItems,
+    onEvent: rawBehavior,
+  });
+  sortableConfig({
+    items: () => inferredItems,
+    onEvent(event, context) {
+      expectTypeOf(event).toEqualTypeOf<SortableEvent<Item, ''>>();
+      expectTypeOf(context.readLists()).toEqualTypeOf<
+        SortableListsMap<Item, ''>
+      >();
+    },
+  });
+  sortableConfig({
+    items: () => inferredItems,
+    onEvent: swapBehavior({
+      onSwap(swap) {
+        expectTypeOf(swap).toEqualTypeOf<SortableSwap<Item, ''>>();
+        expectTypeOf(swap.item).toEqualTypeOf<Item>();
+        expectTypeOf(swap.from).toEqualTypeOf<SortablePosition<''>>();
+        expectTypeOf(swap.target).toEqualTypeOf<Item>();
+        expectTypeOf(swap.to).toEqualTypeOf<SortablePosition<''>>();
+      },
+    }),
+  });
   // @ts-expect-error configs must be created by sortableConfig()
-  const manualConfig: SortableSingleConfig = {
+  const manualConfig: SortableSingleConfig<Item> = {
     kind: 'single',
     axis: 'y',
-    live: true,
   };
   void manualConfig;
   const keyboardStrategy = sortableKeyboard(keyboardListConfig);
@@ -380,12 +440,12 @@ test('createDnd type inference', () => {
   // `accepts` filters sources by live payload and accepts type guards.
   const filteredConfig = sortableConfig({
     items: () => inferredItems,
-    onMove: () => {},
+    onEvent: moveBehavior({ onMove: () => {} }),
     accepts: (value): value is Item => typeof value === 'object',
   });
   sortableConfig({
     items: () => inferredItems,
-    onMove: () => {},
+    onEvent: moveBehavior({ onMove: () => {} }),
     accepts: () => true,
   });
   void filteredConfig;
@@ -393,12 +453,15 @@ test('createDnd type inference', () => {
   sortableKeyboard();
   sortableConfig({
     items: () => inferredItems,
-    onMove: () => {},
+    onEvent: moveBehavior({ onMove: () => {} }),
     // @ts-expect-error disabled must be a predicate, not a boolean
     disabled: true,
   });
-  // @ts-expect-error raw list options are not a sortable config
-  sortableKeyboard({ items: () => inferredItems, onMove: () => {} });
+  sortableKeyboard({
+    // @ts-expect-error raw list options are not a sortable config
+    items: () => inferredItems,
+    onEvent: moveBehavior({ onMove: () => {} }),
+  });
 
   // Sortable likewise infers `Item` from the `items` accessor, and
   // the returned entities stay attachable.
@@ -426,9 +489,49 @@ test('createDnd type inference', () => {
     resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
     platform,
     itemType: itemType<Item>(),
-    plugins: [dropOut.plugin],
+    plugins: [],
   });
   createSortableList(pinned, keyboardListConfig);
+
+  // Sortable items must be assignable to the context payload type, so a
+  // config with id-only items cannot be attached to a `Dnd<Tile>`.
+  interface Tile {
+    id: string;
+    type: 'tile';
+    children: Tile[];
+  }
+  const tileDnd = createDnd({
+    resolveTarget,
+    platform,
+    itemType: itemType<Tile>(),
+    plugins: [],
+  });
+  const idOnlyConfig = sortableConfig({
+    items: () => [{ id: 'tab' }],
+  });
+  // @ts-expect-error sortable items must be assignable to the context data
+  createSortableList(tileDnd, idOnlyConfig);
+  const idOnlyListsConfig = sortableConfig({
+    lists: () => asListsMap({ left: [{ id: 'tab' }] }),
+  });
+  // @ts-expect-error multi-list sortable items must match the context data
+  createSortableLists(tileDnd, idOnlyListsConfig);
+
+  // A sortable can narrow a shared context union to its own item type.
+  const sharedDnd = createDnd({
+    resolveTarget,
+    platform,
+    itemType: itemType<Item | SubItem>(),
+    plugins: [],
+  });
+  const subItems: SubItem[] = [];
+  const subSortable = createSortableList(
+    sharedDnd,
+    sortableConfig({ items: () => subItems })
+  );
+  subSortable.item({ id: 'sub', v: 1, sub: 2 });
+  // @ts-expect-error items must satisfy the configured subtype
+  subSortable.item(sampleItem);
 
   const keyboardLists: Record<'left' | 'right', Item[]> = {
     left: [],
@@ -436,22 +539,63 @@ test('createDnd type inference', () => {
   };
   const multiListConfig = sortableConfig({
     lists: () => asListsMap(keyboardLists),
-    onMove: (move) => {
-      expectTypeOf(move).toEqualTypeOf<SortableMove<Item, 'left' | 'right'>>();
-      expectTypeOf(move.from?.listId).toEqualTypeOf<
-        'left' | 'right' | undefined
-      >();
-    },
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        expectTypeOf(move).toEqualTypeOf<
+          SortableMove<Item, 'left' | 'right'>
+        >();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'left' | 'right' | undefined
+        >();
+      },
+    }),
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<'left' | 'right'>();
       return listId === 'right';
     },
   });
-  // @ts-expect-error records must be adapted explicitly with asListsMap
-  sortableConfig({ lists: () => keyboardLists, onMove: () => {} });
+  sortableConfig({
+    // @ts-expect-error records must be adapted explicitly with asListsMap
+    lists: () => keyboardLists,
+    onEvent: moveBehavior({ onMove: () => {} }),
+  });
   expectTypeOf(multiListConfig).toEqualTypeOf<
-    SortableMultiConfig<'left' | 'right'>
+    SortableMultiConfig<Item, 'left' | 'right'>
   >();
+  sortableConfig({
+    lists: () => asListsMap(keyboardLists),
+    onEvent(event, context) {
+      expectTypeOf(event).toEqualTypeOf<
+        SortableEvent<Item, 'left' | 'right'>
+      >();
+      expectTypeOf(context.readLists()).toEqualTypeOf<
+        SortableListsMap<Item, 'left' | 'right'>
+      >();
+      if (event.source.kind === 'list') {
+        expectTypeOf(event.source.position).toEqualTypeOf<
+          SortablePosition<'left' | 'right'>
+        >();
+      }
+      if (event.target) {
+        expectTypeOf(event.target.listId).toEqualTypeOf<'left' | 'right'>();
+        expectTypeOf(event.target.index).toEqualTypeOf<number>();
+        expectTypeOf(event.target.item).toEqualTypeOf<Item | undefined>();
+        expectTypeOf(event.target.edge).toEqualTypeOf<
+          SortableEdge | undefined
+        >();
+      }
+    },
+  });
+  sortableConfig({
+    lists: () => asListsMap(keyboardLists),
+    onEvent: swapBehavior({
+      onSwap(swap) {
+        expectTypeOf(swap).toEqualTypeOf<
+          SortableSwap<Item, 'left' | 'right'>
+        >();
+      },
+    }),
+  });
   sortableKeyboard(multiListConfig);
   stickyTargets(multiListConfig);
   removeOnDropOut(multiListConfig);
@@ -459,6 +603,14 @@ test('createDnd type inference', () => {
   multiSortable.list('left');
   // @ts-expect-error list id must be one of the configured map keys
   multiSortable.list('missing');
+  multiSortable.gap('left', 0);
+  // @ts-expect-error gap list id must be one of the configured map keys
+  multiSortable.gap('missing', 0);
+  // @ts-expect-error gap index must be a number
+  multiSortable.gap('left', '0');
+  inferredSortable.gap('', 0);
+  // @ts-expect-error single-list gap uses the '' list id
+  inferredSortable.gap('left', 0);
   // @ts-expect-error single-list config cannot configure a multi-list preset
   createSortableLists(pinned, keyboardListConfig);
   // @ts-expect-error multi-list config cannot configure a single-list preset
@@ -485,9 +637,11 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       items: () => cherryItems,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+        },
+      }),
     })
   );
   // Entities read from the properly-typed context are typed as such.
@@ -948,18 +1102,20 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => asListsMap(columns),
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from).toEqualTypeOf<
-          SortablePosition<'first' | 'second'> | undefined
-        >();
-        expectTypeOf(move.to).toEqualTypeOf<
-          SortablePosition<'first' | 'second'> | undefined
-        >();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<
-          'first' | 'second' | undefined
-        >();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from).toEqualTypeOf<
+            SortablePosition<'first' | 'second'> | undefined
+          >();
+          expectTypeOf(move.to).toEqualTypeOf<
+            SortablePosition<'first' | 'second'> | undefined
+          >();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'first' | 'second' | undefined
+          >();
+        },
+      }),
     })
   );
 
@@ -975,10 +1131,14 @@ test('createDnd type inference', () => {
     heteroDnd,
     sortableConfig({
       lists: () => asListsMap(hetero),
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<AItem | BItem>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<'a' | 'b' | undefined>();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<AItem | BItem>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'a' | 'b' | undefined
+          >();
+        },
+      }),
     })
   );
 
@@ -993,10 +1153,12 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => stringMap,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<string | undefined>();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<string | undefined>();
+        },
+      }),
     })
   );
 
@@ -1005,12 +1167,14 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => mapColumns,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<
-          'first' | 'second' | undefined
-        >();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'first' | 'second' | undefined
+          >();
+        },
+      }),
     })
   );
 
@@ -1020,12 +1184,14 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => readonlyMap,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<
-          'first' | 'second' | undefined
-        >();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'first' | 'second' | undefined
+          >();
+        },
+      }),
     })
   );
 
@@ -1037,12 +1203,14 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => mapLike,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<
-          'first' | 'second' | undefined
-        >();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'first' | 'second' | undefined
+          >();
+        },
+      }),
     })
   );
 
@@ -1061,12 +1229,14 @@ test('createDnd type inference', () => {
     cherryPicked,
     sortableConfig({
       lists: () => adapted,
-      onMove: (move) => {
-        expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from?.listId).toEqualTypeOf<
-          'left' | 'right' | undefined
-        >();
-      },
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'left' | 'right' | undefined
+          >();
+        },
+      }),
     })
   );
 });

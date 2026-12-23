@@ -63,7 +63,10 @@ A stop runs in this order:
 A canceled stop skips drop delivery, emits `cancel` before `finish`, and
 still sends `onLeave` to the previous target when the source is registered.
 If the source detached during the drag, the operation cancels without target
-hooks.
+hooks. The `cancel` event's `reason` distinguishes an explicit
+`stopDrag(..., { canceled: true })` (`'canceled'`), a `beforeDrop` veto
+(`'prevented'`), a stop without a target (`'no-target'`), a missing source
+(`'no-source'`), and a throwing source payload (`'payload-error'`).
 
 On a drop, `onBeforeDrop` and `onDrop` run synchronously in the same call
 stack. State changes from `onBeforeDrop` are visible in `onDrop`, but the DOM

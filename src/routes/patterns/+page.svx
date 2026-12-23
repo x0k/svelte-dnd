@@ -23,7 +23,7 @@ For a sortable row:
     disabled?: boolean;
   }
 
-  let { sortable, item }: { sortable: SortableList<Item, AnyPlatform>; item: Item } =
+  let { sortable, item }: { sortable: SortableList<Item, '', Item, AnyPlatform>; item: Item } =
     $props();
 
   const entities = $derived(
@@ -180,6 +180,7 @@ import * as domPlatform from '@x0k/svelte-dnd/platforms/dom/core';
 import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
 import {
+  moveBehavior,
   createSortableList,
   removeOnDropOut,
   sortableConfig,
@@ -190,14 +191,16 @@ const platform = { ...domPlatform, layoutRectOf };
 
 const listConfig = sortableConfig({
   items: () => items,
-  onMove({ item, from, to }) {
-    if (from) {
-      items.splice(from.index, 1);
-    }
-    if (to) {
-      items.splice(to.index, 0, item);
-    }
-  },
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      if (from) {
+        items.splice(from.index, 1);
+      }
+      if (to) {
+        items.splice(to.index, 0, item);
+      }
+    },
+  }),
 });
 const sticky = stickyTargets(listConfig);
 const dropOut = removeOnDropOut(listConfig);
@@ -206,7 +209,7 @@ const dnd = createDnd({
   platform,
   itemType: itemType<Item>(),
   resolveTarget: sticky.resolveTarget(dropOut.resolveTarget(resolveTarget)),
-  plugins: [pointerSensor(), dropOut.plugin],
+  plugins: [pointerSensor()],
   modifiers: [restrictToBounds(() => boardEl?.getBoundingClientRect(), 12)],
 });
 

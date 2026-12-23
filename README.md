@@ -32,7 +32,11 @@ A sortable list with pointer dragging and a ghost preview:
   } from '@x0k/svelte-dnd';
   import { pointerSensor } from '@x0k/svelte-dnd/plugins/pointer-sensor';
   import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
-  import { createSortableList, sortableConfig } from '@x0k/svelte-dnd/sortable';
+  import {
+    moveBehavior,
+    createSortableList,
+    sortableConfig,
+  } from '@x0k/svelte-dnd/sortable';
   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
   import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
@@ -62,14 +66,16 @@ A sortable list with pointer dragging and a ghost preview:
     dnd,
     sortableConfig({
       items: () => items,
-      onMove({ item, from, to }) {
-        if (from) {
-          items.splice(from.index, 1);
-        }
-        if (to) {
-          items.splice(to.index, 0, item);
-        }
-      },
+      onEvent: moveBehavior({
+        onMove({ item, from, to }) {
+          if (from) {
+            items.splice(from.index, 1);
+          }
+          if (to) {
+            items.splice(to.index, 0, item);
+          }
+        },
+      }),
     })
   );
 </script>
@@ -89,7 +95,10 @@ A sortable list with pointer dragging and a ghost preview:
 ```
 
 `drag` and `drop` are Svelte attachments that register elements while mounted.
-Dispose the sortable before its context; `using` works for both.
+`moveBehavior()` is a recipe over the raw `onEvent` lifecycle; use
+`swapBehavior()` for swapping items on pointer drop or pass a custom
+`onEvent(event, context)` handler. Dispose the sortable before its context;
+`using` works for both.
 
 ## Documentation
 

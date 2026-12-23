@@ -9,7 +9,7 @@ import {
   type TargetResolver,
 } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
-import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.js';
+import { isTargetInLists, itemDroppableId } from './ids.js';
 import type { SortableListsMap } from './lists.js';
 import { sortableConfigState, type SortableConfig } from './state.js';
 
@@ -42,7 +42,12 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         }
         const target = base(dnd, op);
         if (target) {
-          retained.set(op, target);
+          // The dragged item's own droppable is not a reorder destination;
+          // retaining it would turn an outside release into the preset's
+          // targetless drop-out/removal fallback.
+          if (target.id !== itemDroppableId(op.sourceId)) {
+            retained.set(op, target);
+          }
           return target;
         }
         const previous = retained.get(op);
@@ -72,11 +77,6 @@ function isRetained<Data, Plat extends AnyPlatform>(
   if (!source || !accepts(target, source)) {
     return false;
   }
-  if (target.id.startsWith(ITEM_PREFIX)) {
-    return locateItem(target.id.slice(ITEM_PREFIX.length), lists) !== undefined;
-  }
-  if (target.id.startsWith(LIST_PREFIX)) {
-    return lists.get(target.id.slice(LIST_PREFIX.length)) !== undefined;
-  }
-  return true;
+  // Unknown droppable ids cannot be tied to list state; keep retaining them.
+  return isTargetInLists(target.id, lists) ?? true;
 }

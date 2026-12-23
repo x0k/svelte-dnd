@@ -24,6 +24,14 @@ export interface PositionSnapshot {
 
 export type StopReason = 'drop' | 'cancel';
 
+/** Why a stopped drag ended as a cancel instead of a drop. */
+export type CancelReason =
+  | 'canceled'
+  | 'prevented'
+  | 'no-target'
+  | 'no-source'
+  | 'payload-error';
+
 // ── Drag operation ──
 
 /**
@@ -393,6 +401,7 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
   // Actual outcome for `finish`: stays 'cancel' until drop delivery begins
   // below, so a hook throwing earlier cannot finish as a phantom 'drop'.
   let outcome: 'drop' | 'cancel' = 'cancel';
+  let cancelReason: CancelReason = opts.canceled ? 'canceled' : 'no-target';
 
   try {
     if (!opts.canceled && sourceEntity) {
@@ -431,6 +440,7 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
         });
         if (prevented) {
           reason = 'cancel';
+          cancelReason = 'prevented';
           // Balance the enter-at-stop above: the drop is off, so leave.
           if (enteredAtStop) {
             asDroppable(enteredAtStop).leave(sourceEntity, op);
@@ -447,7 +457,12 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
           // No payload means no drop: report the cancellation before
           // surfacing the source provider's error, while finally still
           // removes the operation and emits `finish:cancel`.
-          state.emit({ type: 'cancel', op, event: opts.event });
+          state.emit({
+            type: 'cancel',
+            op,
+            event: opts.event,
+            reason: 'payload-error',
+          });
           throw error;
         }
         asDraggable(sourceEntity).beforeDrop(data, op);
@@ -457,10 +472,20 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
         state.emit({ type: 'drop', op, data, event: opts.event });
         asDroppable(dropTarget).drop(data, sourceEntity, op);
       } else {
-        state.emit({ type: 'cancel', op, event: opts.event });
+        state.emit({
+          type: 'cancel',
+          op,
+          event: opts.event,
+          reason: cancelReason,
+        });
       }
     } else {
-      state.emit({ type: 'cancel', op, event: opts.event });
+      state.emit({
+        type: 'cancel',
+        op,
+        event: opts.event,
+        reason: opts.canceled ? 'canceled' : 'no-source',
+      });
     }
   } finally {
     // Remove before `finish` so `isDragged`/`isOver` are false in finish

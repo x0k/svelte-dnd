@@ -27,19 +27,28 @@ import {
   type Point,
   type Rect,
 } from '../helpers/collision.js';
-import { insertItem, moveItem, type Identified } from '../helpers/list.js';
+import { type Identified } from '../helpers/list.js';
 import {
+  isTargetInLists,
   locateItem,
+  locatePair,
   itemDroppableId,
   listDroppableId,
+  gapDroppableId,
   type Located,
 } from './ids.js';
 import type { SortableListsMap } from './lists.js';
 import {
   sortableConfigState,
   type SortableConfig,
+  type SortableEdge,
+  type SortableListSource,
   type SortableMultiConfig,
+  type SortableOperation,
   type SortableSingleConfig,
+  type SortableEvent,
+  type SortableSource,
+  type SortableTarget,
 } from './state.js';
 
 /**
@@ -60,7 +69,12 @@ export interface SortableItemOptions {
   disabled?: () => boolean;
 }
 
-export interface SortableList<Item, Plat extends AnyPlatform> {
+export interface SortableList<
+  Item,
+  ListId extends string,
+  Data,
+  Plat extends AnyPlatform,
+> {
   /**
    * The draggable/droppable pair for an item — attach both in your
    * template (`{@attach drag(entities.draggable)}`,
@@ -72,13 +86,22 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
     item: Item,
     options?: SortableItemOptions
   ): {
-    draggable: Draggable<Item, Item, Plat>;
-    droppable: Droppable<Item, Item, Plat>;
+    draggable: Draggable<Item, Data, Plat>;
+    droppable: Droppable<Item, Data, Plat>;
   };
   /**
-   * Unsubscribes origin tracking and cancel-restore handlers. Call **before**
-   * disposing the context (disposal first would fire them during teardown).
-   * `using sortable = createSortableList(...)` also works.
+   * Explicit insertion-gap droppable before the item currently at `index`
+   * (`0..length`). Attach it to a spacer or indicator element between items;
+   * hovering it targets `{ listId, index }` (with the same post-removal
+   * normalization as item targets) and `isOver(gap)` reflects the hit.
+   * Gap droppables take priority over the list container inside their
+   * bounds and ignore `swapBehavior()` because they carry no hovered item.
+   */
+  gap(listId: ListId, index: number): Droppable<Item, Data, Plat>;
+  /**
+   * Unsubscribes event reporting and origin tracking. Call **before**
+   * disposing the context (disposal first would fire cancellation events
+   * during teardown). `using sortable = createSortableList(...)` also works.
    */
   [Symbol.dispose](): void;
 }
@@ -87,39 +110,44 @@ export interface SortableList<Item, Plat extends AnyPlatform> {
 export interface SortableLists<
   Item,
   ListId extends string,
+  Data,
   Plat extends AnyPlatform,
-> extends SortableList<Item, Plat> {
+> extends SortableList<Item, ListId, Data, Plat> {
   /**
    * Container droppable for a list: covers the empty list and area around
    * its items, placing drops by pointer position. Attach to the container.
    */
-  list(listId: ListId): Droppable<Item, Item, Plat>;
+  list(listId: ListId): Droppable<Item, Data, Plat>;
 }
 
 /**
  * Sortable preset for a single list (use `createSortableLists` for
- * several). Dropping over an item's first or second half places the
- * dragged item before or after it; just past either end (within half the
- * dragged item's length) targets the nearest end, while beyond that or
- * outside the cross-axis range there is no target and release cancels. A
- * cancel restores only that drag's item to its original slot. Geometry is
- * measured on demand from layout boxes so in-flight FLIP animations don't
- * skew it.
+ * several). The preset only resolves raw hits and emits lifecycle events to
+ * the configured behavior; reordering, swapping, and restoring are behavior
+ * recipes (`moveBehavior()`, `swapBehavior()`) or custom `onEvent` handlers.
+ *
+ * Dropping over an item's first or second half reports a `before` or `after`
+ * item target; just past either end (within half the dragged item's length)
+ * reports the nearest end, while beyond that or outside the cross-axis range
+ * there is no target. Geometry is measured on demand from layout boxes so
+ * in-flight FLIP animations don't skew it.
  *
  * Items need string `id`s (matching the draggable id); `sortable.item(item)`
  * creates the pair and resolves `data` lazily by id (a removed item throws).
- * The preset owns droppable ids `sortable-item:<itemId>` and
- * `sortable-list:<listId>` in the context.
+ * The preset owns droppable ids `sortable-item:<itemId>`,
+ * `sortable-list:<listId>`, and `sortable-gap:<index>:<listId>` in the
+ * context.
  */
 export function createSortableList<
-  Item extends Identified<string>,
+  Item extends Data & Identified<string>,
+  Data,
   Plat extends AnyPlatform,
 >(
-  dnd: Dnd<Item, LayoutPlatform<Plat>>,
-  config: SortableSingleConfig
-): SortableList<Item, Plat> {
+  dnd: Dnd<Data, LayoutPlatform<Plat>>,
+  config: SortableSingleConfig<Item>
+): SortableList<Item, '', Data, Plat> {
   const state = sortableConfigState(config);
-  return createSortableCore(
+  return createSortableCore<Item, '', Data, Plat>(
     dnd,
     config,
     () => state.readLists() as SortableListsMap<Item, string>
@@ -128,15 +156,16 @@ export function createSortableList<
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
 export function createSortableLists<
-  Item extends Identified<string>,
+  Item extends Data & Identified<string>,
   ListId extends string,
+  Data,
   Plat extends AnyPlatform,
 >(
-  dnd: Dnd<Item, LayoutPlatform<Plat>>,
-  config: SortableMultiConfig<ListId>
-): SortableLists<Item, ListId, Plat> {
+  dnd: Dnd<Data, LayoutPlatform<Plat>>,
+  config: SortableMultiConfig<Item, ListId>
+): SortableLists<Item, ListId, Data, Plat> {
   const state = sortableConfigState(config);
-  return createSortableCore(
+  return createSortableCore<Item, ListId, Data, Plat>(
     dnd,
     config,
     () => state.readLists() as SortableListsMap<Item, string>
@@ -147,17 +176,18 @@ export function createSortableLists<
 class SortableItemMissingError extends Error {}
 
 function createSortableCore<
-  Item extends Identified<string>,
+  Item extends Data & Identified<string>,
+  ListId extends string,
+  Data,
   Plat extends AnyPlatform,
 >(
-  dnd: Dnd<Item, LayoutPlatform<Plat>>,
+  dnd: Dnd<Data, LayoutPlatform<Plat>>,
   config: SortableConfig,
   readLists: () => SortableListsMap<Item, string>
-): SortableLists<Item, string, Plat> {
+): SortableLists<Item, ListId, Data, Plat> {
   type El = PlatformElement<Plat>;
   const state = sortableConfigState(config);
   const axis = $derived(config.axis);
-  const live = $derived(config.live);
 
   // Only sources whose payload the config accepts may target this
   // sortable's items and lists. This lets several sortable setups share one
@@ -165,8 +195,8 @@ function createSortableCore<
   // droppables competing. Without a predicate every source is accepted, so
   // skip payload resolution entirely.
   const acceptsSource = (
-    draggable: Draggable<Item, Item, Plat>
-  ): draggable is Draggable<Item, Item, Plat> => {
+    draggable: Draggable<Item, Data, Plat>
+  ): draggable is Draggable<Item, Data, Plat> => {
     if (!state.hasAccepts()) {
       return true;
     }
@@ -197,40 +227,12 @@ function createSortableCore<
     return locateItem(itemId, lists);
   }
 
-  /** Single-pass version of locating two ids (the per-move hot path). */
-  function locatePair(
-    firstId: string,
-    secondId: string,
-    lists: SortableListsMap<Item, string>
-  ): [Located<Item> | undefined, Located<Item> | undefined] {
-    let first: Located<Item> | undefined;
-    let second: Located<Item> | undefined;
-    for (const listId of lists.keys()) {
-      const items = lists.get(listId);
-      if (!items) {
-        continue;
-      }
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.id === firstId) {
-          first = { listId, item, index: i };
-        } else if (item.id === secondId) {
-          second = { listId, item, index: i };
-        }
-        if (first && second) {
-          return [first, second];
-        }
-      }
-    }
-    return [first, second];
-  }
-
   // Peek the registry instead of creating: candidates that were never
   // rendered have no element to measure anyway, and creating an entity
   // here would register state for a not-yet-rendered item object.
   function peekDraggable(
     itemId: string
-  ): Draggable<Item, Item, Plat> | undefined {
+  ): Draggable<Data, Data, LayoutPlatform<Plat>> | undefined {
     return draggables(dnd).get(itemId);
   }
 
@@ -240,12 +242,306 @@ function createSortableCore<
     return locate(id, readLists())?.item;
   }
 
+  type Origin = { listId: string; index: number };
+
+  interface DragRecord {
+    origin: Origin;
+    item: Item;
+    lastOverKey: string | undefined;
+    terminal: boolean;
+  }
+
+  // Original slot per drag, captured at start and exposed in raw events for
+  // behaviors that restore on cancel.
+  const records = new Map<PointerId, DragRecord>();
+
+  function operationOf(
+    op: DragOperation<Data, LayoutPlatform<Plat>>
+  ): SortableOperation {
+    return op.kind === 'keyboard' ? 'keyboard' : 'pointer';
+  }
+
+  function listSource(
+    located: Located<Item>,
+    origin: Origin = located
+  ): SortableListSource<Item, string> {
+    return {
+      kind: 'list',
+      item: located.item,
+      position: { listId: located.listId, index: located.index },
+      origin: { ...origin },
+    };
+  }
+
+  function foreignSource(item: Data): SortableSource<Item, string> {
+    // `accepts` is responsible for keeping incompatible payloads out; the
+    // sortable behavior sees accepted foreign payloads as its item type.
+    return { kind: 'foreign', item: item as unknown as Item };
+  }
+
+  function sourceFor(
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    lists: SortableListsMap<Item, string>,
+    fallbackItem?: Data
+  ): SortableSource<Item, string> | undefined {
+    const located = locate(op.sourceId, lists);
+    const rec = records.get(op.pointerId);
+    if (located) {
+      return listSource(located, rec?.origin);
+    }
+    if (rec) {
+      return listSource({
+        listId: rec.origin.listId,
+        item: rec.item,
+        index: rec.origin.index,
+      });
+    }
+    if (fallbackItem !== undefined) {
+      return foreignSource(fallbackItem);
+    }
+    return undefined;
+  }
+
+  function targetKey(target: SortableTarget<Item, string> | undefined): string {
+    if (!target) {
+      return 'none';
+    }
+    return `${target.listId}:${target.index}${target.item ? `:${target.item.id}` : ''}`;
+  }
+
+  function emit(
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    phase: 'over' | 'drop' | 'cancel',
+    source: SortableSource<Item, string>,
+    target?: SortableTarget<Item, string>
+  ): void {
+    const rec = records.get(op.pointerId);
+    if (rec) {
+      if (rec.terminal) {
+        return;
+      }
+      if (phase === 'over') {
+        if (operationOf(op) === 'pointer') {
+          const key = targetKey(target);
+          if (rec.lastOverKey === key) {
+            return;
+          }
+          rec.lastOverKey = key;
+        }
+      } else {
+        rec.terminal = true;
+      }
+    }
+    const event: SortableEvent<Item, string> = {
+      dragId: op.pointerId,
+      phase,
+      operation: operationOf(op),
+      source,
+    };
+    if (target !== undefined) {
+      event.target = target;
+    }
+    state.emit(event);
+  }
+
+  function emitOverNone(op: DragOperation<Data, LayoutPlatform<Plat>>): void {
+    const lists = readLists();
+    if (!locate(op.sourceId, lists) && !records.has(op.pointerId)) {
+      return;
+    }
+    const source = sourceFor(op, lists);
+    if (source) {
+      emit(op, 'over', source);
+    }
+  }
+
+  function isOwnTargetId(
+    targetId: string,
+    lists: SortableListsMap<Item, string>
+  ): boolean {
+    return isTargetInLists(targetId, lists) === true;
+  }
+
+  function edgeFromRect(point: Point, rect: Rect): SortableEdge {
+    const centre =
+      axis === 'x' ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
+    return (axis === 'x' ? point.x : point.y) < centre ? 'before' : 'after';
+  }
+
+  function edgeFor(point: Point, item: Item): SortableEdge {
+    const draggable = peekDraggable(item.id);
+    const el = draggable ? elementOf(draggable) : undefined;
+    if (!el || !platform.isAttached(el)) {
+      return 'before';
+    }
+    return edgeFromRect(point, platform.layoutRectOf(el));
+  }
+
+  function itemTarget(
+    source: Located<Item> | undefined,
+    listId: string,
+    located: Located<Item>,
+    edge: SortableEdge
+  ): SortableTarget<Item, string> {
+    const preInsertion = located.index + (edge === 'after' ? 1 : 0);
+    const index =
+      source && source.listId === listId && preInsertion > source.index
+        ? preInsertion - 1
+        : preInsertion;
+    return { listId, index, item: located.item, edge };
+  }
+
+  function resolveHit(
+    draggedId: string,
+    source: Located<Item> | undefined,
+    targetListId: string,
+    point: Point,
+    lists: SortableListsMap<Item, string>,
+    hovered?: Located<Item>
+  ): SortableTarget<Item, string> | undefined {
+    const items = lists.get(targetListId);
+    if (!items) {
+      return undefined;
+    }
+    if (hovered && hovered.item.id !== draggedId) {
+      return itemTarget(
+        source,
+        targetListId,
+        hovered,
+        edgeFor(point, hovered.item)
+      );
+    }
+    // Target items paired with transform-free layout rects; local arrays so
+    // a nested state update cannot clobber them. The dragged item is not a
+    // target of its own list: its slot is a pure insertion position.
+    const candidates: Located<Item>[] = [];
+    const rects: Rect[] = [];
+    for (let index = 0; index < items.length; index++) {
+      const candidate = items[index]!;
+      if (candidate.id === draggedId) {
+        continue;
+      }
+      const candidateDraggable = peekDraggable(candidate.id);
+      const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
+      // Detached elements have no meaningful layout rect; exclude them.
+      if (el && platform.isAttached(el)) {
+        candidates.push({ listId: targetListId, item: candidate, index });
+        rects.push(platform.layoutRectOf(el));
+      }
+    }
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i]!;
+      if (
+        point.x >= rect.left &&
+        point.x <= rect.right &&
+        point.y >= rect.top &&
+        point.y <= rect.bottom
+      ) {
+        return itemTarget(
+          source,
+          targetListId,
+          candidates[i]!,
+          edgeFromRect(point, rect)
+        );
+      }
+    }
+    return {
+      listId: targetListId,
+      index: insertionIndex(point, rects, axis),
+    };
+  }
+
+  function placeAt(
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    draggedId: string,
+    targetListId: string,
+    phase: 'over' | 'drop',
+    point: Point = currentPointOf(op),
+    lists: SortableListsMap<Item, string> = readLists(),
+    prelocated?: Located<Item>,
+    droppedItem?: Data,
+    hovered?: Located<Item>
+  ): void {
+    const located = prelocated ?? locate(draggedId, lists);
+    // Foreign payloads are reported on release, not as live previews.
+    if (phase === 'over' && !located) {
+      return;
+    }
+    const target = resolveHit(
+      draggedId,
+      located,
+      targetListId,
+      point,
+      lists,
+      hovered
+    );
+    if (!target) {
+      return;
+    }
+    const source = located
+      ? listSource(located, records.get(op.pointerId)?.origin)
+      : droppedItem !== undefined
+        ? foreignSource(droppedItem)
+        : undefined;
+    if (source) {
+      emit(op, phase === 'over' ? 'over' : 'drop', source, target);
+    }
+  }
+
+  function gapTarget(
+    source: Located<Item> | undefined,
+    listId: string,
+    preInsertion: number,
+    listLength: number
+  ): SortableTarget<Item, string> {
+    const sameList = source !== undefined && source.listId === listId;
+    const normalized =
+      source && sameList && preInsertion > source.index
+        ? preInsertion - 1
+        : preInsertion;
+    const max = listLength - (sameList ? 1 : 0);
+    return {
+      listId,
+      index: Math.max(0, Math.min(normalized, max)),
+    };
+  }
+
+  function placeGap(
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    draggedId: string,
+    listId: string,
+    preInsertion: number,
+    phase: 'over' | 'drop',
+    lists: SortableListsMap<Item, string> = readLists(),
+    droppedItem?: Data
+  ): void {
+    const items = lists.get(listId);
+    if (!items) {
+      return;
+    }
+    const located = locate(draggedId, lists);
+    // Foreign payloads are reported on release, not as live previews.
+    if (phase === 'over' && !located) {
+      return;
+    }
+    const target = gapTarget(located, listId, preInsertion, items.length);
+    const source = located
+      ? listSource(located, records.get(op.pointerId)?.origin)
+      : droppedItem !== undefined
+        ? foreignSource(droppedItem)
+        : undefined;
+    if (source) {
+      emit(op, phase, source, target);
+    }
+  }
+
   function placeFromHover(
     draggedId: string,
     hoveredItemId: string,
-    op: DragOperation<Item, Plat>,
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    phase: 'over' | 'drop',
     point: Point = currentPointOf(op),
-    droppedItem?: Item
+    droppedItem?: Data
   ): void {
     const lists = readLists();
     const [hovered, draggedLocated] = locatePair(
@@ -255,86 +551,17 @@ function createSortableCore<
     );
     const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
-      place(
+      placeAt(
+        op,
         draggedId,
         targetListId,
-        op,
+        phase,
         point,
         lists,
         draggedLocated,
-        droppedItem
+        droppedItem,
+        hovered
       );
-    }
-  }
-
-  function place(
-    draggedId: string,
-    targetListId: string,
-    op: DragOperation<Item, Plat>,
-    point: Point = currentPointOf(op),
-    lists: SortableListsMap<Item, string> = readLists(),
-    prelocated?: Located<Item>,
-    droppedItem?: Item
-  ): void {
-    const targetItems = lists.get(targetListId);
-    const located = prelocated ?? locate(draggedId, lists);
-    const draggedItem = located?.item ?? droppedItem;
-    if (!targetItems || !draggedItem) {
-      return;
-    }
-    // Target items paired with transform-free layout rects; local arrays so
-    // a nested state update cannot clobber them.
-    const candidates: Item[] = [];
-    const rects: Rect[] = [];
-    for (const candidate of targetItems) {
-      if (candidate.id === draggedId) {
-        continue;
-      }
-      const candidateDraggable = peekDraggable(candidate.id);
-      const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
-      // Detached elements have no meaningful layout rect; exclude them.
-      if (el && platform.isAttached(el)) {
-        candidates.push(candidate);
-        rects.push(platform.layoutRectOf(el));
-      }
-    }
-    const index = insertionIndex(point, rects, axis);
-    const beforeId = candidates[index]?.id;
-    if (!located) {
-      const nextTarget = insertItem(targetItems, draggedItem, beforeId);
-      if (nextTarget === targetItems) {
-        return;
-      }
-      state.writeMove({
-        item: draggedItem,
-        to: {
-          listId: targetListId,
-          index: nextTarget.indexOf(draggedItem),
-        },
-      });
-      return;
-    }
-    const { listId: sourceListId, item: locatedItem } = located;
-    if (sourceListId === targetListId) {
-      const next = moveItem(targetItems, draggedId, beforeId);
-      if (next === targetItems) {
-        return;
-      }
-      state.writeMove({
-        item: locatedItem,
-        from: { listId: sourceListId, index: located.index },
-        to: { listId: targetListId, index: next.indexOf(locatedItem) },
-      });
-    } else {
-      const nextTarget = insertItem(targetItems, locatedItem, beforeId);
-      state.writeMove({
-        item: locatedItem,
-        from: { listId: sourceListId, index: located.index },
-        to: {
-          listId: targetListId,
-          index: nextTarget.indexOf(locatedItem),
-        },
-      });
     }
   }
 
@@ -344,7 +571,7 @@ function createSortableCore<
   // the nearest end, while dragging far away loses the target. List
   // droppables use `priority: 1` so they beat item droppables inside the
   // section regardless of registration order; placement still uses the same
-  // `place()` math, and `isOver(list)` covers the whole column.
+  // raw hit math, and `isOver(list)` covers the whole column.
   function makeDetect(
     getEl: () => El | undefined
   ): (input: CollisionInput) => number | null {
@@ -378,16 +605,32 @@ function createSortableCore<
     };
   }
 
+  function makeGapDetect(
+    getEl: () => El | undefined
+  ): (input: CollisionInput) => number | null {
+    return (input) => {
+      const el = getEl();
+      if (!el) {
+        return null;
+      }
+      const rect = platform.layoutRectOf(el);
+      if (rect.right <= rect.left || rect.bottom <= rect.top) {
+        return null;
+      }
+      return rectContains(input, rect);
+    };
+  }
+
   // A resolver fallback may keep this target active while the pointer is
-  // outside its normal hit area. Live placement only edits on real hits so a
-  // fallback retains the last preview; a non-live drop uses the last real hit.
+  // outside its normal hit area. Live placement only reports real hits so a
+  // fallback retains the last preview; a drop uses the last real hit point.
   const lastHits = new WeakMap<
-    DragOperation<Item, Plat>,
+    DragOperation<Data, LayoutPlatform<Plat>>,
     { targetId: string; point: Point }
   >();
 
   function recordHit(
-    op: DragOperation<Item, Plat>,
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
     targetId: string,
     normalHit: boolean
   ): void {
@@ -399,7 +642,7 @@ function createSortableCore<
   }
 
   function dropPoint(
-    op: DragOperation<Item, Plat>,
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
     targetId: string,
     normalHit: boolean
   ): Point | undefined {
@@ -411,107 +654,139 @@ function createSortableCore<
   }
 
   function isNormalHit(
-    op: DragOperation<Item, Plat>,
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
     detect: (input: CollisionInput) => number | null
   ): boolean {
     return detect({ point: currentPointOf(op), shape: shapeOf(op) }) !== null;
   }
 
-  // Original slot per pointer at drag start; restoring only the dragged
-  // item preserves other concurrent drags' reorders.
-  type Origin = { itemId: string; listId: string; index: number };
-  const origins = new Map<PointerId, Origin>();
-
   // A layout refresh (scroll, autoscroll, resize) can briefly leave the
   // stationary pointer over a gap between lists. Keep the live preview
   // across that gap until the pointer actually moves; a pointer move
-  // outside restores the original slot.
-  const layoutRefreshed = new WeakSet<DragOperation<Item, Plat>>();
-
-  function restoreItem(origin: Origin): void {
-    const lists = readLists();
-    const current = locate(origin.itemId, lists);
-    if (!current) {
-      return;
-    }
-    if (current.listId === origin.listId && current.index === origin.index) {
-      return;
-    }
-    state.writeMove({
-      item: current.item,
-      from: { listId: current.listId, index: current.index },
-      to: { listId: origin.listId, index: origin.index },
-    });
-  }
+  // outside reports a targetless over.
+  const layoutRefreshed = new WeakSet<
+    DragOperation<Data, LayoutPlatform<Plat>>
+  >();
 
   const offStart = subscribe(dnd, 'start', ({ op }) => {
+    if (op.kind !== 'pointer' && op.kind !== 'keyboard') {
+      return;
+    }
     const lists = readLists();
     const located = locate(op.sourceId, lists);
-    if (located) {
-      origins.set(op.pointerId, {
-        itemId: op.sourceId,
-        listId: located.listId,
-        index: located.index,
-      });
+    if (!located) {
+      return;
     }
+    const origin = { listId: located.listId, index: located.index };
+    records.set(op.pointerId, {
+      origin,
+      item: located.item,
+      lastOverKey: undefined,
+      terminal: false,
+    });
+    state.emit({
+      dragId: op.pointerId,
+      phase: 'start',
+      operation: operationOf(op),
+      source: listSource(located, origin),
+    });
   });
   const offMove = subscribe(dnd, 'move', ({ op }) => {
-    if (!live || op.kind !== 'pointer' || !layoutRefreshed.has(op)) {
+    if (op.kind !== 'pointer' || !layoutRefreshed.has(op)) {
       return;
     }
     layoutRefreshed.delete(op);
     // Defer until after this move's target resolution: if the pointer
-    // reaches a real target, its move hook re-places the item instead.
+    // reaches a real target, its move hook reports it instead.
     queueMicrotask(() => {
       if (operations(dnd).get(op.pointerId) !== op) {
         return;
       }
-      const targetId = targetIdOf(op);
-      if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+      const rec = records.get(op.pointerId);
+      if (!rec || rec.terminal) {
         return;
       }
-      const origin = origins.get(op.pointerId);
-      if (origin) {
-        restoreItem(origin);
+      const targetId = targetIdOf(op);
+      if (targetId !== undefined && isOwnTargetId(targetId, readLists())) {
+        return;
       }
+      emitOverNone(op);
     });
   });
   const offLayout = subscribe(dnd, 'layoutChange', ({ op }) => {
     layoutRefreshed.add(op);
   });
-  const offFinish = subscribe(dnd, 'finish', ({ op, reason }) => {
-    const origin = origins.get(op.pointerId);
-    origins.delete(op.pointerId);
-    lastHits.delete(op);
-    if (origin && reason === 'cancel') {
-      restoreItem(origin);
-    }
-  });
-  const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
-    if (!live || op.kind !== 'pointer') {
+  const offCancel = subscribe(dnd, 'cancel', ({ op, reason }) => {
+    if (op.kind !== 'pointer' && op.kind !== 'keyboard') {
       return;
     }
-    // No real target, or the source item's own droppable used as a
-    // drop-out fallback: revert the live preview to the original slot
-    // unless a layout refresh moved the target away under the pointer.
-    if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+    const rec = records.get(op.pointerId);
+    if (!rec || rec.terminal) {
+      return;
+    }
+    const source = sourceFor(op, readLists());
+    if (!source) {
+      return;
+    }
+    // Releasing the keyboard trigger with no core target is a drop, not a
+    // cancel. Explicit Escape, `beforeDrop` vetoes, missing sources, and
+    // payload errors still cancel.
+    if (op.kind === 'keyboard' && reason === 'no-target') {
+      emit(op, 'drop', source);
+      return;
+    }
+    emit(op, 'cancel', source);
+  });
+  const offDrop = subscribe(dnd, 'drop', ({ op, data }) => {
+    if (op.kind !== 'keyboard') {
+      return;
+    }
+    const rec = records.get(op.pointerId);
+    if (!rec || rec.terminal) {
+      return;
+    }
+    const source = sourceFor(op, readLists(), data);
+    if (source) {
+      emit(op, 'drop', source);
+    }
+  });
+  const offFinish = subscribe(dnd, 'finish', ({ op }) => {
+    const rec = records.get(op.pointerId);
+    layoutRefreshed.delete(op);
+    lastHits.delete(op);
+    if (rec && !rec.terminal && op.kind !== 'programmatic') {
+      // A drop delivered outside this sortable (or another unexpected
+      // finish): restore any preview rather than treating it as removal.
+      const source = sourceFor(op, readLists());
+      if (source) {
+        emit(op, 'cancel', source);
+      }
+    }
+    records.delete(op.pointerId);
+  });
+  const offOver = subscribe(dnd, 'over', ({ op, targetId }) => {
+    if (op.kind !== 'pointer') {
+      return;
+    }
+    const rec = records.get(op.pointerId);
+    if (!rec || rec.terminal) {
+      return;
+    }
+    if (targetId !== undefined && isOwnTargetId(targetId, readLists())) {
       return;
     }
     if (layoutRefreshed.has(op)) {
       return;
     }
-    const origin = origins.get(op.pointerId);
-    if (origin) {
-      restoreItem(origin);
-    }
+    emitOverNone(op);
   });
 
   function item(
     item: Item,
     options: SortableItemOptions = {}
   ): {
-    draggable: Draggable<Item, Item, Plat>;
-    droppable: Droppable<Item, Item, Plat>;
+    draggable: Draggable<Item, Data, Plat>;
+    droppable: Droppable<Item, Data, Plat>;
   } {
     const itemId = item.id;
     const draggable = createDraggable(dnd, {
@@ -532,41 +807,66 @@ function createSortableCore<
     });
     const droppableId = itemDroppableId(itemId);
     const normalDetect = makeDetect(() => elementOf(droppable));
-    const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
+    const droppable: Droppable<Item, Data, Plat> = createDroppable(dnd, {
       id: droppableId,
       accepts: acceptsSource,
       disabled: () => options.disabled?.() ?? false,
       detect: normalDetect,
-      // onMove only: moveDrag also fires onMove after onEnter, and placing
-      // twice in one synchronous stack would read misaligned DOM/state.
+      // onMove only: moveDrag also fires onMove after onEnter, and reporting
+      // twice in one synchronous stack would read misaligned geometry.
       onMove: ({ draggable: dragged, op }) => {
         if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
         recordHit(op, droppableId, normal);
-        if (live && normal) {
-          placeFromHover(dragged.id, itemId, op);
+        if (!normal) {
+          // Drop-out fallback on the source item: not a real hit; revert any
+          // live preview through a targetless over.
+          if (dragged.id === itemId && !layoutRefreshed.has(op)) {
+            emitOverNone(op);
+          }
+          return;
         }
+        placeFromHover(dragged.id, itemId, op, 'over', currentPointOf(op));
       },
       onDrop: ({ data, draggable: dragged, op }) => {
         if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
+        if (dragged.id === itemId) {
+          if (normal) {
+            placeFromHover(
+              dragged.id,
+              itemId,
+              op,
+              'drop',
+              currentPointOf(op),
+              data
+            );
+          } else {
+            // Drop-out fallback: report a targetless drop for removal.
+            const source = sourceFor(op, readLists(), data);
+            if (source) {
+              emit(op, 'drop', source);
+            }
+          }
+          return;
+        }
         const point = dropPoint(op, droppableId, normal);
-        if (point && (normal || !live)) {
-          placeFromHover(dragged.id, itemId, op, point, data);
+        if (point) {
+          placeFromHover(dragged.id, itemId, op, 'drop', point, data);
         }
       },
     });
     return { draggable, droppable };
   }
 
-  function list(listId: string): Droppable<Item, Item, Plat> {
+  function list(listId: ListId): Droppable<Item, Data, Plat> {
     const droppableId = listDroppableId(listId);
     const normalDetect = makeDetect(() => elementOf(droppable));
-    const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
+    const droppable: Droppable<Item, Data, Plat> = createDroppable(dnd, {
       id: droppableId,
       priority: 1,
       accepts: acceptsSource,
@@ -577,8 +877,8 @@ function createSortableCore<
         }
         const normal = isNormalHit(op, normalDetect);
         recordHit(op, droppableId, normal);
-        if (live && normal) {
-          place(dragged.id, listId, op);
+        if (normal) {
+          placeAt(op, dragged.id, listId, 'over');
         }
       },
       onDrop: ({ data, draggable: dragged, op }) => {
@@ -587,8 +887,49 @@ function createSortableCore<
         }
         const normal = isNormalHit(op, normalDetect);
         const point = dropPoint(op, droppableId, normal);
-        if (point && (normal || !live)) {
-          place(dragged.id, listId, op, point, readLists(), undefined, data);
+        if (point) {
+          placeAt(
+            op,
+            dragged.id,
+            listId,
+            'drop',
+            point,
+            readLists(),
+            undefined,
+            data
+          );
+        }
+      },
+    });
+    return droppable;
+  }
+
+  function gap(listId: ListId, index: number): Droppable<Item, Data, Plat> {
+    const droppableId = gapDroppableId(listId, index);
+    const normalDetect = makeGapDetect(() => elementOf(droppable));
+    const droppable: Droppable<Item, Data, Plat> = createDroppable(dnd, {
+      id: droppableId,
+      priority: 2,
+      accepts: acceptsSource,
+      detect: normalDetect,
+      onMove: ({ draggable: dragged, op }) => {
+        if (op.kind !== 'pointer') {
+          return;
+        }
+        const normal = isNormalHit(op, normalDetect);
+        recordHit(op, droppableId, normal);
+        if (normal) {
+          placeGap(op, dragged.id, listId, index, 'over');
+        }
+      },
+      onDrop: ({ data, draggable: dragged, op }) => {
+        if (op.kind !== 'pointer') {
+          return;
+        }
+        const normal = isNormalHit(op, normalDetect);
+        const point = dropPoint(op, droppableId, normal);
+        if (point) {
+          placeGap(op, dragged.id, listId, index, 'drop', readLists(), data);
         }
       },
     });
@@ -597,13 +938,17 @@ function createSortableCore<
 
   return {
     item,
+    gap,
     list,
     [Symbol.dispose]() {
       offStart();
       offMove();
       offLayout();
+      offCancel();
+      offDrop();
       offFinish();
       offOver();
+      records.clear();
     },
   };
 }

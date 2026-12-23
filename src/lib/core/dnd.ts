@@ -4,6 +4,7 @@ import type { Draggable, Droppable } from './entities.js';
 import { asRuntime } from './model.js';
 import {
   asOperation,
+  type CancelReason,
   type DragKind,
   type DragOperation,
   type PointerId,
@@ -35,8 +36,16 @@ export interface DndEventMap<Data, Plat extends AnyPlatform> {
     data: Data;
     event?: NativeEvent;
   };
-  /** `{ op, event? }` when a drag is canceled. */
-  cancel: { op: DragOperation<Data, Plat>; event?: NativeEvent };
+  /**
+   * `{ op, event?, reason }` when a drag is canceled. `reason` distinguishes
+   * an explicit cancel from a release without a target, a `beforeDrop` veto,
+   * a missing source, or a throwing source payload.
+   */
+  cancel: {
+    op: DragOperation<Data, Plat>;
+    event?: NativeEvent;
+    reason: CancelReason;
+  };
   /** `{ op, reason: 'drop' | 'cancel', event? }` once the operation has ended. */
   finish: {
     op: DragOperation<Data, Plat>;

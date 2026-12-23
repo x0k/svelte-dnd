@@ -6,13 +6,10 @@ import {
   platformOf,
   positionOf,
   shapeOf,
-  subscribe,
-  targetIdOf,
   type AnyPlatform,
   type Dnd,
   type DragOperation,
   type TargetResolver,
-  type Unsubscribe,
 } from '../core/index.js';
 import type { Rect } from '../helpers/collision.js';
 import type { Identified } from '../helpers/list.js';
@@ -24,55 +21,27 @@ import {
   type SortableConfigState,
 } from './state.js';
 
-/** Generic drop-out recipe plugin type (see `DndPlugin`). */
-export type DropOutPlugin = <Data, Plat extends AnyPlatform>(
-  dnd: Dnd<Data, LayoutPlatform<Plat>>
-) => Unsubscribe;
-
 /** Drop-out recipe created by `removeOnDropOut(config)`. */
 export interface DropOutRecipe {
   /**
    * Wrap a base target resolver so releasing outside every list targets the
-   * source item's droppable when no real target is hit.
+   * source item's droppable when no real target is hit. The sortable preset
+   * reports that fallback as a targetless `drop`, which `moveBehavior()`
+   * turns into a removal (`to` omitted).
    */
   resolveTarget<Data, Plat extends AnyPlatform>(
     base: TargetResolver<Data, LayoutPlatform<Plat>>
   ): TargetResolver<Data, LayoutPlatform<Plat>>;
-  /** Plugin that removes the source item on a drop-out release. */
-  readonly plugin: DropOutPlugin;
 }
 
 /**
- * Drop-out recipe: removes the dragged item when a non-canceled pointer
- * release lands outside every list's measured bounds and no real target is
- * hit. Pass the same `sortableConfig()` as the sortable preset, wrap the
- * resolver, and install `dropOut.plugin` in the context plugins.
+ * Drop-out recipe: targets the dragged item's own droppable when a
+ * non-canceled pointer release lands outside every list's measured bounds
+ * and no real target is hit. Pass the same `sortableConfig()` as the
+ * sortable preset and wrap the resolver; no plugin is required.
  */
 export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
   const state = sortableConfigState(config);
-  // Operations currently targeting the drop-out fallback rather than a
-  // target chosen by the wrapped resolver.
-  const dropOutOps = new WeakSet<object>();
-
-  function removeSource(sourceId: string): void {
-    const lists = state.readLists();
-    for (const listId of lists.keys()) {
-      const items = lists.get(listId);
-      if (!items) {
-        continue;
-      }
-      const index = items.findIndex((item) => item.id === sourceId);
-      if (index === -1) {
-        continue;
-      }
-      state.writeMove({
-        item: items[index]!,
-        from: { listId, index },
-      });
-      return;
-    }
-  }
-
   function isDropOut<Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, LayoutPlatform<Plat>>,
     op: DragOperation<Data, LayoutPlatform<Plat>>
@@ -87,7 +56,6 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
       return (dnd, op) => {
         const target = base(dnd, op);
         if (target || !isDropOut(dnd, op)) {
-          dropOutOps.delete(op);
           return target;
         }
         const source = draggables(dnd).get(op.sourceId);
@@ -95,25 +63,10 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
           itemDroppableId(op.sourceId)
         );
         if (source && sourceDroppable && accepts(sourceDroppable, source)) {
-          dropOutOps.add(op);
           return sourceDroppable;
         }
-        dropOutOps.delete(op);
         return undefined;
       };
-    },
-    plugin: <Data, Plat extends AnyPlatform>(
-      dnd: Dnd<Data, LayoutPlatform<Plat>>
-    ): Unsubscribe => {
-      const offDrop = subscribe(dnd, 'drop', ({ op }) => {
-        if (
-          dropOutOps.has(op) &&
-          targetIdOf(op) === itemDroppableId(op.sourceId)
-        ) {
-          removeSource(op.sourceId);
-        }
-      });
-      return offDrop;
     },
   };
 }

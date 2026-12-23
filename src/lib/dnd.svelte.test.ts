@@ -645,8 +645,12 @@ describe('dnd', () => {
     const { dnd, sourceEl, dispose } = setup([pointerSensor()], { onDrop });
     const offBefore = subscribe(dnd, 'beforeDrop', (e) => e.preventDefault());
     let reason: string | undefined;
+    let cancelReason: string | undefined;
     subscribe(dnd, 'finish', ({ reason: r }) => {
       reason = r;
+    });
+    subscribe(dnd, 'cancel', ({ reason: r }) => {
+      cancelReason = r;
     });
 
     fire(sourceEl, 'pointerdown', 10, 10);
@@ -654,8 +658,36 @@ describe('dnd', () => {
     fire(window, 'pointerup', 250, 250);
 
     expect(reason).toBe('cancel');
+    expect(cancelReason).toBe('prevented');
     expect(onDrop).not.toHaveBeenCalled();
     offBefore();
+    dispose();
+  });
+
+  it('should report why a drag canceled', () => {
+    const { dnd, dispose } = setup([]);
+    const reasons: string[] = [];
+    subscribe(dnd, 'cancel', ({ reason }) => reasons.push(reason));
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    stopDrag(dnd, 1);
+
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'pointer',
+      sourceId: 'missing',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    stopDrag(dnd, 2);
+
+    expect(reasons).toEqual(['no-target', 'no-source']);
     dispose();
   });
 
@@ -4132,7 +4164,11 @@ describe('dnd', () => {
     subscribe(dnd, 'start', () => sequence.push('start'));
     subscribe(dnd, 'over', () => sequence.push('over'));
     subscribe(dnd, 'beforeDrop', () => sequence.push('beforeDrop'));
-    subscribe(dnd, 'cancel', () => sequence.push('cancel'));
+    let cancelReason: string | undefined;
+    subscribe(dnd, 'cancel', ({ reason }) => {
+      cancelReason = reason;
+      sequence.push('cancel');
+    });
     subscribe(dnd, 'finish', ({ reason }) => sequence.push(`finish:${reason}`));
 
     startDrag(dnd, {
@@ -4157,6 +4193,7 @@ describe('dnd', () => {
     ]);
     expect(drops).toBe(0);
     expect(beforeDropCalls).toBe(0);
+    expect(cancelReason).toBe('payload-error');
     expect(status(dnd)).toBe('idle');
     expect(operations(dnd).size).toBe(0);
     expect(isDragged(replacement)).toBe(false);
