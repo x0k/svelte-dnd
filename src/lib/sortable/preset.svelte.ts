@@ -263,7 +263,9 @@ function createSortableCore<
   // behaviors that restore on cancel.
   const records = new Map<PointerId, DragRecord>();
   // Reactive edge per active drag pointer so templates can style item
-  // insertion indicators without mirroring over-event state.
+  // insertion indicators without mirroring over-event state. It follows the
+  // resolved pointer hit rather than emitted behavior events, so accepted
+  // foreign payloads (which only emit on release) still show insertions.
   const edges = new SvelteMap<
     PointerId,
     { itemId: string; edge: SortableEdge }
@@ -271,11 +273,15 @@ function createSortableCore<
 
   function trackEdge(
     op: DragOperation<Data, LayoutPlatform<Plat>>,
-    phase: 'over' | 'drop' | 'cancel',
+    phase: 'over' | 'drop',
     target: SortableTarget<Item, string> | undefined
   ): void {
     if (phase === 'over' && target?.item && target.edge) {
-      edges.set(op.pointerId, { itemId: target.item.id, edge: target.edge });
+      const itemId = target.item.id;
+      const current = edges.get(op.pointerId);
+      if (current?.itemId !== itemId || current.edge !== target.edge) {
+        edges.set(op.pointerId, { itemId, edge: target.edge });
+      }
     } else {
       edges.delete(op.pointerId);
     }
@@ -367,11 +373,14 @@ function createSortableCore<
     if (target !== undefined) {
       event.target = target;
     }
-    trackEdge(op, phase, target);
+    if (phase !== 'over') {
+      edges.delete(op.pointerId);
+    }
     state.emit(event);
   }
 
   function emitOverNone(op: DragOperation<Data, LayoutPlatform<Plat>>): void {
+    edges.delete(op.pointerId);
     const lists = readLists();
     if (!locate(op.sourceId, lists) && !records.has(op.pointerId)) {
       return;
@@ -490,10 +499,6 @@ function createSortableCore<
     hovered?: Located<Item>
   ): void {
     const located = prelocated ?? locate(draggedId, lists);
-    // Foreign payloads are reported on release, not as live previews.
-    if (phase === 'over' && !located) {
-      return;
-    }
     const target = resolveHit(
       draggedId,
       located,
@@ -502,6 +507,7 @@ function createSortableCore<
       lists,
       hovered
     );
+    trackEdge(op, phase, target);
     if (!target) {
       return;
     }
@@ -547,11 +553,9 @@ function createSortableCore<
       return;
     }
     const located = locate(draggedId, lists);
-    // Foreign payloads are reported on release, not as live previews.
-    if (phase === 'over' && !located) {
-      return;
-    }
     const target = gapTarget(located, listId, preInsertion, items.length);
+    // Gap targets carry no item edge, clearing any hovered item indicator.
+    trackEdge(op, phase, target);
     const source = located
       ? listSource(located, records.get(op.pointerId)?.origin)
       : droppedItem !== undefined
@@ -797,7 +801,7 @@ function createSortableCore<
       return;
     }
     const rec = records.get(op.pointerId);
-    if (!rec || rec.terminal) {
+    if (rec?.terminal) {
       return;
     }
     if (targetId !== undefined && isOwnTargetId(targetId, readLists())) {

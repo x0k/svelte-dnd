@@ -4177,7 +4177,20 @@ describe('sortable raw events', () => {
     });
     moveDrag(dnd, 1, { x: 10, y: 70 });
     expect(events).toEqual([]);
+    expect(sortable.edge(items[1]!)).toBe('before');
+
+    moveDrag(dnd, 1, { x: 10, y: 100 });
+    expect(events).toEqual([]);
+    expect(sortable.edge(items[1]!)).toBe('after');
+
+    moveDrag(dnd, 1, { x: 10, y: 200 });
+    expect(events).toEqual([]);
+    expect(sortable.edge(items[1]!)).toBeUndefined();
+
+    moveDrag(dnd, 1, { x: 10, y: 70 });
+    expect(sortable.edge(items[1]!)).toBe('before');
     stopDrag(dnd, 1);
+    expect(sortable.edge(items[1]!)).toBeUndefined();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       phase: 'drop',

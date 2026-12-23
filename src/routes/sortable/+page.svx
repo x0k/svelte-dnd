@@ -64,8 +64,9 @@ fresh options without a manual disposal step.
 source list, and `to` is omitted when it is removed (such as drop-out). `from`
 is omitted when a foreign payload is dropped onto the sortable: `item` is the
 dropped payload and `to` is its resolved insertion position. Foreign payloads
-are reported on release. Update your state in the callback; the preset
-re-reads `items()` / `lists()` before every move.
+emit behavior events only on release, though `sortable.edge(item)` still
+tracks their hovered insertion edge. Update your state in the callback; the
+preset re-reads `items()` / `lists()` before every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
@@ -115,8 +116,9 @@ The list still handles its remaining empty space and edges by geometry.
 
 For an inline before/after indicator on the hovered item itself,
 `sortable.edge(item)` returns the reactive edge (`'before' | 'after'`) while a
-pointer drag targets that item and `undefined` otherwise. It updates as the
-pointer crosses the item's midpoint and clears on drop, cancel, or leaving:
+pointer drag—including an accepted foreign payload—targets that item and
+`undefined` otherwise. It updates as the pointer crosses the item's midpoint
+and clears on drop, cancel, or leaving:
 
 ```svelte
 {#each items as item (item.id)}
