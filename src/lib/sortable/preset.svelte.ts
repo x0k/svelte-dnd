@@ -28,12 +28,7 @@ import {
   type Rect,
 } from '../helpers/collision.js';
 import { insertItem, moveItem, type Identified } from '../helpers/list.js';
-import {
-  locateItem,
-  itemDroppableId,
-  listDroppableId,
-  type Located,
-} from './ids.js';
+import { locateItem, type Located } from './ids.js';
 import type { SortableListsMap } from './lists.js';
 import {
   sortableConfigState,
@@ -108,8 +103,8 @@ export interface SortableLists<
  *
  * Items need string `id`s (matching the draggable id); `sortable.item(item)`
  * creates the pair and resolves `data` lazily by id (a removed item throws).
- * The preset owns droppable ids `sortable-item:<itemId>` and
- * `sortable-list:<listId>` in the context.
+ * Item and list droppables use the item/list id directly, so ids must be
+ * unique within the context.
  */
 export function createSortableList<
   Item extends Identified<string>,
@@ -244,7 +239,8 @@ function createSortableCore<
     draggedId: string,
     hoveredItemId: string,
     op: DragOperation<Item, Plat>,
-    point: Point = currentPointOf(op)
+    point: Point = currentPointOf(op),
+    droppedItem?: Item
   ): void {
     const lists = readLists();
     const [hovered, draggedLocated] = locatePair(
@@ -254,7 +250,15 @@ function createSortableCore<
     );
     const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
-      place(draggedId, targetListId, op, point, lists, draggedLocated);
+      place(
+        draggedId,
+        targetListId,
+        op,
+        point,
+        lists,
+        draggedLocated,
+        droppedItem
+      );
     }
   }
 
@@ -264,14 +268,15 @@ function createSortableCore<
     op: DragOperation<Item, Plat>,
     point: Point = currentPointOf(op),
     lists: SortableListsMap<Item, string> = readLists(),
-    prelocated?: Located<Item>
+    prelocated?: Located<Item>,
+    droppedItem?: Item
   ): void {
     const targetItems = lists.get(targetListId);
     const located = prelocated ?? locate(draggedId, lists);
-    if (!targetItems || !located) {
+    const draggedItem = located?.item ?? droppedItem;
+    if (!targetItems || !draggedItem) {
       return;
     }
-    const { listId: sourceListId, item: draggedItem } = located;
     // Target items paired with transform-free layout rects; local arrays so
     // a nested state update cannot clobber them.
     const candidates: Item[] = [];
@@ -290,24 +295,39 @@ function createSortableCore<
     }
     const index = insertionIndex(point, rects, axis);
     const beforeId = candidates[index]?.id;
+    if (!located) {
+      const nextTarget = insertItem(targetItems, draggedItem, beforeId);
+      if (nextTarget === targetItems) {
+        return;
+      }
+      state.writeMove({
+        item: draggedItem,
+        to: {
+          listId: targetListId,
+          index: nextTarget.indexOf(draggedItem),
+        },
+      });
+      return;
+    }
+    const { listId: sourceListId, item: locatedItem } = located;
     if (sourceListId === targetListId) {
       const next = moveItem(targetItems, draggedId, beforeId);
       if (next === targetItems) {
         return;
       }
       state.writeMove({
-        item: draggedItem,
+        item: locatedItem,
         from: { listId: sourceListId, index: located.index },
-        to: { listId: targetListId, index: next.indexOf(draggedItem) },
+        to: { listId: targetListId, index: next.indexOf(locatedItem) },
       });
     } else {
-      const nextTarget = insertItem(targetItems, draggedItem, beforeId);
+      const nextTarget = insertItem(targetItems, locatedItem, beforeId);
       state.writeMove({
-        item: draggedItem,
+        item: locatedItem,
         from: { listId: sourceListId, index: located.index },
         to: {
           listId: targetListId,
-          index: nextTarget.indexOf(draggedItem),
+          index: nextTarget.indexOf(locatedItem),
         },
       });
     }
@@ -442,7 +462,7 @@ function createSortableCore<
         return;
       }
       const targetId = targetIdOf(op);
-      if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+      if (targetId !== undefined && targetId !== op.sourceId) {
         return;
       }
       const origin = origins.get(op.pointerId);
@@ -469,7 +489,7 @@ function createSortableCore<
     // No real target, or the source item's own droppable used as a
     // drop-out fallback: revert the live preview to the original slot
     // unless a layout refresh moved the target away under the pointer.
-    if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
+    if (targetId !== undefined && targetId !== op.sourceId) {
       return;
     }
     if (layoutRefreshed.has(op)) {
@@ -505,7 +525,7 @@ function createSortableCore<
       disabled: () =>
         (options.disabled?.() ?? false) || (options.locked?.() ?? false),
     });
-    const droppableId = itemDroppableId(itemId);
+    const droppableId = itemId;
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
@@ -524,14 +544,14 @@ function createSortableCore<
           placeFromHover(dragged.id, itemId, op);
         }
       },
-      onDrop: ({ draggable: dragged, op }) => {
+      onDrop: ({ data, draggable: dragged, op }) => {
         if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
         const point = dropPoint(op, droppableId, normal);
         if (point && (normal || !live)) {
-          placeFromHover(dragged.id, itemId, op, point);
+          placeFromHover(dragged.id, itemId, op, point, data);
         }
       },
     });
@@ -539,7 +559,7 @@ function createSortableCore<
   }
 
   function list(listId: string): Droppable<Item, Item, Plat> {
-    const droppableId = listDroppableId(listId);
+    const droppableId = listId;
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
@@ -556,14 +576,14 @@ function createSortableCore<
           place(dragged.id, listId, op);
         }
       },
-      onDrop: ({ draggable: dragged, op }) => {
+      onDrop: ({ data, draggable: dragged, op }) => {
         if (op.kind !== 'pointer') {
           return;
         }
         const normal = isNormalHit(op, normalDetect);
         const point = dropPoint(op, droppableId, normal);
         if (point && (normal || !live)) {
-          place(dragged.id, listId, op, point);
+          place(dragged.id, listId, op, point, readLists(), undefined, data);
         }
       },
     });

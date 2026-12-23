@@ -301,7 +301,7 @@ export function keyboardSensor(
         }
       }
       const itemLabel = labelOf(op.sourceId, sourceOf(op));
-      if (targetId) {
+      if (targetId !== undefined) {
         announce(
           announcements.overTarget({
             itemLabel,
@@ -332,9 +332,8 @@ export function keyboardSensor(
       if (announcements) {
         const sourceLabel = labelOf(op.sourceId, sourceOf(op));
         const targetId = targetIdOf(op);
-        const targetLabel = targetId
-          ? labelOf(targetId, targetOf(op))
-          : undefined;
+        const targetLabel =
+          targetId !== undefined ? labelOf(targetId, targetOf(op)) : undefined;
         const context: KeyboardFinishContext = { itemLabel: sourceLabel };
         if (handle && pos) {
           if (reason === 'drop') {

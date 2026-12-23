@@ -65,8 +65,10 @@
   const itemConfig = sortableConfig({
     lists: () => asListsMap(itemsByColumn),
     onMove({ item, from, to }) {
-      const source = itemsByColumn[from.listId];
-      source.splice(from.index, 1);
+      if (from) {
+        const source = itemsByColumn[from.listId];
+        source.splice(from.index, 1);
+      }
       if (to) {
         const target = itemsByColumn[to.listId];
         target.splice(to.index, 0, item);
@@ -77,7 +79,9 @@
   const columnConfig = sortableConfig({
     items: () => columnOrder,
     onMove({ item, from, to }) {
-      columnOrder.splice(from.index, 1);
+      if (from) {
+        columnOrder.splice(from.index, 1);
+      }
       if (to) {
         columnOrder.splice(to.index, 0, item);
       }

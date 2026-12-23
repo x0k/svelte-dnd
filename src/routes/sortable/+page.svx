@@ -23,7 +23,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -57,8 +59,11 @@ fresh options without a manual disposal step.
 pointer or keyboard moves an item. `from` and `to` are `{ listId, index }`
 positions; in single-list mode `listId` is `''`. `to.index` is the item's
 index after removal from its source list, and `to` is omitted when a recipe
-removes the item (such as drop-out). Update your state in the callback; the
-preset re-reads `items()` / `lists()` before every move.
+removes the item (such as drop-out). `from` is omitted when a foreign payload
+is dropped onto the sortable: `item` is the dropped payload and `to` is its
+resolved insertion position. Foreign payloads are reported on release. Update
+your state in the callback; the preset re-reads `items()` / `lists()` before
+every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
@@ -101,7 +106,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -171,8 +178,10 @@ import {
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -213,8 +222,10 @@ const columns: Columns = { backlog: [], done: [] };
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -246,8 +257,10 @@ const isColumn = (value: unknown): value is ColumnDef =>
 const itemConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -258,7 +271,9 @@ const itemConfig = sortableConfig({
 const columnConfig = sortableConfig({
   items: () => columnOrder,
   onMove({ item, from, to }) {
-    columnOrder.splice(from.index, 1);
+    if (from) {
+      columnOrder.splice(from.index, 1);
+    }
     if (to) {
       columnOrder.splice(to.index, 0, item);
     }
@@ -279,9 +294,11 @@ const dnd = createDnd({
 });
 ```
 
-Item ids must be unique across all sortables sharing a context. Without
-`accepts`, a config accepts every draggable, so overlapping sortables would
-compete for the same pointer position.
+Item and list ids must be unique across all sortables sharing a context.
+Without `accepts`, a config accepts every draggable, so overlapping sortables
+would compete for the same pointer position. Item droppables use the item id
+directly and list droppables use the list id directly, so an item id and a
+list id in the same context must not collide either.
 
 ## Keyboard navigation
 
@@ -303,7 +320,9 @@ import {
 const listConfig = sortableConfig({
   items: () => items,
   onMove({ item, from, to }) {
-    items.splice(from.index, 1);
+    if (from) {
+      items.splice(from.index, 1);
+    }
     if (to) {
       items.splice(to.index, 0, item);
     }
@@ -348,8 +367,10 @@ works.
 const listConfig = sortableConfig({
   lists: () => asListsMap(columns),
   onMove({ item, from, to }) {
-    const source = columns[from.listId];
-    source.splice(from.index, 1);
+    if (from) {
+      const source = columns[from.listId];
+      source.splice(from.index, 1);
+    }
     if (to) {
       const target = columns[to.listId];
       target.splice(to.index, 0, item);
@@ -369,8 +390,9 @@ was given, such as `pointerNavigation()`.
 
 - **Keyed, stable string ids.** Render with
   `{#each items as item (item.id)}` and key each list in multi-list mode.
-  Item ids must be unique within the sortable context and must not change
-  mid-drag.
+  Item ids and list ids are used directly as draggable/droppable ids and must
+  be unique within the sortable context (including across items and lists),
+  and must not change mid-drag.
 - **One element per item.** Attach both `drag(entities.draggable)` and
   `drop(entities.droppable)` to the same element, rendered once per item.
 - **No `out:` transitions on sortable items.** Removed items must detach

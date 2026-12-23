@@ -16,7 +16,6 @@ import {
 } from '../core/index.js';
 import type { Rect } from '../helpers/collision.js';
 import type { Identified } from '../helpers/list.js';
-import { itemDroppableId, listDroppableId } from './ids.js';
 import type { LayoutPlatform } from './preset.svelte.js';
 import {
   sortableConfigState,
@@ -91,9 +90,7 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
           return target;
         }
         const source = draggables(dnd).get(op.sourceId);
-        const sourceDroppable = droppables(dnd).get(
-          itemDroppableId(op.sourceId)
-        );
+        const sourceDroppable = droppables(dnd).get(op.sourceId);
         if (source && sourceDroppable && accepts(sourceDroppable, source)) {
           dropOutOps.add(op);
           return sourceDroppable;
@@ -106,10 +103,7 @@ export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
       dnd: Dnd<Data, LayoutPlatform<Plat>>
     ): Unsubscribe => {
       const offDrop = subscribe(dnd, 'drop', ({ op }) => {
-        if (
-          dropOutOps.has(op) &&
-          targetIdOf(op) === itemDroppableId(op.sourceId)
-        ) {
+        if (dropOutOps.has(op) && targetIdOf(op) === op.sourceId) {
           removeSource(op.sourceId);
         }
       });
@@ -158,7 +152,7 @@ function listBounds<Data, Plat extends AnyPlatform>(
   listId: string,
   items: readonly Identified<string>[]
 ): Rect | undefined {
-  const listDroppable = droppables(dnd).get(listDroppableId(listId));
+  const listDroppable = droppables(dnd).get(listId);
   const listEl = listDroppable ? elementOf(listDroppable) : undefined;
   if (listEl && platform.isAttached(listEl)) {
     const rect = platform.layoutRectOf(listEl);

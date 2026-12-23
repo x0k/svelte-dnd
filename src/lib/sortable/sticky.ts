@@ -9,7 +9,7 @@ import {
   type TargetResolver,
 } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
-import { ITEM_PREFIX, LIST_PREFIX, locateItem } from './ids.js';
+import { locateItem } from './ids.js';
 import type { SortableListsMap } from './lists.js';
 import { sortableConfigState, type SortableConfig } from './state.js';
 
@@ -18,6 +18,11 @@ export interface StickyRecipe {
   resolveTarget<Data, Plat extends AnyPlatform>(
     base: TargetResolver<Data, Plat>
   ): TargetResolver<Data, Plat>;
+}
+
+interface RetainedTarget<Data, Plat extends AnyPlatform> {
+  target: Droppable<Data, Data, Plat>;
+  sortable: boolean;
 }
 
 /**
@@ -34,7 +39,7 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
     ): TargetResolver<Data, Plat> {
       const retained = new WeakMap<
         DragOperation<Data, Plat>,
-        Droppable<Data, Data, Plat>
+        RetainedTarget<Data, Plat>
       >();
       return (dnd, op) => {
         if (op.kind !== 'pointer') {
@@ -42,7 +47,10 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         }
         const target = base(dnd, op);
         if (target) {
-          retained.set(op, target);
+          retained.set(op, {
+            target,
+            sortable: isSortableId(target.id, state.readLists()),
+          });
           return target;
         }
         const previous = retained.get(op);
@@ -53,18 +61,26 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
           retained.delete(op);
           return undefined;
         }
-        return previous;
+        return previous.target;
       };
     },
   };
 }
 
+function isSortableId(
+  id: string,
+  lists: SortableListsMap<Identified<string>, string>
+): boolean {
+  return lists.get(id) !== undefined || locateItem(id, lists) !== undefined;
+}
+
 function isRetained<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>,
-  target: Droppable<Data, Data, Plat>,
+  retained: RetainedTarget<Data, Plat>,
   lists: SortableListsMap<Identified<string>, string>
 ): boolean {
+  const { target, sortable } = retained;
   if (droppables(dnd).get(target.id) !== target) {
     return false;
   }
@@ -72,11 +88,8 @@ function isRetained<Data, Plat extends AnyPlatform>(
   if (!source || !accepts(target, source)) {
     return false;
   }
-  if (target.id.startsWith(ITEM_PREFIX)) {
-    return locateItem(target.id.slice(ITEM_PREFIX.length), lists) !== undefined;
-  }
-  if (target.id.startsWith(LIST_PREFIX)) {
-    return lists.get(target.id.slice(LIST_PREFIX.length)) !== undefined;
+  if (sortable && !isSortableId(target.id, lists)) {
+    return false;
   }
   return true;
 }

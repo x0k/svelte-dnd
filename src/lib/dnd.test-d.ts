@@ -354,7 +354,7 @@ test('createDnd type inference', () => {
     onMove: (move) => {
       expectTypeOf(move).toEqualTypeOf<SortableMove<Item, ''>>();
       expectTypeOf(move.item).toEqualTypeOf<Item>();
-      expectTypeOf(move.from).toEqualTypeOf<SortablePosition<''>>();
+      expectTypeOf(move.from).toEqualTypeOf<SortablePosition<''> | undefined>();
       expectTypeOf(move.to).toEqualTypeOf<SortablePosition<''> | undefined>();
     },
     axis: 'y',
@@ -438,7 +438,9 @@ test('createDnd type inference', () => {
     lists: () => asListsMap(keyboardLists),
     onMove: (move) => {
       expectTypeOf(move).toEqualTypeOf<SortableMove<Item, 'left' | 'right'>>();
-      expectTypeOf(move.from.listId).toEqualTypeOf<'left' | 'right'>();
+      expectTypeOf(move.from?.listId).toEqualTypeOf<
+        'left' | 'right' | undefined
+      >();
     },
     disabled: (listId) => {
       expectTypeOf(listId).toEqualTypeOf<'left' | 'right'>();
@@ -949,12 +951,14 @@ test('createDnd type inference', () => {
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
         expectTypeOf(move.from).toEqualTypeOf<
-          SortablePosition<'first' | 'second'>
+          SortablePosition<'first' | 'second'> | undefined
         >();
         expectTypeOf(move.to).toEqualTypeOf<
           SortablePosition<'first' | 'second'> | undefined
         >();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'first' | 'second' | undefined
+        >();
       },
     })
   );
@@ -973,7 +977,7 @@ test('createDnd type inference', () => {
       lists: () => asListsMap(hetero),
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<AItem | BItem>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'a' | 'b'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<'a' | 'b' | undefined>();
       },
     })
   );
@@ -991,7 +995,7 @@ test('createDnd type inference', () => {
       lists: () => stringMap,
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<string>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<string | undefined>();
       },
     })
   );
@@ -1003,7 +1007,9 @@ test('createDnd type inference', () => {
       lists: () => mapColumns,
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'first' | 'second' | undefined
+        >();
       },
     })
   );
@@ -1016,7 +1022,9 @@ test('createDnd type inference', () => {
       lists: () => readonlyMap,
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'first' | 'second' | undefined
+        >();
       },
     })
   );
@@ -1031,7 +1039,9 @@ test('createDnd type inference', () => {
       lists: () => mapLike,
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'first' | 'second'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'first' | 'second' | undefined
+        >();
       },
     })
   );
@@ -1053,7 +1063,9 @@ test('createDnd type inference', () => {
       lists: () => adapted,
       onMove: (move) => {
         expectTypeOf(move.item).toEqualTypeOf<Item>();
-        expectTypeOf(move.from.listId).toEqualTypeOf<'left' | 'right'>();
+        expectTypeOf(move.from?.listId).toEqualTypeOf<
+          'left' | 'right' | undefined
+        >();
       },
     })
   );

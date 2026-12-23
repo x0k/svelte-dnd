@@ -134,8 +134,10 @@
     sortableConfig({
       lists: () => asListsMap(columns),
       onMove({ item, from, to }) {
-        const source = columns[from.listId];
-        source.splice(from.index, 1);
+        if (from) {
+          const source = columns[from.listId];
+          source.splice(from.index, 1);
+        }
         if (to) {
           const target = columns[to.listId];
           target.splice(to.index, 0, item);
