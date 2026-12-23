@@ -475,9 +475,10 @@ last position.
 Keyboard moves update the lists immediately as you press keys, even when
 `live` is `false`. Pass `roving: rovingFocus()` to give each list one roving
 tab stop, and
-`announce: keyboardAnnouncements({ createAnnouncer: platform.createAnnouncer })`
-for screen-reader feedback; in multi-list mode, list labels come from the list
-container's `aria-label`, falling back to the list id. See
+`announce: keyboardAnnouncements({ createAnnouncer })` (with `createAnnouncer`
+from `@x0k/svelte-dnd/platforms/dom/announcer`) for screen-reader feedback; in
+multi-list mode, list labels come from the list container's `aria-label`,
+falling back to the list id. See
 [Plugins and modifiers]({resolve('/plugins')}) for the sensor options.
 
 Use the `disabled` option on `sortableConfig()` to disable keyboard pickup

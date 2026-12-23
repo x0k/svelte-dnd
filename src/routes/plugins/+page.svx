@@ -151,15 +151,17 @@ such as sortable lists.
 
 **`keyboardAnnouncements({ createAnnouncer, messages? })`** — speaks pickup
 instructions, current target or position, and drop/cancel results through a
-polite live region created by the strategy. Pass `createAnnouncer`, for
-example `platform.createAnnouncer` from the DOM platform. The default
-messages are English; override any of `pickUp`, `overTarget`, `noTarget`,
-`movedToPosition`, `dropped`, `cancelled`, or `disabled` with a string or a
-formatter function:
+polite live region created by the strategy. Pass a `CreateAnnouncer`, for
+example the DOM implementation from
+`@x0k/svelte-dnd/platforms/dom/announcer`. The default messages are English;
+override any of `pickUp`, `overTarget`, `noTarget`, `movedToPosition`,
+`dropped`, `cancelled`, or `disabled` with a string or a formatter function:
 
 ```ts
+import { createAnnouncer } from '@x0k/svelte-dnd/platforms/dom/announcer';
+
 keyboardAnnouncements({
-  createAnnouncer: platform.createAnnouncer,
+  createAnnouncer,
   messages: {
     dropped: ({ itemLabel }) => `${itemLabel} was dropped`,
   },

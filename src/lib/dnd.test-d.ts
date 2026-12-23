@@ -24,8 +24,10 @@ import {
   type KeyGesture,
   type TranslateElement,
   type GhostClonePreparer,
+  type CreateAnnouncer,
   type EntityAttachment,
 } from './core/index.js';
+import { createAnnouncer } from './platforms/dom/announcer.js';
 import * as dom from './platforms/dom/core.js';
 import {
   createGhostClonePreparer,
@@ -95,6 +97,7 @@ const platform = {
   ...dom,
   layoutRectOf,
   prepareGhostClone: prepareGhostClone,
+  createAnnouncer,
 };
 
 interface Item {
@@ -760,6 +763,7 @@ test('createDnd type inference', () => {
     GhostClonePreparer<Element>
   >();
   expectTypeOf(prepareGhostClone).toEqualTypeOf<GhostClonePreparer<Element>>();
+  expectTypeOf(createAnnouncer).toEqualTypeOf<CreateAnnouncer>();
   expectTypeOf(
     createGhostClonePreparer({ classes: ['ghost'], zIndex: 10 })
   ).toEqualTypeOf<GhostClonePreparer<Element>>();

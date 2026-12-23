@@ -13,6 +13,7 @@
     itemType,
     resolveTarget,
   } from '#lib/core/index.js';
+  import { createAnnouncer } from '#lib/platforms/dom/announcer.js';
   import * as domPlatform from '#lib/platforms/dom/core.js';
   import { createGhostClonePreparer } from '#lib/platforms/dom/ghost.js';
   import { layoutRectOf } from '#lib/platforms/dom/layout.js';
@@ -56,6 +57,7 @@
     ...createTouchInput(),
     layoutRectOf,
     prepareGhostClone: createGhostClonePreparer({ classes: ['board-ghost'] }),
+    createAnnouncer,
   };
   let columnOrder = $state(COLUMN_DEFS);
   let itemsByColumn = $state(createInitialColumns());
