@@ -6,6 +6,8 @@ export const ITEM_PREFIX = 'sortable-item:';
 export const LIST_PREFIX = 'sortable-list:';
 export const GAP_PREFIX = 'sortable-gap:';
 
+let nextScope = 0;
+
 /**
  * Creates a unique namespace for one sortable config's list and gap
  * droppables. Item droppables are keyed by the globally unique draggable id;
@@ -13,7 +15,7 @@ export const GAP_PREFIX = 'sortable-gap:';
  * scope when several sortables share one DnD context.
  */
 export function createSortableScope(): string {
-  return `s${crypto.randomUUID()}`;
+  return `s${++nextScope}`;
 }
 
 export function itemDroppableId(itemId: string): string {
