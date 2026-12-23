@@ -56,6 +56,11 @@
       "svelte": "./dist/src/plugins/keyboard-sensor/index.js",
       "default": "./dist/src/plugins/keyboard-sensor/index.js"
     },
+    "./plugins/autoscroll": {
+      "types": "./dist/types/plugins/autoscroll/index.d.ts",
+      "svelte": "./dist/src/plugins/autoscroll/index.js",
+      "default": "./dist/src/plugins/autoscroll/index.js"
+    },
     "./plugins/*": {
       "types": "./dist/types/plugins/*.svelte.d.ts",
       "svelte": "./dist/src/plugins/*.svelte.js",

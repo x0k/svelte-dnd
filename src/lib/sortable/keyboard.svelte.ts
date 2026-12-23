@@ -269,6 +269,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   }
 
   const navigation: KeyboardNavigation = {
+    driver: 'source',
     isDisabled(draggable) {
       const located = locateItem(draggable.id, state.readLists());
       return located ? isDisabledForList(located.listId) : true;

@@ -5,6 +5,7 @@ import { asRuntime } from './model.js';
 import {
   asOperation,
   type CancelReason,
+  type DragDriver,
   type DragKind,
   type DragOperation,
   type PointerId,
@@ -152,6 +153,7 @@ export interface DndSnapshot {
   operations: {
     pointerId: PointerId;
     kind: DragKind;
+    driver: DragDriver;
     sourceId: string;
     targetId: string | undefined;
     current: Point;
@@ -286,6 +288,7 @@ export function inspectDnd<Data, Plat extends AnyPlatform>(
       return {
         pointerId: op.pointerId,
         kind: op.kind,
+        driver: op.driver,
         sourceId: op.sourceId,
         targetId: operation.targetId,
         current: { ...operation.current },

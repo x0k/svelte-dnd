@@ -8,9 +8,9 @@
     drag,
     dragHandle,
     drop,
-    isDragged,
     isOver,
     itemType,
+    operations,
     resolveTarget,
   } from '#lib/core/index.js';
   import { createAnnouncer } from '#lib/platforms/dom/announcer.js';
@@ -18,7 +18,7 @@
   import { createGhostClonePreparer } from '#lib/platforms/dom/ghost.js';
   import { layoutRectOf } from '#lib/platforms/dom/layout.js';
   import { createTouchInput } from '#lib/platforms/dom/touch.js';
-  import { autoscroll } from '#lib/plugins/autoscroll.svelte.js';
+  import { autoscroll } from '#lib/plugins/autoscroll/index.js';
   import { dragScrollWheel } from '#lib/plugins/drag-scroll-wheel.svelte.js';
   import { dragScroll } from '#lib/plugins/drag-scroll.svelte.js';
   import { ghost } from '#lib/plugins/ghost.svelte.js';
@@ -145,6 +145,16 @@
     columnSortable[Symbol.dispose]();
     dnd[Symbol.dispose]();
   });
+
+  // Source-moving drags relocate the real element, so only point-driven
+  // drags show the source as a faded placeholder under the ghost.
+  const previewDragIds = $derived(
+    new Set(
+      [...operations(dnd).values()]
+        .filter((op) => op.driver === 'point')
+        .map((op) => op.sourceId)
+    )
+  );
 </script>
 
 <div class="board h-90 scrollbar-thin overflow-x-auto overflow-y-hidden pb-3">
@@ -152,7 +162,7 @@
     {#each columnOrder as column (column.id)}
       {const columnDroppable = $derived(itemSortable.list(column.id))}
       {const columnEntities = $derived(columnSortable.item(column))}
-      {const columnDragged = $derived(isDragged(columnEntities.draggable))}
+      {const columnDragged = $derived(previewDragIds.has(column.id))}
       <section
         animate:flip={{ duration: 350, easing: cubicOut }}
         class={[
@@ -205,7 +215,7 @@
               animate:flip={{ duration: 350, easing: cubicOut }}
               class={[
                 'item mb-2 cursor-grab rounded-md border border-neutral-200 bg-white px-[0.85rem] py-[0.65rem] text-base leading-7 text-neutral-700 select-none active:cursor-grabbing dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
-                isDragged(itemEntities.draggable) && 'opacity-35',
+                previewDragIds.has(item.id) && 'opacity-35',
               ]}
               {@attach drag(itemEntities.draggable)}
               {@attach drop(itemEntities.droppable)}

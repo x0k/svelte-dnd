@@ -265,17 +265,6 @@ export function keyboardSensor(
       );
     }
 
-    function focusActiveSource(): void {
-      if (activeId === undefined) {
-        return;
-      }
-      const source = draggables(dnd).get(activeId);
-      const el = source && elementOf(source);
-      if (el && platform.isAttached(el)) {
-        platform.focusElement(el);
-      }
-    }
-
     const offStart = subscribe(dnd, 'start', ({ op }) => {
       if (op.pointerId !== pointerId || !announcements) {
         return;
@@ -408,7 +397,11 @@ export function keyboardSensor(
               announcePosition(after);
             }
           }
-          focusActiveSource();
+          if (activeId !== undefined) {
+            // Live reorders move the focused DOM node, which can blur it;
+            // refocus after the consumer's DOM updates have settled.
+            scheduleFocusRestore(activeId);
+          }
         }
       }
     }
@@ -530,6 +523,7 @@ export function keyboardSensor(
             width: rect.width,
             height: rect.height,
           },
+          driver: currentNavigation.driver,
         });
         if (operations(dnd).get(pointerId) !== op) {
           // Vetoed by `beforeStart`: no operation, no active state.

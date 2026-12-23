@@ -31,7 +31,9 @@ plugin cleanups. It is idempotent and works with `using`.
 
 ## Drag operations
 
-An operation is one active drag.
+An operation is one active drag. `op.kind` identifies the starting sensor;
+`op.driver` says what moves: `'point'` for pointer/virtual-pointer drags and
+`'source'` when navigation moves the real element (`sortableKeyboard()`).
 
 <!-- gen:functions startDrag, moveDrag, refreshDrag, stopDrag, updateShape, sourceOf, targetOf, targetIdOf, currentPointOf, positionOf, deltaOf, shapeOf -->
 

@@ -85,6 +85,10 @@ symbol). `operation(dnd)` returns the first one; `operations(dnd)` returns
 all of them. The pointer sensor tracks multiple pointers; keyboard drags use
 a private symbol id. `op.kind` reports `'pointer'`, `'keyboard'`, or
 `'programmatic'`; sortable pointer geometry applies only to `'pointer'`.
+`op.driver` reports what moves during the drag: `'point'` for pointer and
+virtual-pointer navigation, or `'source'` when keyboard navigation moves the
+real element (such as `sortableKeyboard()`). Geometry-sensitive plugins use
+`driver` to choose between pointer and source-element bounds.
 
 Read operation state with:
 
@@ -112,6 +116,6 @@ you import only when needed. See
 ## Opaque records
 
 `Dnd`, `Draggable`, `Droppable`, and `DragOperation` expose no public state
-besides identity fields (`id`, `pointerId`, `sourceId`) and `kind`. State is
-read and updated only through the functions in the
+besides identity fields (`id`, `pointerId`, `sourceId`), `kind`, and
+`driver`. State is read and updated only through the functions in the
 [API reference]({resolve('/api')}).

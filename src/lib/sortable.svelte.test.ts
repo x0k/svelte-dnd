@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createDnd,
@@ -29,6 +29,7 @@ import { createAnnouncer } from './platforms/dom/announcer.js';
 import * as dom from './platforms/dom/core.js';
 import { prepareGhostClone } from './platforms/dom/ghost.js';
 import { layoutRectOf } from './platforms/dom/layout.js';
+import { autoscroll } from './plugins/autoscroll/index.js';
 import { ghost } from './plugins/ghost.svelte.js';
 
 const platform = {
@@ -223,6 +224,7 @@ describe('sortable (single list)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -314,6 +316,7 @@ describe('sortable (single list)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -391,6 +394,7 @@ describe('sortable (explicit drag kind)', () => {
     startDrag(dnd, {
       pointerId,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -420,6 +424,7 @@ describe('sortable (explicit drag kind)', () => {
     startDrag(dnd, {
       pointerId,
       kind: 'programmatic',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -492,6 +497,7 @@ describe('sortable (multi list)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -575,6 +581,7 @@ describe('sortable (multi list)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1256,7 +1263,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost(),
+        ghost({ shouldGhost: () => true }),
       ],
     });
     const sortable = createSortableList(dnd, listOptions);
@@ -1327,7 +1334,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost(),
+        ghost({ shouldGhost: () => true }),
       ],
     });
     const sortable = createSortableLists(dnd, listOptions);
@@ -1387,6 +1394,83 @@ describe('sortable keyboard navigation', () => {
     document.body.replaceChildren();
   });
 
+  it('autoscrolls an oversized keyboard-dragged item using the move direction', async () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const heights: Record<string, number> = { a: 20, b: 150, c: 5 };
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    const { el: container, detach: detachContainer } = box(
+      document.body,
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;'
+    );
+    cleanups.push(detachContainer);
+    const content = document.createElement('div');
+    content.style.cssText = 'position:relative;height:1000px;';
+    container.appendChild(content);
+
+    const render = () => {
+      let top = 0;
+      for (const item of items) {
+        const el = elements[item.id]!;
+        el.style.top = `${top}px`;
+        top += heights[item.id]!;
+      }
+    };
+    const listOptions = sortableConfig({
+      items: () => items,
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          items = applyItemMove(items, move);
+          // Mirror a Svelte render: layout updates asynchronously after state.
+          queueMicrotask(render);
+        },
+      }),
+    });
+    const keyboard = sortableKeyboard(listOptions);
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [
+        keyboard.plugin,
+        keyboardSensor({
+          navigation: keyboard.navigation,
+          roving: rovingFocus(),
+        }),
+        autoscroll(),
+      ],
+    });
+    const sortable = createSortableList(dnd, listOptions);
+    let top = 0;
+    for (const item of items) {
+      const el = document.createElement('div');
+      const height = heights[item.id]!;
+      el.style.cssText = `position:absolute;left:0;top:${top}px;width:100px;height:${height}px;`;
+      content.appendChild(el);
+      elements[item.id] = el;
+      top += height;
+      const entities = sortable.item(item);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    }
+
+    fireKey(elements['b']!, ' ');
+    // Swapping the 150px item past the 5px item leaves its bounds spanning
+    // both edge zones (top 25px, bottom 175px) while its midpoint stays in
+    // the middle of the container. The downward keyboard move supplies the
+    // direction so autoscroll starts instead of stalling.
+    fireKey(elements['b']!, 'ArrowDown');
+    await vi.waitFor(() => expect(container.scrollTop).toBeGreaterThan(0), {
+      timeout: 1500,
+    });
+    fireKey(elements['b']!, 'Escape');
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('shares the configured axis between the preset and keyboard navigation', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const listOptions = sortableConfig({
@@ -1436,6 +1520,7 @@ describe('sortable keyboard navigation', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1543,6 +1628,7 @@ describe('sortable (shared context)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -1646,6 +1732,7 @@ describe('sortable (shared context)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'c1',
       point: { x: 210, y: 10 },
       shape: { left: 200, top: 0, width: 100, height: 50 },
@@ -1712,6 +1799,7 @@ describe('sortable (shared context)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 210, y: 10 },
       shape: { left: 200, top: 0, width: 100, height: 50 },
@@ -1773,6 +1861,7 @@ describe('sortable (shared context)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 210, y: 10 },
       shape: { left: 200, top: 0, width: 100, height: 50 },
@@ -1980,6 +2069,7 @@ describe('sortable (removed item)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2063,6 +2153,7 @@ describe('sortable clipping', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2118,6 +2209,7 @@ describe('sortable (horizontal axis)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2179,6 +2271,7 @@ describe('sortable (live: false)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2251,6 +2344,7 @@ describe('sortable (foreign drops)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: externalItem.id,
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2355,6 +2449,7 @@ describe('sortable (foreign drops)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: externalItem.id,
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2429,6 +2524,7 @@ describe('sortable (multi list, transfer then reorder)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2498,6 +2594,7 @@ describe('sortable (cancel interactions)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2545,6 +2642,7 @@ describe('sortable (cancel interactions)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2605,6 +2703,7 @@ describe('sortable (cancel interactions)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2669,6 +2768,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2720,6 +2820,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2769,6 +2870,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2787,6 +2889,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2840,6 +2943,7 @@ describe('sortable (sticky targets)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'c',
         point: { x: 10, y: 130 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -2912,6 +3016,7 @@ describe('sortable (sticky targets)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'c',
         point: { x: 10, y: 130 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3004,6 +3109,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3071,6 +3177,7 @@ describe('sortable (sticky targets)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3181,6 +3288,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3199,6 +3307,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'b',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3248,6 +3357,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3297,6 +3407,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3313,6 +3424,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'b',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3364,6 +3476,7 @@ describe('sortable (remove on drop out)', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3425,6 +3538,7 @@ describe('sortable (remove on drop out)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3518,6 +3632,7 @@ describe('sortable (locked and disabled items)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3633,6 +3748,7 @@ describe('sortable raw events', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3741,6 +3857,7 @@ describe('sortable raw events', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: externalItem.id,
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3915,6 +4032,7 @@ describe('sortable (swap behavior)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId,
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -3997,6 +4115,7 @@ describe('sortable (swap behavior)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'a',
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -4330,6 +4449,7 @@ describe('sortable (swap drop targets)', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'a',
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -4434,6 +4554,7 @@ describe('sortable (gap droppables)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 20 },
       shape: { left: 0, top: 10, width: 100, height: 40 },
@@ -4540,6 +4661,7 @@ describe('sortable (gap droppables)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },
@@ -4599,6 +4721,7 @@ describe('sortable (gap droppables)', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 100, height: 50 },

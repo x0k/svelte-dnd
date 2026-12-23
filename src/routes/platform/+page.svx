@@ -136,7 +136,7 @@ const platform = {
 `rendererCore` builds the core port. Pass `isAttached: () => true` when your
 renderer has no detached state. Pass `pointerGestureOf` to convert raw
 renderer events to `PointerGesture`, or `onPointerDown` for an explicit
-subscription. Sortable presets also need `layoutRectOf`.
+subscription. Sortable presets and `autoscroll()` require `layoutRectOf`.
 
 <!-- gen:functions rendererAttributes, rendererText, rendererTraversal, rendererTree -->
 
@@ -160,7 +160,7 @@ operation names.
 | `announce: keyboardAnnouncements(...)` | Adds `textContentOf`, `labelOf` |
 | `ghost()` | `cloneElement`, `prepareGhostClone`, `rootElement`, `appendChild`, `removeElement`, `translateElement` |
 | `dragState()` | `attributeOf`, `setAttribute`, `removeAttribute` |
-| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement`, `requestFrame` |
+| `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement`, `layoutRectOf`, `requestFrame` |
 | Sortable presets | `layoutRectOf` |
 
 Conditional entries apply only when that strategy is configured.
