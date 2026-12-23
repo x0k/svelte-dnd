@@ -173,6 +173,7 @@
                 ? '-left-[11px]'
                 : '-right-[11px]',
             ]}
+            data-side={columnIndicator.side}
             aria-hidden="true"
           ></span>
         {/if}
