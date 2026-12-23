@@ -7195,6 +7195,11 @@ describe('dnd', () => {
       {
         scrollBy: (element, dx, dy) => {
           scrollDeltas.push(dy);
+          // Simulate a browser that refuses subpixel scroll requests so the
+          // tracker's fractional remainder is observable across frames.
+          if (Math.abs(dy) < 1) {
+            return false;
+          }
           return dom.scrollBy(element, dx, dy);
         },
       }
