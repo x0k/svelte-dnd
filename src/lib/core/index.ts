@@ -70,6 +70,7 @@ export type {
 } from './entities.js';
 export type {
   CancelReason,
+  DragDriver,
   DragKind,
   DragOperation,
   PointerId,

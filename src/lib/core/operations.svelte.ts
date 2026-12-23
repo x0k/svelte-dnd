@@ -35,11 +35,23 @@ export type CancelReason =
 // ── Drag operation ──
 
 /**
- * What drives a drag operation. Pointer-driven drags use pointer geometry
- * (midpoint placement, sticky/drop-out retention); keyboard and programmatic
- * drags use their own navigation or hooks.
+ * What drives a drag operation: the sensor that started it. Pointer-driven
+ * drags use pointer geometry (midpoint placement, sticky/drop-out retention);
+ * keyboard and programmatic drags use their own navigation or hooks.
  */
 export type DragKind = 'pointer' | 'keyboard' | 'programmatic';
+
+/**
+ * What moves during a drag operation.
+ *
+ * - `'point'`: the operation point moves while the source stays in place
+ *   (pointer sensors, virtual-pointer keyboard navigation, programmatic
+ *   moves). Geometry-sensitive plugins follow the point.
+ * - `'source'`: navigation moves the real source element (for example
+ *   `sortableKeyboard()`), and the operation point follows it. Plugins that
+ *   measure the dragged item use the source's layout bounds.
+ */
+export type DragDriver = 'point' | 'source';
 
 /**
  * Identity key for an active drag operation: the platform pointer id
@@ -53,6 +65,8 @@ declare const OPERATION_BRAND: unique symbol;
 export interface DragOperation<Data, Plat extends AnyPlatform> {
   readonly pointerId: PointerId;
   readonly kind: DragKind;
+  /** Whether the operation point or the real source element is being moved. */
+  readonly driver: DragDriver;
   readonly sourceId: string;
   /** Type-only sentinel carrying the context types; never present at runtime. */
   readonly [OPERATION_BRAND]: RecordBrand<Data, Plat>;
@@ -66,6 +80,11 @@ export interface StartOperationInit {
   sourceId: string;
   point: Point;
   shape: Shape;
+  /**
+   * What moves during the drag: `'point'` for virtual-pointer/programmatic
+   * movement or `'source'` when the real element is relocated.
+   */
+  driver: DragDriver;
 }
 
 export interface StopOperationOptions {
@@ -97,6 +116,7 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
 > {
   readonly pointerId: PointerId;
   readonly kind: DragKind;
+  readonly #driver: DragDriver;
   readonly sourceId: string;
   declare readonly [OPERATION_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
@@ -113,6 +133,7 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   constructor(owner: DndRuntime<Data, Plat>, init: StartOperationInit) {
     this.pointerId = init.pointerId;
     this.kind = init.kind;
+    this.#driver = init.driver;
     this.sourceId = init.sourceId;
     this.#owner = owner;
     this.#initial = { x: init.point.x, y: init.point.y };
@@ -124,6 +145,10 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
     });
     this.#current = $state({ x: init.point.x, y: init.point.y });
     this.#detectorInput = { point: this.#current, shape: this.#shape };
+  }
+
+  get driver(): DragDriver {
+    return this.#driver;
   }
 
   get owner(): DndRuntime<Data, Plat> {

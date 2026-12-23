@@ -523,6 +523,7 @@ export function keyboardSensor(
             width: rect.width,
             height: rect.height,
           },
+          driver: currentNavigation.driver,
         });
         if (operations(dnd).get(pointerId) !== op) {
           // Vetoed by `beforeStart`: no operation, no active state.

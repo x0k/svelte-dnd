@@ -678,6 +678,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -687,6 +688,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'missing',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -827,6 +829,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -943,6 +946,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 15, y: 26 },
       shape: { left: 5, top: 6, width: 30, height: 40 },
@@ -958,6 +962,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'keyboard',
+      driver: 'source',
       sourceId: 'src',
       point: { x: 15, y: 26 },
       shape: { left: 5, top: 6, width: 30, height: 40 },
@@ -969,7 +974,7 @@ describe('dnd', () => {
     portal.remove();
   });
 
-  it('should skip ghost clones for keyboard drags by default', () => {
+  it('should skip ghost clones for source-moving drags by default', () => {
     const portal = document.createElement('div');
     document.body.appendChild(portal);
     const dnd = createDnd({
@@ -990,6 +995,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 15, y: 26 },
       shape: { left: 5, top: 6, width: 30, height: 40 },
@@ -1000,12 +1006,52 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'keyboard',
+      driver: 'source',
       sourceId: 'src',
       point: { x: 15, y: 26 },
       shape: { left: 5, top: 6, width: 30, height: 40 },
     });
     expect(portal.children).toHaveLength(0);
     stopDrag(dnd, 2, { canceled: true });
+
+    startDrag(dnd, {
+      pointerId: 3,
+      kind: 'keyboard',
+      driver: 'point',
+      sourceId: 'src',
+      point: { x: 15, y: 26 },
+      shape: { left: 5, top: 6, width: 30, height: 40 },
+    });
+    expect(portal.children).toHaveLength(1);
+    stopDrag(dnd, 3, { canceled: true });
+
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    portal.remove();
+  });
+
+  it('should clone virtual-pointer keyboard drags by default', () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    const dnd = createDnd({
+      resolveTarget,
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone,
+      },
+      plugins: [keyboardSensor({ navigation: pointerNavigation() }), ghost()],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    fireKey(sourceEl, ' ');
+    expect(portal.children).toHaveLength(1);
+    fireKey(sourceEl, 'Escape');
+    expect(portal.children).toHaveLength(0);
 
     dnd[Symbol.dispose]();
     sourceEl.remove();
@@ -1111,6 +1157,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'x',
       point: { x: 0, y: 0 },
       shape: { left: 0, top: 0, width: 0, height: 0 },
@@ -1345,6 +1392,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1424,6 +1472,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1501,6 +1550,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 75, y: 50 },
       shape: { left: 0, top: 200, width: 50, height: 50 },
@@ -1603,6 +1653,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 7,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'x',
       point: { x: 0, y: 0 },
       shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -1654,6 +1705,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1726,6 +1778,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1792,6 +1845,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1854,6 +1908,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -1947,6 +2002,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2020,6 +2076,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId: 9,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 0, y: 0 },
         shape: { left: 0, top: 0, width: 0, height: 0 },
@@ -2140,6 +2197,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'x',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -2165,6 +2223,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'x',
       point: { x: 100, y: 100 },
       shape: { left: 50, top: 50, width: 50, height: 50 },
@@ -2400,6 +2459,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 250, y: 250 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2432,6 +2492,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -2443,6 +2504,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -2466,6 +2528,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2493,6 +2556,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -2500,6 +2564,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src2',
       point: { x: 10, y: 60 },
       shape,
@@ -2561,6 +2626,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 250, y: 250 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2605,6 +2671,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 25, y: 25 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2626,6 +2693,88 @@ describe('dnd', () => {
     const settled = container.scrollTop;
     await sleep(250);
     expect(container.scrollTop).toBe(settled);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    container.remove();
+  });
+
+  it('should autoscroll a real pointer sensor drag', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [pointerSensor(), autoscroll()],
+    });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.height = '1000px';
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    await moveWindow(100, 195);
+    await vi.waitFor(
+      () => {
+        expect(container.scrollTop).toBeGreaterThan(0);
+      },
+      { timeout: 1500 }
+    );
+    fire(window, 'pointerup', 100, 195);
+
+    dnd[Symbol.dispose]();
+    container.remove();
+  });
+
+  it('should autoscroll source drags from layout bounds, ignoring transforms', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [autoscroll()],
+    });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.height = '1000px';
+    const sourceEl = document.createElement('div');
+    // The layout slot is near the top edge (y=10 after scrollTop=100), while
+    // a FLIP/transition transform pushes the visual rect away from it.
+    sourceEl.style.cssText =
+      'position:absolute;left:90px;top:110px;width:20px;height:20px;transform:translateY(80px);';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    container.scrollTop = 100;
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'keyboard',
+      driver: 'source',
+      sourceId: 'src',
+      point: { x: 100, y: 100 },
+      shape: { left: 90, top: 10, width: 20, height: 20 },
+    });
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await vi.waitFor(
+      () => {
+        expect(container.scrollTop).toBeLessThan(100);
+      },
+      { timeout: 1500 }
+    );
 
     stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
@@ -2663,6 +2812,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2690,6 +2840,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2719,6 +2870,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2748,6 +2900,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2785,6 +2938,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2809,6 +2963,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2837,6 +2992,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2867,6 +3023,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -2874,6 +3031,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 20, y: 20 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3258,6 +3416,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 7,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3280,6 +3439,7 @@ describe('dnd', () => {
         {
           pointerId: 7,
           kind: 'pointer',
+          driver: 'point',
           sourceId: 'src',
           targetId: undefined,
           current: { x: 10, y: 10 },
@@ -3307,6 +3467,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 10, y: 10 },
         shape,
@@ -3363,6 +3524,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3439,6 +3601,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -3446,6 +3609,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src2',
       point: { x: 10, y: 70 },
       shape,
@@ -3473,6 +3637,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3495,6 +3660,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 10, y: 10 },
         shape,
@@ -3549,6 +3715,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3597,6 +3764,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3657,6 +3825,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3733,6 +3902,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3828,6 +3998,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'missing',
       point: { x: 0, y: 0 },
       shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -3857,6 +4028,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId: 1,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'missing',
         point: { x: 0, y: 0 },
         shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -3878,6 +4050,7 @@ describe('dnd', () => {
     const init = {
       pointerId: 1,
       kind: 'pointer' as const,
+      driver: 'point' as const,
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -3907,6 +4080,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3965,6 +4139,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -3994,6 +4169,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4027,6 +4203,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4083,6 +4260,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'other',
       point: { x: 10, y: 70 },
       shape,
@@ -4097,6 +4275,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape,
@@ -4154,6 +4333,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 250, y: 250 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4200,6 +4380,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4251,6 +4432,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4303,6 +4485,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'self',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4341,6 +4524,7 @@ describe('dnd', () => {
     const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 250, y: 250 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4384,6 +4568,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4425,6 +4610,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 0, y: 0 },
       shape: { left: 250, top: 250, width: 40, height: 40 },
@@ -4445,6 +4631,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4475,6 +4662,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -4527,6 +4715,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -5199,6 +5388,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 150, y: 50 },
       shape: { left: 100, top: 0, width: 200, height: 200 },
@@ -5254,6 +5444,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 150, y: 50 },
       shape: { left: 100, top: 0, width: 200, height: 200 },
@@ -5303,6 +5494,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 50, y: 50 },
       shape: { left: 0, top: 0, width: 100, height: 100 },
@@ -5351,6 +5543,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 50, y: 50 },
       shape: { left: 0, top: 0, width: 100, height: 100 },
@@ -6493,6 +6686,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 40, y: 50 },
       shape: { left: 40, top: 50, width: 30, height: 20 },
@@ -6540,6 +6734,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId: 1,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 10, y: 10 },
         shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6632,6 +6827,7 @@ describe('dnd', () => {
       startDrag(dnd, {
         pointerId: 1,
         kind: 'pointer',
+        driver: 'point',
         sourceId: 'src',
         point: { x: 0, y: 0 },
         shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -6683,6 +6879,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6726,6 +6923,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6743,6 +6941,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 3,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6783,6 +6982,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6801,6 +7001,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 10, y: 10 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -6846,6 +7047,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: dragInit?.kind ?? 'pointer',
+      driver: dragInit?.kind === 'keyboard' ? 'source' : 'point',
       sourceId: 'src',
       point: dragInit?.point ?? { x: 25, y: 25 },
       shape: dragInit?.shape ?? {
@@ -6906,6 +7108,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 25, y: 25 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -7074,6 +7277,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'keyboard',
+      driver: 'source',
       sourceId: 'src',
       point: { x: 225, y: 50 },
       shape: { left: 225, top: 40, width: 50, height: 20 },
@@ -7154,6 +7358,85 @@ describe('dnd', () => {
     expect(container.scrollLeft).toBeLessThan(300);
 
     cleanup();
+  });
+
+  it('should follow the virtual pointer for pointerNavigation keyboard autoscroll', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [
+        keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
+        autoscroll(),
+      ],
+    });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.cssText = 'position:relative;height:1000px;';
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:80px;top:80px;width:20px;height:20px;';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    fireKey(sourceEl, ' ');
+    // The source stays centered while the virtual pointer moves into the
+    // bottom edge zone; autoscroll must follow the pointer, not the source.
+    fireKey(sourceEl, 'ArrowDown');
+    await vi.waitFor(
+      () => {
+        expect(container.scrollTop).toBeGreaterThan(0);
+      },
+      { timeout: 1500 }
+    );
+    fireKey(sourceEl, 'Escape');
+
+    dnd[Symbol.dispose]();
+    container.remove();
+  });
+
+  it('should not scroll from a source edge when a virtual pointer is away from it', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [
+        keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
+        autoscroll(),
+      ],
+    });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.cssText = 'position:relative;height:1000px;';
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:80px;top:310px;width:20px;height:20px;';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    container.scrollTop = 300;
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    fireKey(sourceEl, ' ');
+    // The source is near the top edge while the virtual pointer moves back
+    // into the middle of the container; the pointer must win.
+    fireKey(sourceEl, 'ArrowDown');
+    await sleep(150);
+    expect(container.scrollTop).toBe(300);
+    fireKey(sourceEl, 'Escape');
+
+    dnd[Symbol.dispose]();
+    container.remove();
   });
 
   it('should autoscroll keyboard drags when the pointer leaves the scroll container', async () => {
@@ -7339,6 +7622,34 @@ describe('dnd', () => {
     moveDrag(dnd, 1, { x: 100, y: 180 });
     await sleep(250);
     expect(container.scrollTop).toBeGreaterThan(300);
+
+    cleanup();
+  });
+
+  it('should use the last keyboard move direction when oversized bounds span both edges', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        shape: { left: 0, top: 250, width: 200, height: 150 },
+        sourceCss:
+          'position:absolute;left:0;top:250px;width:200px;height:150px;',
+      }
+    );
+    container.scrollTop = 230;
+
+    // Bounds span y=20..170 inside the 200px container, so both edge zones
+    // match. The pointer is in neither zone, but keyboard navigation moved
+    // it downward, which selects the downward scroll direction.
+    moveDrag(dnd, 1, { x: 100, y: 130 });
+    await sleep(250);
+    const settled = container.scrollTop;
+    expect(settled).toBeGreaterThan(230);
+    await sleep(250);
+    expect(container.scrollTop).toBe(settled);
 
     cleanup();
   });
@@ -7556,6 +7867,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'src',
       point: { x: 25, y: 25 },
       shape: { left: 0, top: 0, width: 50, height: 50 },
@@ -7609,6 +7921,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'a',
       point: { x: 0, y: 0 },
       shape,
@@ -7622,6 +7935,7 @@ describe('dnd', () => {
     startDrag(dnd, {
       pointerId: 2,
       kind: 'pointer',
+      driver: 'point',
       sourceId: 'b',
       point: { x: 0, y: 0 },
       shape,

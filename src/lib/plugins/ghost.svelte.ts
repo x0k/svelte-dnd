@@ -8,6 +8,7 @@ import {
   subscribe,
   type AnyPlatform,
   type Dnd,
+  type DragDriver,
   type DragKind,
   type PlatformCapabilities,
   type PlatformElement,
@@ -41,22 +42,24 @@ export type GhostPlugin = <Data, Plat extends AnyPlatform>(
 export interface GhostOperation {
   readonly pointerId: PointerId;
   readonly kind: DragKind;
+  readonly driver: DragDriver;
   readonly sourceId: string;
 }
 
 export interface GhostOptions {
   /**
-   * Decides whether an operation gets a ghost clone. Defaults to skipping
-   * keyboard drags (`op.kind !== 'keyboard'`), because keyboard navigation
-   * that moves the real element (such as `sortableKeyboard`) already shows
-   * the drag in place. For virtual-pointer navigation, return `true` for
-   * keyboard operations to use the clone as pointer feedback.
+   * Decides whether an operation gets a ghost clone. Defaults to `true` for
+   * point-driven drags and `false` for source-moving drags
+   * (`op.driver === 'source'`), because navigation that moves the real
+   * element (such as `sortableKeyboard`) already shows the drag in place.
+   * Virtual-pointer navigation (`pointerNavigation`) uses the `'point'`
+   * driver and therefore gets a clone by default.
    */
   shouldGhost?: (op: GhostOperation) => boolean;
 }
 
 function defaultShouldGhost(op: GhostOperation): boolean {
-  return op.kind !== 'keyboard';
+  return op.driver !== 'source';
 }
 
 /**

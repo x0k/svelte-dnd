@@ -236,6 +236,7 @@ export function pointerSensor(
         const op = startDrag(dnd, {
           pointerId,
           kind: 'pointer',
+          driver: 'point',
           sourceId: draggable.id,
           point: { x, y },
           shape: {

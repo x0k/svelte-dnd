@@ -1,5 +1,7 @@
 import type { PlatformCapabilities, PointerId } from '../../core/index.js';
-import type { ScrollOutcome } from './types.js';
+
+/** Result of applying one frame's scroll delta to a container. */
+export type ScrollOutcome = 'moved' | 'pending' | 'blocked';
 
 interface Remainder {
   dx: number;

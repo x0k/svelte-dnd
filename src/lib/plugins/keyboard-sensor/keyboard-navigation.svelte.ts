@@ -1,4 +1,9 @@
-import type { KeyGesture, PointerId, StopReason } from '../../core/index.js';
+import type {
+  DragDriver,
+  KeyGesture,
+  PointerId,
+  StopReason,
+} from '../../core/index.js';
 import type { Point } from '../../helpers/collision.js';
 import type { Identified } from '../../helpers/list.js';
 
@@ -62,6 +67,13 @@ export interface KeyboardNavigation {
   isDisabled?(draggable: Identified<string>): boolean;
   /** Roving tabindex group for the draggable, when supported. */
   rovingGroup?(draggable: Identified<string>): KeyboardRovingGroup | undefined;
+  /**
+   * What this navigation moves: `'source'` moves the real dragged element
+   * in the DOM, while `'point'` moves only the operation point.
+   * Geometry-sensitive plugins use it to choose between source bounds and
+   * pointer bounds.
+   */
+  readonly driver: DragDriver;
   start(op: KeyboardNavigationOperation): KeyboardNavigationHandle | undefined;
 }
 
@@ -84,13 +96,16 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
  * Virtual-pointer keyboard navigation: arrow keys move the drag point by
  * `step` pixels (×4 with Shift). Pass it to `keyboardSensor({ navigation })`
  * for plain draggables; omit it to keep virtual-pointer movement out of the
- * bundle.
+ * bundle. The operation uses the `'point'` driver: autoscroll, ghost clones
+ * and other geometry-sensitive plugins follow the virtual pointer rather than
+ * the stationary source element.
  */
 export function pointerNavigation(
   options: PointerNavigationOptions = {}
 ): KeyboardNavigationSource {
   const step = $derived(options.step ?? 24);
   const navigation: KeyboardNavigation = {
+    driver: 'point',
     start(op) {
       const point = { x: op.point.x, y: op.point.y };
       return {

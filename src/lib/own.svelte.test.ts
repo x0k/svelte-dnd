@@ -84,6 +84,7 @@ describe('own', () => {
         startDrag(dnd, {
           pointerId: 1,
           kind: 'pointer',
+          driver: 'point',
           sourceId: 'src',
           point: { x: 0, y: 0 },
           shape: { left: 0, top: 0, width: 10, height: 10 },

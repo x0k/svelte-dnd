@@ -17,6 +17,7 @@ import {
   subscribe,
   type Dnd,
   type DndPlugin,
+  type DragDriver,
   type DragKind,
   type Draggable,
   type DraggableOptions,
@@ -50,6 +51,7 @@ import {
   rovingFocus,
   type KeyboardAnnouncementStrategy,
   type KeyboardAnnouncements,
+  type KeyboardNavigation,
   type KeyboardNavigationSource,
   type KeyboardSensorOptions,
   type RovingFocusHooks,
@@ -299,6 +301,29 @@ test('createDnd type inference', () => {
     isInteractive: (target: HTMLElement, el: HTMLElement) => target !== el,
   });
 
+  // Navigation declares whether it moves the operation point or the source
+  // element explicitly.
+  expectTypeOf<KeyboardNavigation['driver']>().toEqualTypeOf<DragDriver>();
+  expectTypeOf(pointerNavigation().navigationOf({ id: 'item' })).toEqualTypeOf<
+    KeyboardNavigation | undefined
+  >();
+  keyboardSensor({
+    navigation: {
+      navigationOf: () => ({
+        driver: 'point',
+        start: () => undefined,
+      }),
+    },
+  });
+  keyboardSensor({
+    navigation: {
+      navigationOf: () => ({
+        // @ts-expect-error navigation driver must be point or source
+        driver: 'dom',
+        start: () => undefined,
+      }),
+    },
+  });
   // Keyboard sensor options and message formatter contexts are typed.
   // Navigation is required; pointerNavigation configures virtual-pointer
   // arrow movement.
@@ -830,7 +855,12 @@ test('createDnd type inference', () => {
   void invalidPrepareClone;
   // @ts-expect-error unknown ghost option
   ghost({ prepareGhostClone: prepareGhostClone });
-  ghost({ shouldGhost: (op) => op.kind !== 'keyboard' });
+  ghost({
+    shouldGhost: (op) => {
+      expectTypeOf(op.driver).toEqualTypeOf<DragDriver>();
+      return op.kind !== 'keyboard';
+    },
+  });
   // @ts-expect-error shouldGhost must return boolean
   ghost({ shouldGhost: () => 'yes' });
   // Drag-state plugin requires attribute read/write capabilities and
@@ -851,6 +881,24 @@ test('createDnd type inference', () => {
     resolveTarget,
     platform: minimalPlatform,
     // @ts-expect-error autoscroll requires scroll operations
+    plugins: [autoscroll()],
+  });
+  // Autoscroll requires transform-free layout bounds alongside its scroll
+  // and hit-test operations.
+  const autoscrollWithoutLayout = {
+    rectOf: platform.rectOf,
+    isAttached: platform.isAttached,
+    elementFromPoint: platform.elementFromPoint,
+    scrollableAncestorsOf: platform.scrollableAncestorsOf,
+    scrollBy: platform.scrollBy,
+    viewportRect: platform.viewportRect,
+    scrollingElement: platform.scrollingElement,
+    requestFrame: platform.requestFrame,
+  };
+  createDnd({
+    resolveTarget,
+    platform: autoscrollWithoutLayout,
+    // @ts-expect-error autoscroll requires layoutRectOf
     plugins: [autoscroll()],
   });
   expectTypeOf(autoscrollSpeed()).toEqualTypeOf<AutoscrollSpeed>();
@@ -1253,14 +1301,34 @@ test('drag kind type inference', () => {
   const op = startDrag(dnd, {
     pointerId: 'custom-pointer',
     kind: 'pointer',
+    driver: 'point',
     sourceId: 'src',
     point: { x: 0, y: 0 },
     shape: { left: 0, top: 0, width: 10, height: 10 },
   });
   expectTypeOf(op.kind).toEqualTypeOf<DragKind>();
+  expectTypeOf(op.driver).toEqualTypeOf<DragDriver>();
+  startDrag(dnd, {
+    pointerId: 'custom-pointer',
+    kind: 'keyboard',
+    driver: 'point',
+    sourceId: 'src',
+    point: { x: 0, y: 0 },
+    shape: { left: 0, top: 0, width: 10, height: 10 },
+  });
+  startDrag(dnd, {
+    pointerId: 1,
+    kind: 'pointer',
+    // @ts-expect-error driver must be point or source
+    driver: 'dom',
+    sourceId: 'src',
+    point: { x: 0, y: 0 },
+    shape: { left: 0, top: 0, width: 10, height: 10 },
+  });
   // @ts-expect-error kind is required
   startDrag(dnd, {
     pointerId: 1,
+    driver: 'point',
     sourceId: 'src',
     point: { x: 0, y: 0 },
     shape: { left: 0, top: 0, width: 10, height: 10 },
@@ -1269,6 +1337,7 @@ test('drag kind type inference', () => {
     pointerId: 1,
     // @ts-expect-error kind must be pointer, keyboard, or programmatic
     kind: 'mouse',
+    driver: 'point',
     sourceId: 'src',
     point: { x: 0, y: 0 },
     shape: { left: 0, top: 0, width: 10, height: 10 },
