@@ -18,8 +18,22 @@ export function gapDroppableId(listId: string, index: number): string {
   return `${GAP_PREFIX}${index}:${listId}`;
 }
 
-/** Returns the list id encoded in a gap droppable id, if it is one. */
-export function gapListIdOf(targetId: string): string | undefined {
+/** Parsed kind of a preset-owned sortable droppable id. */
+export type SortableDroppableRef =
+  | { kind: 'item'; itemId: string }
+  | { kind: 'list'; listId: string }
+  | { kind: 'gap'; listId: string; index: number };
+
+/** Parses a preset-owned droppable id; returns undefined for foreign ids. */
+export function parseDroppableId(
+  targetId: string
+): SortableDroppableRef | undefined {
+  if (targetId.startsWith(ITEM_PREFIX)) {
+    return { kind: 'item', itemId: targetId.slice(ITEM_PREFIX.length) };
+  }
+  if (targetId.startsWith(LIST_PREFIX)) {
+    return { kind: 'list', listId: targetId.slice(LIST_PREFIX.length) };
+  }
   if (!targetId.startsWith(GAP_PREFIX)) {
     return undefined;
   }
@@ -32,7 +46,30 @@ export function gapListIdOf(targetId: string): string | undefined {
   if (!Number.isInteger(index) || index < 0) {
     return undefined;
   }
-  return rest.slice(separator + 1);
+  return {
+    kind: 'gap',
+    listId: rest.slice(separator + 1),
+    index,
+  };
+}
+
+/**
+ * Checks whether a preset-owned target id is still present in the configured
+ * lists. Item targets must resolve to a current item; list and gap targets
+ * must reference an existing list. Returns undefined for foreign droppable ids.
+ */
+export function isTargetInLists(
+  targetId: string,
+  lists: SortableListsMap<Identified<string>, string>
+): boolean | undefined {
+  const target = parseDroppableId(targetId);
+  if (!target) {
+    return undefined;
+  }
+  if (target.kind === 'item') {
+    return locateItem(target.itemId, lists) !== undefined;
+  }
+  return lists.get(target.listId) !== undefined;
 }
 
 export interface Located<Item> {

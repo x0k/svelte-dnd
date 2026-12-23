@@ -243,10 +243,13 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     if (sameList && index === located.index) {
       return false;
     }
-    const targetItem = targetItems[index];
+    const targetItem = targetItems[Math.min(index, targetItems.length - 1)];
     const target: SortableTarget<Identified<string>, string> = {
       listId: targetListId,
       index,
+      // Cross-list moves clamp index to the list length; expose the item at
+      // or before that slot (the last item when appending) so item-based
+      // behaviors such as swap still have a destination item.
       ...(targetItem ? { item: targetItem } : {}),
     };
     state.emit({

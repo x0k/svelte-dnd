@@ -221,13 +221,14 @@ export function swapBehavior<
       return;
     }
     const sourceId = event.source.item.id;
-    if (emitSwap(options, context, sourceId, event.target.item.id)) {
+    const targetId = event.target.item.id;
+    if (emitSwap(options, context, sourceId, targetId)) {
       let drag = drags.get(event.dragId);
       if (!drag) {
         drag = { sourceId, history: [] };
         drags.set(event.dragId, drag);
       }
-      drag.history.push(event.target.item.id);
+      drag.history.push(targetId);
     }
   };
 }

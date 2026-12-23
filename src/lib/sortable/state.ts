@@ -49,7 +49,12 @@ export interface SortableTarget<Item, ListId extends string> {
   listId: ListId;
   /** Insertion index after removing the dragged item (if it is in a list). */
   index: number;
-  /** The hovered item when the hit is on an item rather than list space. */
+  /**
+   * The targeted item. Pointer item hits and keyboard steps to a list slot
+   * carry the item at or before that slot (clamped to the last item when a
+   * keyboard step appends); omitted for pointer list/gap hits, keyboard
+   * targets in an empty list, and keyboard drops.
+   */
   item?: Item;
   /**
    * Which half of the hovered item a pointer hit. Present for pointer item

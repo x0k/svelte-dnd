@@ -29,14 +29,12 @@ import {
 } from '../helpers/collision.js';
 import { type Identified } from '../helpers/list.js';
 import {
-  ITEM_PREFIX,
-  LIST_PREFIX,
+  isTargetInLists,
   locateItem,
   locatePair,
   itemDroppableId,
   listDroppableId,
   gapDroppableId,
-  gapListIdOf,
   type Located,
 } from './ids.js';
 import type { SortableListsMap } from './lists.js';
@@ -361,14 +359,7 @@ function createSortableCore<
     targetId: string,
     lists: SortableListsMap<Item, string>
   ): boolean {
-    if (targetId.startsWith(ITEM_PREFIX)) {
-      return locate(targetId.slice(ITEM_PREFIX.length), lists) !== undefined;
-    }
-    if (targetId.startsWith(LIST_PREFIX)) {
-      return lists.get(targetId.slice(LIST_PREFIX.length)) !== undefined;
-    }
-    const gapListId = gapListIdOf(targetId);
-    return gapListId !== undefined && lists.get(gapListId) !== undefined;
+    return isTargetInLists(targetId, lists) === true;
   }
 
   function edgeFromRect(point: Point, rect: Rect): SortableEdge {

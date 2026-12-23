@@ -139,12 +139,14 @@ Each event carries `dragId`, `phase` (`'start' | 'over' | 'drop' | 'cancel'`),
 `target` is present when a hit was resolved:
 `{ listId, index, item?, edge? }`. `index` is already the insertion index
 after removing the dragged item from its source list, so move handlers can
-apply it directly. `item` is the hovered item when the pointer is over an
-item, and is omitted when the hit is on empty list space or an explicit gap.
-`edge` is `'before' | 'after'` for pointer item hits, matching which half of
-the hovered item the preset resolved; it is omitted for list, gap, and
-keyboard targets. Swap handlers use `item`; move handlers only need `listId`
-and `index`; insertion indicators can use `item` and `edge`.
+apply it directly. `item` is the hovered item for pointer item hits, and the
+item at or before the target slot for keyboard steps—clamped to the last item
+when a cross-list step lands past a shorter list. It is omitted for pointer
+list/gap hits and keyboard targets in an empty list. `edge` is
+`'before' | 'after'` for pointer item hits, matching which half of the hovered
+item the preset resolved; it is omitted for list, gap, and keyboard targets.
+Swap handlers use `item`; move handlers only need `listId` and `index`;
+insertion indicators can use `item` and `edge`.
 
 `target` is omitted on `start`, `cancel`, on `over` when no target is hit, on
 pointer drop-out removals, and on keyboard `drop` (keyboard steps apply
@@ -155,8 +157,9 @@ moves: live pointer previews, keyboard steps, foreign inserts, targetless
 drop-out removals, and cancel/restores. Pass `live: false` to defer pointer
 previews until drop. `swapBehavior({ onSwap })` swaps the dragged item with
 the hovered item once on pointer drop; hovering does not preview or mutate,
-and dropping on list/gap space does not swap. Keyboard steps swap immediately,
-and canceling a keyboard drag replays earlier steps in reverse:
+and dropping on list/gap space does not swap. Keyboard steps swap immediately
+(with targets clamped to a non-empty shorter list's last item), and canceling
+a keyboard drag replays earlier steps in reverse:
 
 ```ts
 import { swapBehavior, sortableConfig } from '@x0k/svelte-dnd/sortable';
