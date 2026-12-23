@@ -72,6 +72,8 @@ export type {
   CancelReason,
   DragDriver,
   DragKind,
+  DragMatchOperation,
+  DragMatchPredicate,
   DragOperation,
   PointerId,
   PositionSnapshot,

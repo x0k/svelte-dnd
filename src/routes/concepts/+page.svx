@@ -89,6 +89,8 @@ a private symbol id. `op.kind` reports `'pointer'`, `'keyboard'`, or
 virtual-pointer navigation, or `'source'` when keyboard navigation moves the
 real element (such as `sortableKeyboard()`). Geometry-sensitive plugins use
 `driver` to choose between pointer and source-element bounds.
+`isDragged(draggable, match)` and `isOver(droppable, match)` accept an
+optional `DragMatchPredicate` over the operation's public fields.
 
 Read operation state with:
 

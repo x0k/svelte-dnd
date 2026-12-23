@@ -7,6 +7,8 @@ import {
   createDroppable,
   drag,
   drop,
+  isDragged,
+  isOver,
   itemType,
   draggables,
   droppables,
@@ -19,6 +21,7 @@ import {
   type DndPlugin,
   type DragDriver,
   type DragKind,
+  type DragMatchPredicate,
   type Draggable,
   type DraggableOptions,
   type Droppable,
@@ -1308,6 +1311,33 @@ test('drag kind type inference', () => {
   });
   expectTypeOf(op.kind).toEqualTypeOf<DragKind>();
   expectTypeOf(op.driver).toEqualTypeOf<DragDriver>();
+  const draggable = createDraggable(dnd, {
+    id: 'typed-src',
+    data: () => ({ value: 1 }),
+  });
+  const droppable = createDroppable(dnd, { id: 'typed-dst' });
+  expectTypeOf(isDragged(draggable)).toEqualTypeOf<boolean>();
+  expectTypeOf(isOver(droppable)).toEqualTypeOf<boolean>();
+  const pointPreview: DragMatchPredicate = (op) => {
+    expectTypeOf(op.kind).toEqualTypeOf<DragKind>();
+    expectTypeOf(op.driver).toEqualTypeOf<DragDriver>();
+    return op.driver === 'point';
+  };
+  expectTypeOf(isDragged(draggable, pointPreview)).toEqualTypeOf<boolean>();
+  expectTypeOf(isOver(droppable, pointPreview)).toEqualTypeOf<boolean>();
+  expectTypeOf(
+    isDragged(draggable, (op) => {
+      expectTypeOf(op.kind).toEqualTypeOf<DragKind>();
+      expectTypeOf(op.driver).toEqualTypeOf<DragDriver>();
+      return op.kind === 'pointer' && op.driver === 'point';
+    })
+  ).toEqualTypeOf<boolean>();
+  // @ts-expect-error matcher must be a predicate
+  isDragged(draggable, 'point');
+  // @ts-expect-error matcher must be a predicate
+  isOver(droppable, 'source');
+  // @ts-expect-error predicate must return boolean
+  isDragged(draggable, (op) => op.kind);
   startDrag(dnd, {
     pointerId: 'custom-pointer',
     kind: 'keyboard',

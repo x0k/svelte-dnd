@@ -3818,6 +3818,60 @@ describe('sortable raw events', () => {
     document.body.replaceChildren();
   });
 
+  it('tracks reactive hover edges per item', () => {
+    const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        onEvent: moveBehavior({ live: false, onMove: () => {} }),
+      })
+    );
+    const cleanups = attachItems(
+      document.body,
+      sortable,
+      items,
+      (i) => `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    expect(sortable.edge(items[0]!)).toBeUndefined();
+    expect(sortable.edge(items[1]!)).toBeUndefined();
+
+    moveDrag(dnd, 1, { x: 10, y: 70 });
+    expect(sortable.edge(items[1]!)).toBe('before');
+    expect(sortable.edge(items[2]!)).toBeUndefined();
+
+    moveDrag(dnd, 1, { x: 10, y: 100 });
+    expect(sortable.edge(items[1]!)).toBe('after');
+
+    moveDrag(dnd, 1, { x: 10, y: 200 });
+    expect(sortable.edge(items[1]!)).toBeUndefined();
+
+    moveDrag(dnd, 1, { x: 10, y: 70 });
+    expect(sortable.edge(items[1]!)).toBe('before');
+    stopDrag(dnd, 1);
+    expect(sortable.edge(items[1]!)).toBeUndefined();
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('emits only a foreign drop event with a foreign source', () => {
     const items: Item[] = [{ id: 'a' }, { id: 'b' }];
     const externalItem: Item = { id: 'x', tag: 'external' };

@@ -9,7 +9,7 @@ import {
 import type { DragModifier } from '../helpers/modifiers.js';
 import type { Dnd } from './dnd.js';
 import { asRuntime } from './model.js';
-import type { DragOperation } from './operations.svelte.js';
+import type { DragMatchPredicate, DragOperation } from './operations.svelte.js';
 import type { AnyPlatform, NativeEvent, PlatformElement } from './platform.js';
 import type { DndRuntime } from './runtime.js';
 
@@ -498,18 +498,28 @@ export function drop<Item extends Data, Data, Plat extends AnyPlatform>(
 
 // ── Accessors ──
 
-/** Reactive `true` while any active operation uses this source. */
+/**
+ * Reactive `true` while any active operation uses this source and matches
+ * `match`: omit to match any operation, or pass a predicate over the
+ * operation's public fields.
+ */
 export function isDragged<Item, Data, Plat extends AnyPlatform>(
-  draggable: Draggable<Item, Data, Plat>
+  draggable: Draggable<Item, Data, Plat>,
+  match?: DragMatchPredicate
 ): boolean {
-  return asDraggable(draggable).owner.isDragged(draggable.id);
+  return asDraggable(draggable).owner.isDragged(draggable.id, match);
 }
 
-/** Reactive `true` while any active operation targets this droppable. */
+/**
+ * Reactive `true` while any active operation targets this droppable and
+ * matches `match`: omit to match any operation, or pass a predicate over the
+ * operation's public fields.
+ */
 export function isOver<Item, Data, Plat extends AnyPlatform>(
-  droppable: Droppable<Item, Data, Plat>
+  droppable: Droppable<Item, Data, Plat>,
+  match?: DragMatchPredicate
 ): boolean {
-  return asDroppable(droppable).owner.isOver(droppable.id);
+  return asDroppable(droppable).owner.isOver(droppable.id, match);
 }
 
 /** The element currently attached to an entity. */

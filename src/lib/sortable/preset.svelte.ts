@@ -1,3 +1,5 @@
+import { SvelteMap } from 'svelte/reactivity';
+
 import {
   createDraggable,
   createDroppable,
@@ -98,6 +100,12 @@ export interface SortableList<
    * bounds and ignore `swapBehavior()` because they carry no hovered item.
    */
   gap(listId: ListId, index: number): Droppable<Item, Data, Plat>;
+  /**
+   * Reactive hover edge of an item while a pointer drag targets it, or
+   * `undefined` otherwise. Updates when the pointer crosses the item's
+   * midpoint and clears when the pointer leaves, drops, or cancels.
+   */
+  edge(item: Item): SortableEdge | undefined;
   /**
    * Unsubscribes event reporting and origin tracking. Call **before**
    * disposing the context (disposal first would fire cancellation events
@@ -254,6 +262,24 @@ function createSortableCore<
   // Original slot per drag, captured at start and exposed in raw events for
   // behaviors that restore on cancel.
   const records = new Map<PointerId, DragRecord>();
+  // Reactive edge per active drag pointer so templates can style item
+  // insertion indicators without mirroring over-event state.
+  const edges = new SvelteMap<
+    PointerId,
+    { itemId: string; edge: SortableEdge }
+  >();
+
+  function trackEdge(
+    op: DragOperation<Data, LayoutPlatform<Plat>>,
+    phase: 'over' | 'drop' | 'cancel',
+    target: SortableTarget<Item, string> | undefined
+  ): void {
+    if (phase === 'over' && target?.item && target.edge) {
+      edges.set(op.pointerId, { itemId: target.item.id, edge: target.edge });
+    } else {
+      edges.delete(op.pointerId);
+    }
+  }
 
   function operationOf(
     op: DragOperation<Data, LayoutPlatform<Plat>>
@@ -341,6 +367,7 @@ function createSortableCore<
     if (target !== undefined) {
       event.target = target;
     }
+    trackEdge(op, phase, target);
     state.emit(event);
   }
 
@@ -754,6 +781,7 @@ function createSortableCore<
     const rec = records.get(op.pointerId);
     layoutRefreshed.delete(op);
     lastHits.delete(op);
+    edges.delete(op.pointerId);
     if (rec && !rec.terminal && op.kind !== 'programmatic') {
       // A drop delivered outside this sortable (or another unexpected
       // finish): restore any preview rather than treating it as removal.
@@ -936,10 +964,21 @@ function createSortableCore<
     return droppable;
   }
 
+  function edge(item: Item): SortableEdge | undefined {
+    const itemId = item.id;
+    for (const entry of edges.values()) {
+      if (entry.itemId === itemId) {
+        return entry.edge;
+      }
+    }
+    return undefined;
+  }
+
   return {
     item,
     gap,
     list,
+    edge,
     [Symbol.dispose]() {
       offStart();
       offMove();
@@ -949,6 +988,7 @@ function createSortableCore<
       offFinish();
       offOver();
       records.clear();
+      edges.clear();
     },
   };
 }

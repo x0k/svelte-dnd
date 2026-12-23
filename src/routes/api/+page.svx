@@ -127,6 +127,18 @@ for how attachments relate to descriptors.
 
 Stale descriptors resolve the currently registered entity by id when one
 exists, so reads see replacement descriptors and updated lazy options.
+`isDragged(draggable, match)` and `isOver(droppable, match)` accept an
+optional `DragMatchPredicate` `(op) => boolean` over the operation's public
+fields; omit it to match any active operation. Predicates can be shared
+across entities and components:
+
+```ts
+const pointPreview: DragMatchPredicate = (op) =>
+  op.kind === 'pointer' && op.driver === 'point';
+
+isDragged(draggable, pointPreview);
+isOver(droppable, (op) => op.kind === 'keyboard');
+```
 
 ### Hooks
 

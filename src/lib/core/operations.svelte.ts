@@ -59,15 +59,27 @@ export type DragDriver = 'point' | 'source';
  */
 export type PointerId = number | string | symbol;
 
+/**
+ * The public immutable identity fields of an active operation, passed to
+ * `DragMatchPredicate`.
+ */
+export interface DragMatchOperation {
+  readonly pointerId: PointerId;
+  readonly kind: DragKind;
+  readonly driver: DragDriver;
+  readonly sourceId: string;
+}
+
+/** Predicate matching an active operation for `isDragged` / `isOver`. */
+export type DragMatchPredicate = (op: DragMatchOperation) => boolean;
+
 /** Type-only sentinel for an operation record. Erased at runtime. */
 declare const OPERATION_BRAND: unique symbol;
 
-export interface DragOperation<Data, Plat extends AnyPlatform> {
-  readonly pointerId: PointerId;
-  readonly kind: DragKind;
-  /** Whether the operation point or the real source element is being moved. */
-  readonly driver: DragDriver;
-  readonly sourceId: string;
+export interface DragOperation<
+  Data,
+  Plat extends AnyPlatform,
+> extends DragMatchOperation {
   /** Type-only sentinel carrying the context types; never present at runtime. */
   readonly [OPERATION_BRAND]: RecordBrand<Data, Plat>;
 }
