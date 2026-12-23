@@ -471,11 +471,17 @@ export function keyboardSensor(
           }
           const currentNavigation = navigation ?? findNavigation(draggable);
           if (roving && rovingItem && currentNavigation) {
-            roving.onKeyDown({
-              ...rovingItem,
-              navigation: currentNavigation,
-              gesture: e,
-            });
+            if (
+              roving.onKeyDown({
+                ...rovingItem,
+                navigation: currentNavigation,
+                gesture: e,
+              })
+            ) {
+              // Nested draggables share ancestor keyboard listeners; the
+              // innermost draggable that consumed the key owns it.
+              e.stopPropagation();
+            }
           }
           return;
         }
@@ -487,6 +493,10 @@ export function keyboardSensor(
         if (!currentNavigation) {
           return;
         }
+        // Keep the trigger press owned by the focused draggable so an
+        // enclosing draggable does not pick itself up instead.
+        e.preventDefault();
+        e.stopPropagation();
         if (
           isDisabled(draggable) ||
           currentNavigation.isDisabled?.(draggable)
@@ -502,7 +512,6 @@ export function keyboardSensor(
           }
           return;
         }
-        e.preventDefault();
         const rect = platform.rectOf(el);
         const point = {
           x: rect.left + rect.width / 2,
