@@ -8,10 +8,11 @@
     drag,
     dragHandle,
     drop,
+    isDragged,
     isOver,
     itemType,
-    operations,
     resolveTarget,
+    type DragMatchPredicate,
   } from '#lib/core/index.js';
   import { createAnnouncer } from '#lib/platforms/dom/announcer.js';
   import * as domPlatform from '#lib/platforms/dom/core.js';
@@ -48,7 +49,6 @@
     isColumn,
     isItem,
     type BoardEntity,
-    type ColumnDef,
   } from './board-data.js';
   import ColumnHandle from './ColumnHandle.svelte';
 
@@ -64,6 +64,7 @@
 
   // Both sortables share one context and accept only their own payload type.
   const itemConfig = sortableConfig({
+    accepts: isItem,
     lists: () => asListsMap(itemsByColumn),
     onEvent: moveBehavior({
       onMove({ item, from, to }) {
@@ -77,39 +78,23 @@
         }
       },
     }),
-    accepts: isItem,
-  });
-  let columnIndicator = $state<{
-    id: string;
-    side: 'before' | 'after';
-  }>();
-  const columnMove = moveBehavior<ColumnDef, ''>({
-    // Columns commit on drop instead of shifting live under the pointer.
-    live: false,
-    onMove({ item, from, to }) {
-      if (from) {
-        columnOrder.splice(from.index, 1);
-      }
-      if (to) {
-        columnOrder.splice(to.index, 0, item);
-      }
-    },
   });
   const columnConfig = sortableConfig({
-    items: () => columnOrder,
-    onEvent(event, context) {
-      columnMove(event, context);
-      const { target, phase, operation } = event;
-      columnIndicator =
-        phase === 'over' &&
-        operation === 'pointer' &&
-        target?.item &&
-        target.edge
-          ? { id: target.item.id, side: target.edge }
-          : undefined;
-    },
-    axis: 'x',
     accepts: isColumn,
+    axis: 'x',
+    items: () => columnOrder,
+    onEvent: moveBehavior({
+      // Columns commit on drop instead of shifting live under the pointer.
+      live: false,
+      onMove({ item, from, to }) {
+        if (from) {
+          columnOrder.splice(from.index, 1);
+        }
+        if (to) {
+          columnOrder.splice(to.index, 0, item);
+        }
+      },
+    }),
   });
   const keyboard = sortableKeyboard(itemConfig, columnConfig);
   const dnd = createDnd({
@@ -148,13 +133,7 @@
 
   // Source-moving drags relocate the real element, so only point-driven
   // drags show the source as a faded placeholder under the ghost.
-  const previewDragIds = $derived(
-    new Set(
-      [...operations(dnd).values()]
-        .filter((op) => op.driver === 'point')
-        .map((op) => op.sourceId)
-    )
-  );
+  const pointPreview: DragMatchPredicate = (op) => op.driver === 'point';
 </script>
 
 <div class="board h-90 scrollbar-thin overflow-x-auto overflow-y-hidden pb-3">
@@ -162,7 +141,10 @@
     {#each columnOrder as column (column.id)}
       {const columnDroppable = $derived(itemSortable.list(column.id))}
       {const columnEntities = $derived(columnSortable.item(column))}
-      {const columnDragged = $derived(previewDragIds.has(column.id))}
+      {const columnEdge = $derived(columnSortable.edge(column))}
+      {const columnDragged = $derived(
+        isDragged(columnEntities.draggable, pointPreview)
+      )}
       <section
         animate:flip={{ duration: 350, easing: cubicOut }}
         class={[
@@ -177,15 +159,13 @@
         {@attach drag(columnEntities.draggable)}
         {@attach drop(columnEntities.droppable)}
       >
-        {#if columnIndicator?.id === column.id}
+        {#if columnEdge}
           <span
             class={[
               'column-indicator pointer-events-none absolute inset-y-0 z-10 w-1 rounded-full bg-neutral-800 dark:bg-neutral-200',
-              columnIndicator.side === 'before'
-                ? '-left-[11px]'
-                : '-right-[11px]',
+              columnEdge === 'before' ? '-left-[11px]' : '-right-[11px]',
             ]}
-            data-side={columnIndicator.side}
+            data-side={columnEdge}
             aria-hidden="true"
           ></span>
         {/if}
@@ -215,7 +195,7 @@
               animate:flip={{ duration: 350, easing: cubicOut }}
               class={[
                 'item mb-2 cursor-grab rounded-md border border-neutral-200 bg-white px-[0.85rem] py-[0.65rem] text-base leading-7 text-neutral-700 select-none active:cursor-grabbing dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
-                previewDragIds.has(item.id) && 'opacity-35',
+                isDragged(itemEntities.draggable, pointPreview) && 'opacity-35',
               ]}
               {@attach drag(itemEntities.draggable)}
               {@attach drop(itemEntities.droppable)}

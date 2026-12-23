@@ -25,6 +25,7 @@ import { HandleStore } from './handles.js';
 import {
   asOperation,
   stopDragInternal,
+  type DragMatchPredicate,
   type DragOperation,
   type PointerId,
 } from './operations.svelte.js';
@@ -196,49 +197,9 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
 }
 
 /**
- * Owns active operations. Derived flags (`isDragged` / `isOver`) scan the
- * small operations map instead of maintaining separate count maps.
- */
-export class OperationStore<Data, Plat extends AnyPlatform> {
-  readonly active = new SvelteMap<PointerId, DragOperation<Data, Plat>>();
-
-  add(op: DragOperation<Data, Plat>): void {
-    this.active.set(op.pointerId, op);
-  }
-
-  remove(pointerId: PointerId, op: DragOperation<Data, Plat>): void {
-    if (this.active.get(pointerId) === op) {
-      this.active.delete(pointerId);
-    }
-  }
-
-  isDragged(sourceId: string): boolean {
-    for (const op of this.active.values()) {
-      if (op.sourceId === sourceId) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  isOver(targetId: string): boolean {
-    for (const op of this.active.values()) {
-      if (asOperation(op).targetId === targetId) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  clear(): void {
-    this.active.clear();
-  }
-}
-
-/**
- * Implementation of the runtime contract. Composes the entity and
- * operation stores, dispatches lifecycle events, and owns teardown. It is
- * also the public `Dnd` record, so no wrapper object is needed.
+ * Implementation of the runtime contract. Owns the entity registry, active
+ * operations, attribute handles, event dispatch, and teardown. It is also the
+ * public `Dnd` record, so no wrapper object is needed.
  */
 export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   Data,
@@ -246,7 +207,9 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
 > {
   declare readonly [DND_BRAND]: DndBrand<Data, Plat>;
   #entityStore: EntityStore<Data, Plat>;
-  #operationStore: OperationStore<Data, Plat>;
+  // Active operations: derived flags (`isDragged`/`isOver`) scan this small
+  // map instead of maintaining separate count maps.
+  #operations = new SvelteMap<PointerId, DragOperation<Data, Plat>>();
   #handles = new HandleStore<Data, Plat>();
   #cleanups: Unsubscribe[] = [];
   #owned = new Set<Unsubscribe>();
@@ -275,7 +238,6 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
       () => this.#options.platform,
       (action) => this.assertAlive(action)
     );
-    this.#operationStore = new OperationStore();
   }
 
   get platform(): Plat {
@@ -311,7 +273,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   }
 
   get operations(): ReadonlyMap<PointerId, DragOperation<Data, Plat>> {
-    return this.#operationStore.active;
+    return this.#operations;
   }
 
   addDraggable(
@@ -349,19 +311,40 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   }
 
   addOperation(op: DragOperation<Data, Plat>): void {
-    this.#operationStore.add(op);
+    this.#operations.set(op.pointerId, op);
   }
 
   removeOperation(pointerId: PointerId, op: DragOperation<Data, Plat>): void {
-    this.#operationStore.remove(pointerId, op);
+    if (this.#operations.get(pointerId) === op) {
+      this.#operations.delete(pointerId);
+    }
   }
 
-  isDragged(sourceId: string): boolean {
-    return this.#operationStore.isDragged(sourceId);
+  isDragged(
+    sourceId: string,
+    predicate: DragMatchPredicate | undefined
+  ): boolean {
+    for (const op of this.#operations.values()) {
+      if (
+        op.sourceId === sourceId &&
+        (predicate === undefined || predicate(op))
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  isOver(targetId: string): boolean {
-    return this.#operationStore.isOver(targetId);
+  isOver(targetId: string, predicate: DragMatchPredicate | undefined): boolean {
+    for (const op of this.#operations.values()) {
+      if (
+        asOperation(op).targetId === targetId &&
+        (predicate === undefined || predicate(op))
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   currentDraggable<Item>(
@@ -482,7 +465,7 @@ export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
 
   clear(): void {
     this.#entityStore.clear();
-    this.#operationStore.clear();
+    this.#operations.clear();
     this.handles.clear();
     for (const handlers of Object.values(this.#handlers)) {
       handlers.clear();

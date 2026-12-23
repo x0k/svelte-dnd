@@ -65,6 +65,7 @@ type DomPlatform = typeof platform;
 
 import type {
   Dnd,
+  DragMatchPredicate,
   DraggableOptions,
   Draggable,
   DndPlugin,
@@ -752,6 +753,66 @@ describe('dnd', () => {
     fire(window, 'pointerup', 250, 250);
     expect(isDragged(draggable)).toBe(false);
     expect(operations(dnd).size).toBe(0);
+    dispose();
+  });
+
+  it('should filter isDragged and isOver by drag driver', () => {
+    const { dnd, draggable, droppable, dispose } = setup([]);
+    const isPoint: DragMatchPredicate = (op) => op.driver === 'point';
+    const isSource: DragMatchPredicate = (op) => op.driver === 'source';
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'src',
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+    expect(isDragged(draggable)).toBe(true);
+    expect(isDragged(draggable, isPoint)).toBe(true);
+    expect(isDragged(draggable, isSource)).toBe(false);
+    expect(
+      isDragged(
+        draggable,
+        (op) => op.kind === 'pointer' && op.driver === 'point'
+      )
+    ).toBe(true);
+    expect(isDragged(draggable, (op) => op.kind === 'keyboard')).toBe(false);
+    expect(isOver(droppable)).toBe(true);
+    expect(isOver(droppable, isPoint)).toBe(true);
+    expect(isOver(droppable, isSource)).toBe(false);
+    expect(isOver(droppable, (op) => op.kind === 'pointer')).toBe(true);
+    stopDrag(dnd, 1, { canceled: true });
+
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'keyboard',
+      driver: 'source',
+      sourceId: 'src',
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 2, { x: 250, y: 250 });
+    expect(isDragged(draggable)).toBe(true);
+    expect(isDragged(draggable, isSource)).toBe(true);
+    expect(isDragged(draggable, isPoint)).toBe(false);
+    expect(
+      isDragged(
+        draggable,
+        (op) => op.kind === 'keyboard' && op.driver === 'source'
+      )
+    ).toBe(true);
+    expect(isDragged(draggable, (op) => op.driver === 'point')).toBe(false);
+    expect(isOver(droppable)).toBe(true);
+    expect(isOver(droppable, isSource)).toBe(true);
+    expect(isOver(droppable, isPoint)).toBe(false);
+    expect(isOver(droppable, (op) => op.kind === 'keyboard')).toBe(true);
+    stopDrag(dnd, 2, { canceled: true });
+    expect(isDragged(draggable, isSource)).toBe(false);
+    expect(isOver(droppable, isSource)).toBe(false);
+
     dispose();
   });
 
