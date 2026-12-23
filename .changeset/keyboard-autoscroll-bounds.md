@@ -1,0 +1,5 @@
+---
+'@x0k/svelte-dnd': patch
+---
+
+Measure autoscroll edges from the dragged element's bounds for keyboard drags instead of its center pointer, so the edge zone applies consistently for both small and large elements. Keyboard bounds are re-measured with `layoutRectOf` (now required by `autoscroll()`) every frame, so scrolling stops when the element leaves the edge zone instead of running to the scroll limit; an element outside its container scrolls back into view. Elements too large to fit between both edge zones stop when scrolling would reverse direction, avoiding oscillation. Autoscroll now keeps tracking the dragged source's scrollable ancestors when the pointer leaves the container, and oversized element bounds use the pointer to pick a scroll direction. Ghost plugins skip keyboard drags by default (`ghost({ shouldGhost })` customizes this per operation). Keyboard navigation also keeps focus on the dragged source after live DOM reorders. Frame callbacks with repeated timestamps and subpixel scroll deltas no longer stop an active scroll loop prematurely, so slow or high-refresh drags keep scrolling at their edge.

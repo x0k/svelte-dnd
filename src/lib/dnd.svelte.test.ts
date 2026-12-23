@@ -57,6 +57,7 @@ import { layoutRectOf } from './platforms/dom/layout.js';
 
 const platform = {
   ...dom,
+  layoutRectOf,
   prepareGhostClone: prepareGhostClone,
   createAnnouncer,
 };
@@ -73,7 +74,7 @@ import type {
   Platform,
   TargetResolver,
 } from './core/index.js';
-import { autoscroll, autoscrollSpeed } from './plugins/autoscroll.svelte.js';
+import { autoscroll, autoscrollSpeed } from './plugins/autoscroll/index.js';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
 import { dragScroll } from './plugins/drag-scroll.svelte.js';
 import { dragState } from './plugins/drag-state.svelte.js';
@@ -929,7 +930,7 @@ describe('dnd', () => {
         rootElement: () => portal,
         prepareGhostClone,
       },
-      plugins: [ghost()],
+      plugins: [ghost({ shouldGhost: () => true })],
     });
     const sourceEl = document.createElement('div');
     document.body.appendChild(sourceEl);
@@ -954,6 +955,58 @@ describe('dnd', () => {
     expect(clone.style.translate).toBe('5px 6px');
 
     stopDrag(dnd, 1, { canceled: true });
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'keyboard',
+      sourceId: 'src',
+      point: { x: 15, y: 26 },
+      shape: { left: 5, top: 6, width: 30, height: 40 },
+    });
+    expect(portal.children).toHaveLength(1);
+    stopDrag(dnd, 2, { canceled: true });
+    dnd[Symbol.dispose]();
+    sourceEl.remove();
+    portal.remove();
+  });
+
+  it('should skip ghost clones for keyboard drags by default', () => {
+    const portal = document.createElement('div');
+    document.body.appendChild(portal);
+    const dnd = createDnd({
+      resolveTarget,
+      platform: {
+        ...platform,
+        rootElement: () => portal,
+        prepareGhostClone,
+      },
+      plugins: [ghost()],
+    });
+    const sourceEl = document.createElement('div');
+    document.body.appendChild(sourceEl);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      sourceId: 'src',
+      point: { x: 15, y: 26 },
+      shape: { left: 5, top: 6, width: 30, height: 40 },
+    });
+    expect(portal.children).toHaveLength(1);
+    stopDrag(dnd, 1, { canceled: true });
+
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'keyboard',
+      sourceId: 'src',
+      point: { x: 15, y: 26 },
+      shape: { left: 5, top: 6, width: 30, height: 40 },
+    });
+    expect(portal.children).toHaveLength(0);
+    stopDrag(dnd, 2, { canceled: true });
+
     dnd[Symbol.dispose]();
     sourceEl.remove();
     portal.remove();
@@ -3068,6 +3121,25 @@ describe('dnd', () => {
 
     fireKey(document.body, 'Escape');
     expect(status(dnd)).toBe('idle');
+    expect(document.activeElement).toBe(sourceEl);
+
+    dispose();
+  });
+
+  it('should restore keyboard focus after a live DOM reorder moves the source', async () => {
+    const { sourceEl, dispose } = setup([
+      keyboardSensor({ navigation: pointerNavigation({ step: 100 }) }),
+    ]);
+
+    fireKey(sourceEl, ' ');
+    fireKey(sourceEl, 'ArrowRight');
+    expect(document.activeElement).toBe(sourceEl);
+
+    // Moving a focused node in the DOM blurs it in browsers.
+    sourceEl.remove();
+    document.body.appendChild(sourceEl);
+    expect(document.activeElement).not.toBe(sourceEl);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.activeElement).toBe(sourceEl);
 
     dispose();
@@ -6743,7 +6815,13 @@ describe('dnd', () => {
   const setupAutoscroll = (
     containerCss: string,
     contentCss: string,
-    options?: Parameters<typeof autoscroll>[0]
+    options?: Parameters<typeof autoscroll>[0],
+    dragInit?: {
+      kind?: 'pointer' | 'keyboard' | 'programmatic';
+      point?: { x: number; y: number };
+      shape?: { left: number; top: number; width: number; height: number };
+      sourceCss?: string;
+    }
   ) => {
     const dnd = createDnd({
       resolveTarget,
@@ -6755,6 +6833,67 @@ describe('dnd', () => {
     container.style.cssText = containerCss;
     const content = document.createElement('div');
     content.style.cssText = contentCss;
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      dragInit?.sourceCss ??
+      'position:absolute;left:0;top:0;width:50px;height:50px;';
+    content.appendChild(sourceEl);
+    container.appendChild(content);
+    document.body.appendChild(container);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: dragInit?.kind ?? 'pointer',
+      sourceId: 'src',
+      point: dragInit?.point ?? { x: 25, y: 25 },
+      shape: dragInit?.shape ?? {
+        left: 0,
+        top: 0,
+        width: 50,
+        height: 50,
+      },
+    });
+    return {
+      dnd,
+      container,
+      cleanup: () => {
+        stopDrag(dnd, 1, { canceled: true });
+        dnd[Symbol.dispose]();
+        container.remove();
+      },
+    };
+  };
+
+  const setupManualFrameAutoscroll = (
+    options?: Parameters<typeof autoscroll>[0]
+  ) => {
+    const frames: {
+      callback: (time: number) => void;
+      cancelled: boolean;
+    }[] = [];
+    const framePlatform: DomPlatform = {
+      ...platform,
+      requestFrame: (callback) => {
+        const frame = { callback, cancelled: false };
+        frames.push(frame);
+        return () => {
+          frame.cancelled = true;
+        };
+      },
+    };
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform: framePlatform,
+      plugins: [autoscroll(options)],
+    });
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.cssText = 'height:1000px;';
     const sourceEl = document.createElement('div');
     sourceEl.style.cssText =
       'position:absolute;left:0;top:0;width:50px;height:50px;';
@@ -6774,6 +6913,7 @@ describe('dnd', () => {
     return {
       dnd,
       container,
+      frames,
       cleanup: () => {
         stopDrag(dnd, 1, { canceled: true });
         dnd[Symbol.dispose]();
@@ -6781,6 +6921,46 @@ describe('dnd', () => {
       },
     };
   };
+
+  it('should keep autoscrolling when frame timestamps repeat', () => {
+    const { dnd, container, frames, cleanup } = setupManualFrameAutoscroll();
+
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    expect(frames).toHaveLength(1);
+    // First frame establishes the clock; the next repeats the same timestamp
+    // and must skip instead of treating zero elapsed time as a scroll limit.
+    frames.shift()!.callback(100);
+    expect(frames).toHaveLength(1);
+    frames.shift()!.callback(100);
+    expect(container.scrollTop).toBe(0);
+    expect(frames).toHaveLength(1);
+    frames.shift()!.callback(116);
+    expect(container.scrollTop).toBeGreaterThan(0);
+    expect(frames).toHaveLength(1);
+
+    cleanup();
+  });
+
+  it('should keep autoscrolling when fractional frame deltas do not move yet', () => {
+    const { dnd, container, frames, cleanup } = setupManualFrameAutoscroll({
+      speed: () => 10,
+    });
+    container.scrollTop = 10;
+
+    moveDrag(dnd, 1, { x: 100, y: 195 });
+    expect(frames).toHaveLength(1);
+    frames.shift()!.callback(100);
+    let now = 100;
+    for (let frame = 0; frame < 8; frame++) {
+      now += 16;
+      frames.shift()!.callback(now);
+      // Each subpixel frame keeps the loop alive until pixels accumulate.
+      expect(frames).toHaveLength(1);
+    }
+    expect(container.scrollTop).toBeGreaterThan(10);
+
+    cleanup();
+  });
 
   it('should autoscroll upward near the top edge', async () => {
     const { dnd, container, cleanup } = setupAutoscroll(
@@ -6805,6 +6985,409 @@ describe('dnd', () => {
     moveDrag(dnd, 1, { x: 195, y: 100 });
     await sleep(250);
     expect(container.scrollLeft).toBeGreaterThan(0);
+
+    cleanup();
+  });
+
+  it('should autoscroll keyboard drags from dragged element bounds and stop at the edge zone', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 120 },
+        shape: { left: 55, top: 60, width: 90, height: 120 },
+        sourceCss:
+          'position:absolute;left:55px;top:60px;width:90px;height:120px;',
+      }
+    );
+
+    // The pointer is away from every edge, while the element's bottom edge
+    // extends into the bottom edge zone.
+    moveDrag(dnd, 1, { x: 100, y: 120 });
+    await sleep(250);
+    const settled = container.scrollTop;
+    expect(settled).toBeGreaterThan(0);
+    // Scrolling moved the element out of the bottom edge zone (20px), so it
+    // stops instead of continuing to the scroll limit (800px).
+    expect(settled).toBeLessThan(100);
+    await sleep(250);
+    expect(container.scrollTop).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should start keyboard autoscroll when a small element edge enters the top edge zone', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        shape: { left: 90, top: 330, width: 20, height: 20 },
+        // Visible at y=30 while the container is scrolled down by 300px.
+        sourceCss:
+          'position:absolute;left:90px;top:330px;width:20px;height:20px;',
+      }
+    );
+    container.scrollTop = 300;
+
+    // The pointer is just outside the top edge zone, while the element's top
+    // edge is inside it.
+    moveDrag(dnd, 1, { x: 100, y: 49 });
+    await sleep(250);
+    expect(container.scrollTop).toBeLessThan(300);
+
+    cleanup();
+  });
+
+  it('should autoscroll outer scrollers when an inner scroller clips the dragged element', async () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [autoscroll({ edgeZone: 20 })],
+    });
+    const outer = document.createElement('div');
+    outer.style.cssText =
+      'position:absolute;left:0;top:0;width:200px;height:100px;overflow:auto;';
+    const content = document.createElement('div');
+    content.style.cssText = 'position:relative;width:600px;height:100px;';
+    const inner = document.createElement('div');
+    inner.style.cssText =
+      'position:absolute;left:220px;top:0;width:100px;height:100px;overflow-x:hidden;overflow-y:auto;';
+    const innerContent = document.createElement('div');
+    innerContent.style.cssText = 'position:relative;height:400px;';
+    const sourceEl = document.createElement('div');
+    sourceEl.style.cssText =
+      'position:absolute;left:10px;top:40px;width:50px;height:20px;';
+    innerContent.appendChild(sourceEl);
+    inner.appendChild(innerContent);
+    content.appendChild(inner);
+    outer.appendChild(content);
+    document.body.appendChild(outer);
+    drag(createDraggable(dnd, { id: 'src', data: () => ({ value: 1 }) }))(
+      sourceEl
+    );
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'keyboard',
+      sourceId: 'src',
+      point: { x: 225, y: 50 },
+      shape: { left: 225, top: 40, width: 50, height: 20 },
+    });
+
+    // The element is vertically away from the inner scroller's edges, but
+    // clipped horizontally by the outer scroller. The inner scroller must not
+    // record a bogus horizontal direction that blocks the outer scroller.
+    moveDrag(dnd, 1, { x: 225, y: 50 });
+    await vi.waitFor(
+      () => {
+        expect(outer.scrollLeft).toBeGreaterThanOrEqual(95);
+      },
+      { timeout: 1500 }
+    );
+    await sleep(150);
+    const settled = outer.scrollLeft;
+    expect(settled).toBeLessThan(130);
+    await sleep(250);
+    expect(outer.scrollLeft).toBe(settled);
+
+    stopDrag(dnd, 1, { canceled: true });
+    dnd[Symbol.dispose]();
+    outer.remove();
+  });
+
+  it('should autoscroll keyboard drags horizontally from dragged element bounds', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 120, y: 100 },
+        shape: { left: 105, top: 90, width: 90, height: 20 },
+        sourceCss:
+          'position:absolute;left:105px;top:90px;width:90px;height:20px;',
+      }
+    );
+
+    moveDrag(dnd, 1, { x: 120, y: 100 });
+    await sleep(250);
+    const settled = container.scrollLeft;
+    expect(settled).toBeGreaterThan(0);
+    // The element (35px past the edge zone) leaves it after scrolling, so
+    // autoscroll stops well before the scroll limit.
+    expect(settled).toBeLessThan(100);
+    await sleep(250);
+    expect(container.scrollLeft).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should keep autoscrolling after the pointer leaves the scroll container', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;'
+    );
+
+    // The element is still inside the container, but the pointer moves just
+    // past its right edge; the source's scroll ancestors must still be used.
+    moveDrag(dnd, 1, { x: 220, y: 100 });
+    await sleep(250);
+    expect(container.scrollLeft).toBeGreaterThan(0);
+
+    cleanup();
+  });
+
+  it('should autoscroll left when the pointer leaves the container on the left', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:100px;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;'
+    );
+    container.scrollLeft = 300;
+
+    moveDrag(dnd, 1, { x: 80, y: 100 });
+    await sleep(250);
+    expect(container.scrollLeft).toBeLessThan(300);
+
+    cleanup();
+  });
+
+  it('should autoscroll keyboard drags when the pointer leaves the scroll container', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        shape: { left: 150, top: 90, width: 40, height: 20 },
+        sourceCss:
+          'position:absolute;left:150px;top:90px;width:40px;height:20px;',
+      }
+    );
+
+    // The pointer is outside the container while the dragged element still
+    // overlaps it and protrudes into its right edge zone.
+    moveDrag(dnd, 1, { x: 230, y: 100 });
+    await sleep(250);
+    const settled = container.scrollLeft;
+    expect(settled).toBeGreaterThan(0);
+    expect(settled).toBeLessThan(100);
+    await sleep(250);
+    expect(container.scrollLeft).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should autoscroll keyboard drags to show an element outside the container', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'width:1000px;height:50px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        // Layout box sits beyond the container's right edge.
+        shape: { left: 215, top: 90, width: 20, height: 20 },
+        sourceCss:
+          'position:absolute;left:215px;top:90px;width:20px;height:20px;',
+      }
+    );
+
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await vi.waitFor(
+      () => {
+        // The element's right edge must clear the 40px edge zone.
+        expect(container.scrollLeft).toBeGreaterThanOrEqual(75);
+      },
+      { timeout: 1500 }
+    );
+    await sleep(150);
+    const settled = container.scrollLeft;
+    // Scrolls the element back into view (out of the right edge zone) and
+    // stops instead of continuing to the scroll limit (800px).
+    expect(settled).toBeLessThan(200);
+    await sleep(250);
+    expect(container.scrollLeft).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should not oscillate when a keyboard-dragged element cannot fit between edge zones', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 30 },
+        // 150px tall in a 200px viewport with 40px edge zones: it cannot fit
+        // without touching at least one edge zone.
+        shape: { left: 0, top: 320, width: 200, height: 150 },
+        sourceCss:
+          'position:absolute;left:0;top:320px;width:200px;height:150px;',
+      }
+    );
+    container.scrollTop = 300;
+
+    // Both edges are in the edge zones and the pointer selects the top edge.
+    moveDrag(dnd, 1, { x: 100, y: 30 });
+    await sleep(500);
+    const settled = container.scrollTop;
+    // Scrolling pushed the element toward the opposite edge; it stops on the
+    // direction reversal instead of bouncing between the edge zones.
+    expect(settled).toBeLessThan(300);
+    expect(settled).toBeGreaterThan(200);
+    await sleep(250);
+    expect(container.scrollTop).toBe(settled);
+
+    cleanup();
+  });
+
+  it('should let a normal keyboard-dragged element reverse scroll to get back in view', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:2000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        shape: { left: 90, top: 700, width: 20, height: 20 },
+        sourceCss:
+          'position:absolute;left:90px;top:700px;width:20px;height:20px;',
+      }
+    );
+    container.scrollTop = 300;
+    const sourceEl = container.firstElementChild!
+      .firstElementChild as HTMLElement;
+
+    // The element starts below the container and autoscrolls downward.
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await vi.waitFor(() => expect(container.scrollTop).toBeGreaterThan(350), {
+      timeout: 1500,
+    });
+
+    // A later keyboard move puts the element above the container while the
+    // downward loop is still active. It must reverse instead of stopping
+    // with the element clipped outside the opposite edge.
+    sourceEl.style.top = '0px';
+    await vi.waitFor(() => expect(container.scrollTop).toBeLessThan(50), {
+      timeout: 1500,
+    });
+
+    cleanup();
+  });
+
+  it('should re-check keyboard moves after layout catches up', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 125 },
+        shape: { left: 90, top: 600, width: 20, height: 20 },
+        sourceCss:
+          'position:absolute;left:90px;top:600px;width:20px;height:20px;',
+      }
+    );
+    container.scrollTop = 500;
+    const sourceEl = container.firstElementChild!
+      .firstElementChild as HTMLElement;
+
+    // At scrollTop=500 the source sits between the edge zones: the move
+    // itself does not look near an edge yet.
+    moveDrag(dnd, 1, { x: 100, y: 125 });
+    // The consumer's DOM update lands after the move event and puts the
+    // source in the top edge zone; the next frame must notice it.
+    sourceEl.style.top = '510px';
+    await vi.waitFor(() => expect(container.scrollTop).toBeLessThan(490), {
+      timeout: 1500,
+    });
+
+    cleanup();
+  });
+
+  it('should use the pointer direction when keyboard bounds span both edges', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 100 },
+        shape: { left: 0, top: 250, width: 200, height: 300 },
+        // With scrollTop=300, spans from y=-50 to y=250.
+        sourceCss:
+          'position:absolute;left:0;top:250px;width:200px;height:300px;',
+      }
+    );
+    container.scrollTop = 300;
+
+    // The bounds cover both vertical edge zones; with the pointer in the
+    // middle there is no direction, so it must not scroll.
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    await sleep(150);
+    expect(container.scrollTop).toBe(300);
+
+    // Moving the pointer into the bottom edge zone scrolls down instead of
+    // being trapped scrolling up from the top condition.
+    moveDrag(dnd, 1, { x: 100, y: 180 });
+    await sleep(250);
+    expect(container.scrollTop).toBeGreaterThan(300);
+
+    cleanup();
+  });
+
+  it('should pass keyboard dragged element edge distance to the autoscroll speed profile', async () => {
+    const distances: number[] = [];
+    const { dnd, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      {
+        speed: (distanceToEdge) => {
+          distances.push(distanceToEdge);
+          return 0;
+        },
+      },
+      {
+        kind: 'keyboard',
+        point: { x: 100, y: 161 },
+        shape: { left: 90, top: 151, width: 20, height: 20 },
+        sourceCss:
+          'position:absolute;left:90px;top:151px;width:20px;height:20px;',
+      }
+    );
+
+    moveDrag(dnd, 1, { x: 100, y: 161 });
+    await sleep(150);
+    // Container bottom (200) minus element bottom (171); the pointer is 39px
+    // from the edge.
+    expect(distances[0]).toBe(29);
+
+    cleanup();
+  });
+
+  it('should keep pointer autoscroll based on the pointer, not the shape', async () => {
+    const { dnd, container, cleanup } = setupAutoscroll(
+      'position:absolute;left:0;top:0;width:200px;height:200px;overflow:auto;',
+      'height:1000px;',
+      undefined,
+      {
+        kind: 'pointer',
+        point: { x: 100, y: 120 },
+        shape: { left: 55, top: 60, width: 90, height: 120 },
+      }
+    );
+
+    // The shape extends into the bottom edge zone, but the pointer does not.
+    moveDrag(dnd, 1, { x: 100, y: 120 });
+    await sleep(250);
+    expect(container.scrollTop).toBe(0);
 
     cleanup();
   });

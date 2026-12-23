@@ -38,7 +38,7 @@ import {
   autoscroll,
   autoscrollSpeed,
   type AutoscrollSpeed,
-} from './plugins/autoscroll.svelte.js';
+} from './plugins/autoscroll/index.js';
 import { dragScrollWheel } from './plugins/drag-scroll-wheel.svelte.js';
 import { dragScroll } from './plugins/drag-scroll.svelte.js';
 import { dragState } from './plugins/drag-state.svelte.js';
@@ -828,8 +828,11 @@ test('createDnd type inference', () => {
   // @ts-expect-error prepareGhostClone must return the clone origin
   const invalidPrepareClone: GhostClonePreparer<Element> = () => {};
   void invalidPrepareClone;
-  // @ts-expect-error ghost takes no options
+  // @ts-expect-error unknown ghost option
   ghost({ prepareGhostClone: prepareGhostClone });
+  ghost({ shouldGhost: (op) => op.kind !== 'keyboard' });
+  // @ts-expect-error shouldGhost must return boolean
+  ghost({ shouldGhost: () => 'yes' });
   // Drag-state plugin requires attribute read/write capabilities and
   // accepts custom attribute and value names.
   createDnd({

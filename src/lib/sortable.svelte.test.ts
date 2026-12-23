@@ -1256,7 +1256,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost(),
+        ghost({ shouldGhost: () => true }),
       ],
     });
     const sortable = createSortableList(dnd, listOptions);
@@ -1327,7 +1327,7 @@ describe('sortable keyboard navigation', () => {
           navigation: keyboard.navigation,
           roving: rovingFocus(),
         }),
-        ghost(),
+        ghost({ shouldGhost: () => true }),
       ],
     });
     const sortable = createSortableLists(dnd, listOptions);

@@ -8,6 +8,7 @@ import {
   subscribe,
   type AnyPlatform,
   type Dnd,
+  type DragKind,
   type PlatformCapabilities,
   type PlatformElement,
   type PointerId,
@@ -36,6 +37,28 @@ export type GhostPlugin = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, GhostPlatform<Plat>>
 ) => Unsubscribe;
 
+/** Operation identity passed to {@linkcode GhostOptions.shouldGhost}. */
+export interface GhostOperation {
+  readonly pointerId: PointerId;
+  readonly kind: DragKind;
+  readonly sourceId: string;
+}
+
+export interface GhostOptions {
+  /**
+   * Decides whether an operation gets a ghost clone. Defaults to skipping
+   * keyboard drags (`op.kind !== 'keyboard'`), because keyboard navigation
+   * that moves the real element (such as `sortableKeyboard`) already shows
+   * the drag in place. For virtual-pointer navigation, return `true` for
+   * keyboard operations to use the clone as pointer feedback.
+   */
+  shouldGhost?: (op: GhostOperation) => boolean;
+}
+
+function defaultShouldGhost(op: GhostOperation): boolean {
+  return op.kind !== 'keyboard';
+}
+
 /**
  * Ghost feedback: clones the source on drag start, appends it to the platform
  * root, prepares it and measures its origin through the platform's
@@ -45,7 +68,7 @@ export type GhostPlugin = <Data, Plat extends AnyPlatform>(
  * removes it on finish. The original is untouched — hide or fade it via
  * `isDragged` if desired.
  */
-export function ghost(): GhostPlugin {
+export function ghost(options: GhostOptions = {}): GhostPlugin {
   return <Data, Plat extends AnyPlatform>(
     dnd: Dnd<Data, GhostPlatform<Plat>>
   ): Unsubscribe => {
@@ -64,6 +87,10 @@ export function ghost(): GhostPlugin {
     }
 
     const offStart = subscribe(dnd, 'start', ({ op }) => {
+      const shouldGhost = options.shouldGhost ?? defaultShouldGhost;
+      if (!shouldGhost(op)) {
+        return;
+      }
       const source = sourceOf(op);
       const el = source && elementOf(source);
       if (!el) {

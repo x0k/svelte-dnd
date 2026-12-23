@@ -17,6 +17,7 @@ autoscroll:
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
 import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
+import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 import { prepareGhostClone } from '@x0k/svelte-dnd/platforms/dom/ghost';
 import {
   clickSuppression,
@@ -28,7 +29,7 @@ import { ghost } from '@x0k/svelte-dnd/plugins/ghost';
 import { autoscroll } from '@x0k/svelte-dnd/plugins/autoscroll';
 
 const dnd = createDnd({
-  platform: { ...platform, prepareGhostClone },
+  platform: { ...platform, layoutRectOf, prepareGhostClone },
   resolveTarget,
   itemType: itemType<Item>(),
   plugins: [
@@ -175,7 +176,12 @@ the id. Omitting `announce` creates no live region.
 
 Use `ghost()` to show a clone of the dragged item following the pointer.
 Without it, the original element stays in place; use `isDragged()` to style
-or hide the source while dragging.
+or hide the source while dragging. Keyboard drags get no clone by default:
+navigation that moves the real element (such as `sortableKeyboard()`) already
+shows the drag in place. Pass `ghost({ shouldGhost: () => true })` for
+virtual-pointer navigation (`pointerNavigation()`) when the clone should follow
+the virtual pointer; the predicate receives the operation and can enable or
+disable clones per drag.
 
 The clone is appended to the platform's `rootElement()` (`document.body` in
 the DOM platform, or your custom portal), prepared through the platform's
@@ -196,7 +202,8 @@ returns the measured clone rect as the initial origin. For extra classes or
 a custom `z-index` (default `9999`), use
 `createGhostClonePreparer({ classes?, zIndex? })`; option getters are read for
 every spawned clone, so reactive options stay live. `classes` takes an array
-of class names.
+of class names. Pass `shouldGhost: (op) => boolean` to decide per operation
+which drags clone; by default `op.kind !== 'keyboard'`.
 
 The ghost plugin itself is platform-agnostic: the `prepareGhostClone` capability
 receives the clone and the source's activation shape, so other platforms can
@@ -207,10 +214,23 @@ If custom preparation throws, the plugin removes the clone and rethrows.
 ## Autoscroll
 
 Use `autoscroll()` when a drag happens inside a long scrollable list or
-board. While the pointer is within `edgeZone` pixels of a scrollable
-ancestor's edge, the plugin scrolls the ancestors in that edge zone; if none
-is in an edge zone, it falls back to the document scroller. After scrolling,
-active drags are refreshed so targets under the stationary pointer update.
+board. While the pointer or dragged keyboard element's bounds are within
+`edgeZone` pixels of a scrollable ancestor's edge, the plugin scrolls the
+ancestors in that edge zone; if none is in an edge zone, it falls back to
+the document scroller. Keyboard drags track the dragged source's scrollable
+ancestors, so scrolling still works when the synthetic pointer leaves the
+container (for example with clipped or off-screen elements); pointer drags
+use the element under the pointer and fall back to the source's ancestors
+when the pointer is outside every scroller. Pointer drags measure from the
+pointer, while keyboard drags re-measure the dragged element's layout bounds
+(`layoutRectOf`) every frame so its edges enter the zone consistently
+regardless of element size, and scrolling stops once the element leaves the
+edge zone. When the element is outside the container, autoscroll scrolls
+toward bringing it back into view. If those bounds span both edge zones, the
+pointer chooses the scroll direction; an element too large to fit between both
+edge zones stops on a scroll direction reversal instead of oscillating. After
+scrolling, active drags are refreshed so targets under the stationary pointer
+update.
 
 <!-- gen:options AutoscrollOptions -->
 
