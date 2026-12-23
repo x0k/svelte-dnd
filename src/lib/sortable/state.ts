@@ -1,6 +1,6 @@
 import type { PointerId } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
-import { SINGLE_LIST } from './ids.js';
+import { createSortableScope, SINGLE_LIST } from './ids.js';
 import type { SortableListsMap } from './lists.js';
 
 /** A location in one sortable list. */
@@ -236,6 +236,8 @@ export type SortableConfig =
   | SortableMultiConfig<any, string>;
 
 export interface SortableConfigState {
+  /** Unique namespace for this config's list and gap droppables. */
+  readonly scope: string;
   readLists(): SortableListsMap<Identified<string>, string>;
   /** Emits a raw event to the configured behavior. */
   emit(event: SortableEvent<Identified<string>, string>): void;
@@ -305,6 +307,7 @@ export function sortableConfig(options: unknown): SortableConfig {
   };
   const config: SortableConfigRuntime = {
     kind: singleLists ? 'single' : 'multi',
+    scope: createSortableScope(),
     get axis() {
       return opts.axis ?? 'y';
     },
