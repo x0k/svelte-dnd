@@ -138,7 +138,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   let activeDragToken = 0;
 
   function listRect(listId: string): Rect | undefined {
-    const droppable = droppables(dnd).get(listDroppableId(listId));
+    const droppable = droppables(dnd).get(listDroppableId(state.scope, listId));
     const el = droppable ? elementOf(droppable) : undefined;
     return el && platform.isAttached(el)
       ? platform.layoutRectOf(el)
@@ -154,7 +154,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   }
 
   function hasListDroppable(listId: string): boolean {
-    return droppables(dnd).has(listDroppableId(listId));
+    return droppables(dnd).has(listDroppableId(state.scope, listId));
   }
 
   function orderedListIds(): string[] {
@@ -384,7 +384,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
             count: items.length,
           };
           if (hasListDroppable(current.listId)) {
-            position.targetId = listDroppableId(current.listId);
+            position.targetId = listDroppableId(state.scope, current.listId);
           }
           if (current.listId !== SINGLE_LIST) {
             position.targetLabel = current.listId;

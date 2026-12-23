@@ -142,9 +142,10 @@ export interface SortableLists<
  *
  * Items need string `id`s (matching the draggable id); `sortable.item(item)`
  * creates the pair and resolves `data` lazily by id (a removed item throws).
- * The preset owns droppable ids `sortable-item:<itemId>`,
- * `sortable-list:<listId>`, and `sortable-gap:<index>:<listId>` in the
- * context.
+ * The preset owns droppable ids `sortable-item:<itemId>` and scoped
+ * `sortable-list:<scope>:<listId>` and
+ * `sortable-gap:<index>:<scope>:<listId>` ids in the context. Each config
+ * gets its own scope, so independent sortables can share one context.
  */
 export function createSortableList<
   Item extends Data & Identified<string>,
@@ -195,6 +196,7 @@ function createSortableCore<
 ): SortableLists<Item, ListId, Data, Plat> {
   type El = PlatformElement<Plat>;
   const state = sortableConfigState(config);
+  const scope = state.scope;
   const axis = $derived(config.axis);
 
   // Only sources whose payload the config accepts may target this
@@ -395,7 +397,7 @@ function createSortableCore<
     targetId: string,
     lists: SortableListsMap<Item, string>
   ): boolean {
-    return isTargetInLists(targetId, lists) === true;
+    return isTargetInLists(targetId, lists, scope) === true;
   }
 
   function edgeFromRect(point: Point, rect: Rect): SortableEdge {
@@ -896,7 +898,7 @@ function createSortableCore<
   }
 
   function list(listId: ListId): Droppable<Item, Data, Plat> {
-    const droppableId = listDroppableId(listId);
+    const droppableId = listDroppableId(scope, listId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Data, Plat> = createDroppable(dnd, {
       id: droppableId,
@@ -937,7 +939,7 @@ function createSortableCore<
   }
 
   function gap(listId: ListId, index: number): Droppable<Item, Data, Plat> {
-    const droppableId = gapDroppableId(listId, index);
+    const droppableId = gapDroppableId(scope, listId, index);
     const normalDetect = makeGapDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Data, Plat> = createDroppable(dnd, {
       id: droppableId,

@@ -54,7 +54,7 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         if (!previous) {
           return undefined;
         }
-        if (!isRetained(dnd, op, previous, state.readLists())) {
+        if (!isRetained(dnd, op, previous, state.readLists(), state.scope)) {
           retained.delete(op);
           return undefined;
         }
@@ -68,7 +68,8 @@ function isRetained<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>,
   target: Droppable<Data, Data, Plat>,
-  lists: SortableListsMap<Identified<string>, string>
+  lists: SortableListsMap<Identified<string>, string>,
+  scope: string
 ): boolean {
   if (droppables(dnd).get(target.id) !== target) {
     return false;
@@ -78,5 +79,5 @@ function isRetained<Data, Plat extends AnyPlatform>(
     return false;
   }
   // Unknown droppable ids cannot be tied to list state; keep retaining them.
-  return isTargetInLists(target.id, lists) ?? true;
+  return isTargetInLists(target.id, lists, scope) ?? true;
 }

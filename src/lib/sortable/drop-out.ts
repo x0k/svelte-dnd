@@ -91,7 +91,7 @@ function isWithinListBounds<Data, Plat extends AnyPlatform>(
     if (!items) {
       continue;
     }
-    const bounds = listBounds(dnd, platform, listId, items);
+    const bounds = listBounds(dnd, platform, state.scope, listId, items);
     if (
       bounds &&
       left < bounds.right &&
@@ -108,10 +108,11 @@ function isWithinListBounds<Data, Plat extends AnyPlatform>(
 function listBounds<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
   platform: LayoutPlatform<Plat>,
+  scope: string,
   listId: string,
   items: readonly Identified<string>[]
 ): Rect | undefined {
-  const listDroppable = droppables(dnd).get(listDroppableId(listId));
+  const listDroppable = droppables(dnd).get(listDroppableId(scope, listId));
   const listEl = listDroppable ? elementOf(listDroppable) : undefined;
   if (listEl && platform.isAttached(listEl)) {
     const rect = platform.layoutRectOf(listEl);

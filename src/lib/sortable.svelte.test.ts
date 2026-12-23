@@ -685,7 +685,7 @@ describe('sortable (multi list)', () => {
     // The list droppable deterministically wins inside the section
     // (priority 1), so isOver(list) covers items too — placement is
     // unaffected because both funnels share the same place() math.
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:right$/);
     expect(isOver(listDroppables['right']!)).toBe(true);
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
@@ -1898,7 +1898,7 @@ describe('sortable (shared context)', () => {
     // midpoint, so after it).
     start(1, 'a');
     moveDrag(dnd, 1, { x: 180, y: 50 });
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:right$/);
     expect(ids(lists['right'] ?? [])).toEqual(['b', 'a']);
     stopDrag(dnd, 1);
     expect(ids(lists['left'] ?? [])).toEqual([]);
@@ -2001,7 +2001,7 @@ describe('sortable (shared context)', () => {
     // invoke its throwing provider, so the removed-source error still
     // surfaces from drop delivery instead.
     expect(() => moveDrag(dnd, 1, { x: 20, y: 120 })).not.toThrow();
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:left$/);
     expect(() => stopDrag(dnd, 1)).toThrow(/no longer in the lists/);
     expect(operation(dnd)).toBeUndefined();
 
@@ -2714,7 +2714,7 @@ describe('sortable (foreign drops)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 210, y: 100 });
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:right$/);
     expect(moves).toEqual([]);
     stopDrag(dnd, 1);
 
@@ -3374,11 +3374,11 @@ describe('sortable (sticky targets)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 10, y: 100 });
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:left$/);
 
     // Outside every list and zone, sticky retains the list target.
     moveDrag(dnd, 1, { x: 500, y: 300 });
-    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:left$/);
 
     // A real priority-0 target outside the list beats the priority-1
     // list fallback.
@@ -5000,6 +5000,210 @@ describe('sortable (gap droppables)', () => {
 
     for (const cleanup of cleanups) cleanup();
     sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('scopes gaps per sortable config in a shared context', () => {
+    let firstItems: Item[] = [{ id: 'a' }, { id: 'b' }];
+    let secondItems: Item[] = [{ id: 'x' }, { id: 'y' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const first = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => firstItems,
+        onEvent: moveBehavior({
+          live: false,
+          onMove: (move) => {
+            firstItems = applyItemMove(firstItems, move);
+          },
+        }),
+      })
+    );
+    const second = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => secondItems,
+        onEvent: moveBehavior({
+          live: false,
+          onMove: (move) => {
+            secondItems = applyItemMove(secondItems, move);
+          },
+        }),
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const addBox = (css: string) => {
+      const added = box(document.body, css);
+      cleanups.push(added.detach);
+      return added.el;
+    };
+    const appendItems = (
+      sortable: SortableList<Item, '', Item, typeof platform>,
+      items: Item[],
+      left: number
+    ) => {
+      items.forEach((item, index) => {
+        const el = addBox(
+          `position:absolute;left:${left}px;top:${index * 60}px;width:100px;height:50px;`
+        );
+        const entities = sortable.item(item);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    };
+    appendItems(first, firstItems, 0);
+    appendItems(second, secondItems, 150);
+    const firstGap = first.gap('', 2);
+    const secondGap = second.gap('', 2);
+    cleanups.push(
+      drop(firstGap)(
+        addBox('position:absolute;left:0;top:120px;width:100px;height:20px;')
+      ) as () => void
+    );
+    cleanups.push(
+      drop(secondGap)(
+        addBox(
+          'position:absolute;left:150px;top:120px;width:100px;height:20px;'
+        )
+      ) as () => void
+    );
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 130 });
+    expect(isOver(firstGap)).toBe(true);
+    expect(isOver(secondGap)).toBe(false);
+    stopDrag(dnd, 1);
+    expect(ids(firstItems)).toEqual(['b', 'a']);
+    expect(ids(secondItems)).toEqual(['x', 'y']);
+
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'x',
+      point: { x: 160, y: 10 },
+      shape: { left: 150, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 2, { x: 160, y: 130 });
+    expect(isOver(secondGap)).toBe(true);
+    expect(isOver(firstGap)).toBe(false);
+    stopDrag(dnd, 2);
+    expect(ids(firstItems)).toEqual(['b', 'a']);
+    expect(ids(secondItems)).toEqual(['y', 'x']);
+
+    for (const cleanup of cleanups) cleanup();
+    first[Symbol.dispose]();
+    second[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('scopes list targets per sortable config in a shared context', () => {
+    let firstItems: Item[] = [{ id: 'a' }, { id: 'b' }];
+    let secondItems: Item[] = [{ id: 'x' }, { id: 'y' }];
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<Item>(),
+      plugins: [],
+    });
+    const first = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => asListsMap({ main: firstItems }),
+        onEvent: moveBehavior({
+          live: false,
+          onMove: (move) => {
+            firstItems = applyItemMove(firstItems, move);
+          },
+        }),
+      })
+    );
+    const second = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => asListsMap({ main: secondItems }),
+        onEvent: moveBehavior({
+          live: false,
+          onMove: (move) => {
+            secondItems = applyItemMove(secondItems, move);
+          },
+        }),
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const addBox = (css: string) => {
+      const added = box(document.body, css);
+      cleanups.push(added.detach);
+      return added.el;
+    };
+    const appendList = (
+      sortable: ReturnType<
+        typeof createSortableLists<Item, 'main', Item, typeof platform>
+      >,
+      items: Item[],
+      left: number
+    ) => {
+      const container = addBox(
+        `position:absolute;left:${left}px;top:0;width:100px;height:200px;`
+      );
+      cleanups.push(drop(sortable.list('main'))(container) as () => void);
+      items.forEach((item, index) => {
+        const el = addBox(
+          `position:absolute;left:${left}px;top:${index * 60}px;width:100px;height:50px;`
+        );
+        const entities = sortable.item(item);
+        cleanups.push(drag(entities.draggable)(el) as () => void);
+        cleanups.push(drop(entities.droppable)(el) as () => void);
+      });
+    };
+    appendList(first, firstItems, 0);
+    appendList(second, secondItems, 150);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 180 });
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:main$/);
+    stopDrag(dnd, 1);
+    expect(ids(firstItems)).toEqual(['b', 'a']);
+    expect(ids(secondItems)).toEqual(['x', 'y']);
+
+    startDrag(dnd, {
+      pointerId: 2,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'x',
+      point: { x: 160, y: 10 },
+      shape: { left: 150, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 2, { x: 160, y: 180 });
+    expect(targetIdOf(operation(dnd)!)).toMatch(/^sortable-list:[^:]+:main$/);
+    stopDrag(dnd, 2);
+    expect(ids(firstItems)).toEqual(['b', 'a']);
+    expect(ids(secondItems)).toEqual(['y', 'x']);
+
+    for (const cleanup of cleanups) cleanup();
+    first[Symbol.dispose]();
+    second[Symbol.dispose]();
     dnd[Symbol.dispose]();
     document.body.replaceChildren();
   });

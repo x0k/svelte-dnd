@@ -6,23 +6,39 @@ export const ITEM_PREFIX = 'sortable-item:';
 export const LIST_PREFIX = 'sortable-list:';
 export const GAP_PREFIX = 'sortable-gap:';
 
+let nextScope = 0;
+
+/**
+ * Creates a unique namespace for one sortable config's list and gap
+ * droppables. Item droppables are keyed by the globally unique draggable id;
+ * list ids are only unique within a config, so their droppable ids need this
+ * scope when several sortables share one DnD context.
+ */
+export function createSortableScope(): string {
+  return `s${++nextScope}`;
+}
+
 export function itemDroppableId(itemId: string): string {
   return `${ITEM_PREFIX}${itemId}`;
 }
 
-export function listDroppableId(listId: string): string {
-  return `${LIST_PREFIX}${listId}`;
+export function listDroppableId(scope: string, listId: string): string {
+  return `${LIST_PREFIX}${scope}:${listId}`;
 }
 
-export function gapDroppableId(listId: string, index: number): string {
-  return `${GAP_PREFIX}${index}:${listId}`;
+export function gapDroppableId(
+  scope: string,
+  listId: string,
+  index: number
+): string {
+  return `${GAP_PREFIX}${index}:${scope}:${listId}`;
 }
 
 /** Parsed kind of a preset-owned sortable droppable id. */
 export type SortableDroppableRef =
   | { kind: 'item'; itemId: string }
-  | { kind: 'list'; listId: string }
-  | { kind: 'gap'; listId: string; index: number };
+  | { kind: 'list'; scope: string; listId: string }
+  | { kind: 'gap'; scope: string; listId: string; index: number };
 
 /** Parses a preset-owned droppable id; returns undefined for foreign ids. */
 export function parseDroppableId(
@@ -32,23 +48,38 @@ export function parseDroppableId(
     return { kind: 'item', itemId: targetId.slice(ITEM_PREFIX.length) };
   }
   if (targetId.startsWith(LIST_PREFIX)) {
-    return { kind: 'list', listId: targetId.slice(LIST_PREFIX.length) };
+    const rest = targetId.slice(LIST_PREFIX.length);
+    const separator = rest.indexOf(':');
+    if (separator <= 0) {
+      return undefined;
+    }
+    return {
+      kind: 'list',
+      scope: rest.slice(0, separator),
+      listId: rest.slice(separator + 1),
+    };
   }
   if (!targetId.startsWith(GAP_PREFIX)) {
     return undefined;
   }
   const rest = targetId.slice(GAP_PREFIX.length);
-  const separator = rest.indexOf(':');
-  if (separator <= 0) {
+  const indexSeparator = rest.indexOf(':');
+  if (indexSeparator <= 0) {
     return undefined;
   }
-  const index = Number(rest.slice(0, separator));
+  const index = Number(rest.slice(0, indexSeparator));
   if (!Number.isInteger(index) || index < 0) {
+    return undefined;
+  }
+  const scoped = rest.slice(indexSeparator + 1);
+  const scopeSeparator = scoped.indexOf(':');
+  if (scopeSeparator <= 0) {
     return undefined;
   }
   return {
     kind: 'gap',
-    listId: rest.slice(separator + 1),
+    scope: scoped.slice(0, scopeSeparator),
+    listId: scoped.slice(scopeSeparator + 1),
     index,
   };
 }
@@ -56,11 +87,13 @@ export function parseDroppableId(
 /**
  * Checks whether a preset-owned target id is still present in the configured
  * lists. Item targets must resolve to a current item; list and gap targets
- * must reference an existing list. Returns undefined for foreign droppable ids.
+ * must reference a list in the same sortable scope. Returns undefined for
+ * foreign droppable ids.
  */
 export function isTargetInLists(
   targetId: string,
-  lists: SortableListsMap<Identified<string>, string>
+  lists: SortableListsMap<Identified<string>, string>,
+  scope: string
 ): boolean | undefined {
   const target = parseDroppableId(targetId);
   if (!target) {
@@ -68,6 +101,9 @@ export function isTargetInLists(
   }
   if (target.kind === 'item') {
     return locateItem(target.itemId, lists) !== undefined;
+  }
+  if (target.scope !== scope) {
+    return false;
   }
   return lists.get(target.listId) !== undefined;
 }

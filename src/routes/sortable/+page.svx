@@ -376,11 +376,12 @@ so in-place mutations are reflected automatically.
 
 ## Several sortables in one context
 
-Sortable configurations can share one context when their items are different
-kinds, such as sortable cards inside sortable columns. Give each config an
-`accepts` predicate: it receives the dragged source's live payload and returns
-whether that source may target the config's items and lists. Type guards keep
-each predicate readable.
+Sortable configurations can share one context, even when they are independent
+lists with the same list ids or item indexes; each config namespaces its list
+and gap targets internally. Give each config an `accepts` predicate when their
+items are different kinds, such as sortable cards inside sortable columns: it
+receives the dragged source's live payload and returns whether that source may
+target the config's items and lists. Type guards keep each predicate readable.
 
 ```ts
 type BoardEntity = Item | ColumnDef;
