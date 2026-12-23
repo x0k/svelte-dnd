@@ -294,11 +294,9 @@ const dnd = createDnd({
 });
 ```
 
-Item and list ids must be unique across all sortables sharing a context.
-Without `accepts`, a config accepts every draggable, so overlapping sortables
-would compete for the same pointer position. Item droppables use the item id
-directly and list droppables use the list id directly, so an item id and a
-list id in the same context must not collide either.
+Item ids must be unique across all sortables sharing a context. Without
+`accepts`, a config accepts every draggable, so overlapping sortables would
+compete for the same pointer position.
 
 ## Keyboard navigation
 
@@ -390,9 +388,8 @@ was given, such as `pointerNavigation()`.
 
 - **Keyed, stable string ids.** Render with
   `{#each items as item (item.id)}` and key each list in multi-list mode.
-  Item ids and list ids are used directly as draggable/droppable ids and must
-  be unique within the sortable context (including across items and lists),
-  and must not change mid-drag.
+  Item ids must be unique within the sortable context and must not change
+  mid-drag.
 - **One element per item.** Attach both `drag(entities.draggable)` and
   `drop(entities.droppable)` to the same element, rendered once per item.
 - **No `out:` transitions on sortable items.** Removed items must detach

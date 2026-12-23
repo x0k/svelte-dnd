@@ -2,6 +2,16 @@ import type { Identified } from '../helpers/list.js';
 import type { SortableListsMap } from './lists.js';
 
 export const SINGLE_LIST = '';
+export const ITEM_PREFIX = 'sortable-item:';
+export const LIST_PREFIX = 'sortable-list:';
+
+export function itemDroppableId(itemId: string): string {
+  return `${ITEM_PREFIX}${itemId}`;
+}
+
+export function listDroppableId(listId: string): string {
+  return `${LIST_PREFIX}${listId}`;
+}
 
 export interface Located<Item> {
   listId: string;

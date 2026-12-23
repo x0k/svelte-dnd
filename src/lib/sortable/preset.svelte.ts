@@ -28,7 +28,12 @@ import {
   type Rect,
 } from '../helpers/collision.js';
 import { insertItem, moveItem, type Identified } from '../helpers/list.js';
-import { locateItem, type Located } from './ids.js';
+import {
+  locateItem,
+  itemDroppableId,
+  listDroppableId,
+  type Located,
+} from './ids.js';
 import type { SortableListsMap } from './lists.js';
 import {
   sortableConfigState,
@@ -103,8 +108,8 @@ export interface SortableLists<
  *
  * Items need string `id`s (matching the draggable id); `sortable.item(item)`
  * creates the pair and resolves `data` lazily by id (a removed item throws).
- * Item and list droppables use the item/list id directly, so ids must be
- * unique within the context.
+ * The preset owns droppable ids `sortable-item:<itemId>` and
+ * `sortable-list:<listId>` in the context.
  */
 export function createSortableList<
   Item extends Identified<string>,
@@ -462,7 +467,7 @@ function createSortableCore<
         return;
       }
       const targetId = targetIdOf(op);
-      if (targetId !== undefined && targetId !== op.sourceId) {
+      if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
         return;
       }
       const origin = origins.get(op.pointerId);
@@ -489,7 +494,7 @@ function createSortableCore<
     // No real target, or the source item's own droppable used as a
     // drop-out fallback: revert the live preview to the original slot
     // unless a layout refresh moved the target away under the pointer.
-    if (targetId !== undefined && targetId !== op.sourceId) {
+    if (targetId !== undefined && targetId !== itemDroppableId(op.sourceId)) {
       return;
     }
     if (layoutRefreshed.has(op)) {
@@ -525,7 +530,7 @@ function createSortableCore<
       disabled: () =>
         (options.disabled?.() ?? false) || (options.locked?.() ?? false),
     });
-    const droppableId = itemId;
+    const droppableId = itemDroppableId(itemId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,
@@ -559,7 +564,7 @@ function createSortableCore<
   }
 
   function list(listId: string): Droppable<Item, Item, Plat> {
-    const droppableId = listId;
+    const droppableId = listDroppableId(listId);
     const normalDetect = makeDetect(() => elementOf(droppable));
     const droppable: Droppable<Item, Item, Plat> = createDroppable(dnd, {
       id: droppableId,

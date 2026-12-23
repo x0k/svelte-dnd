@@ -359,9 +359,9 @@ describe('sortable (explicit drag kind)', () => {
     // Sticky retains the target just outside the items; drop-out then
     // replaces it with the source item outside the measured list.
     moveDrag(dnd, pointerId, { x: 10, y: 195 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     moveDrag(dnd, pointerId, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('a');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
     stopDrag(dnd, pointerId);
     expect(ids(current())).toEqual(['b', 'c']);
 
@@ -540,7 +540,7 @@ describe('sortable (multi list)', () => {
     // The list droppable deterministically wins inside the section
     // (priority 1), so isOver(list) covers items too — placement is
     // unaffected because both funnels share the same place() math.
-    expect(targetIdOf(operation(dnd)!)).toBe('right');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
     expect(isOver(listDroppables['right']!)).toBe(true);
     expect(ids(lists['left'] ?? [])).toEqual(['b']);
     expect(ids(lists['right'] ?? [])).toEqual(['c', 'd', 'a']);
@@ -1489,7 +1489,7 @@ describe('sortable (shared context)', () => {
     // midpoint, so after it).
     start(1, 'a');
     moveDrag(dnd, 1, { x: 180, y: 50 });
-    expect(targetIdOf(operation(dnd)!)).toBe('right');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
     expect(ids(lists['right'] ?? [])).toEqual(['b', 'a']);
     stopDrag(dnd, 1);
     expect(ids(lists['left'] ?? [])).toEqual([]);
@@ -1499,7 +1499,7 @@ describe('sortable (shared context)', () => {
     // (past its midpoint, so after it).
     start(2, 'c1');
     moveDrag(dnd, 2, { x: 250, y: 10 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c2');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c2');
     expect(ids(columns)).toEqual(['c2', 'c1']);
     stopDrag(dnd, 2);
     expect(ids(columns)).toEqual(['c2', 'c1']);
@@ -1587,7 +1587,7 @@ describe('sortable (shared context)', () => {
     // invoke its throwing provider, so the removed-source error still
     // surfaces from drop delivery instead.
     expect(() => moveDrag(dnd, 1, { x: 20, y: 120 })).not.toThrow();
-    expect(targetIdOf(operation(dnd)!)).toBe('left');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
     expect(() => stopDrag(dnd, 1)).toThrow(/no longer in the lists/);
     expect(operation(dnd)).toBeUndefined();
 
@@ -1647,7 +1647,7 @@ describe('sortable (shared context)', () => {
       shape: { left: 200, top: 0, width: 100, height: 50 },
     });
     expect(() => moveDrag(dnd, 1, { x: 20, y: 20 })).not.toThrow();
-    expect(targetIdOf(operation(dnd)!)).toBe('a');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
     stopDrag(dnd, 1, { canceled: true });
 
     for (const cleanup of cleanups) cleanup();
@@ -1993,7 +1993,7 @@ describe('sortable clipping', () => {
 
     // A partially clipped visible item still targets normally.
     moveDrag(dnd, 1, { x: 10, y: 80 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
 
     stopDrag(dnd, 1);
     for (const cleanup of cleanups) cleanup();
@@ -2169,7 +2169,7 @@ describe('sortable (foreign drops)', () => {
     });
     // Foreign payloads are reported on release, not as live previews.
     moveDrag(dnd, 1, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     expect(moves).toEqual([]);
     expect(ids(items)).toEqual(['a', 'b', 'c']);
 
@@ -2270,7 +2270,7 @@ describe('sortable (foreign drops)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 210, y: 100 });
-    expect(targetIdOf(operation(dnd)!)).toBe('right');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:right');
     expect(moves).toEqual([]);
     stopDrag(dnd, 1);
 
@@ -2574,13 +2574,13 @@ describe('sortable (sticky targets)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 10, y: 160 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     expect(ids(items)).toEqual(['b', 'c', 'a']);
     const overs = overCount;
 
     // Far outside every droppable: sticky retains c and the preview.
     moveDrag(dnd, 1, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     expect(ids(items)).toEqual(['b', 'c', 'a']);
     expect(overCount).toBe(overs);
 
@@ -2626,10 +2626,10 @@ describe('sortable (sticky targets)', () => {
     });
     moveDrag(dnd, 1, { x: 10, y: 160 });
     expect(ids(items)).toEqual(['a', 'b', 'c']);
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
 
     moveDrag(dnd, 1, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     stopDrag(dnd, 1);
     // Placed using the remembered hit (y=160 appends), not the exit point.
     expect(ids(items)).toEqual(['b', 'c', 'a']);
@@ -2696,7 +2696,7 @@ describe('sortable (sticky targets)', () => {
 
     start(1);
     moveDrag(dnd, 1, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     expect(ids(items)).toEqual(['a', 'c', 'b']);
     disabledB = true;
     moveDrag(dnd, 1, { x: 500, y: 500 });
@@ -2709,7 +2709,7 @@ describe('sortable (sticky targets)', () => {
     disabledB = false;
     start(2);
     moveDrag(dnd, 2, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     expect(ids(items)).toEqual(['a', 'c', 'b']);
     items = items.filter((item) => item.id !== 'b');
     moveDrag(dnd, 2, { x: 500, y: 500 });
@@ -2768,7 +2768,7 @@ describe('sortable (sticky targets)', () => {
 
     start(1);
     moveDrag(dnd, 1, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     detachBDrop!();
     moveDrag(dnd, 1, { x: 500, y: 500 });
     expect(targetIdOf(operation(dnd)!)).toBeUndefined();
@@ -2781,7 +2781,7 @@ describe('sortable (sticky targets)', () => {
     const detachFreshB = drop(freshB.droppable)(elements['b']!) as () => void;
     start(2);
     moveDrag(dnd, 2, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     detachFreshB();
     const replacementB = sortable.item(items.find((item) => item.id === 'b')!);
     const detachReplacementB = drop(replacementB.droppable)(
@@ -2856,11 +2856,11 @@ describe('sortable (sticky targets)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 10, y: 100 });
-    expect(targetIdOf(operation(dnd)!)).toBe('left');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
 
     // Outside every list and zone, sticky retains the list target.
     moveDrag(dnd, 1, { x: 500, y: 300 });
-    expect(targetIdOf(operation(dnd)!)).toBe('left');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-list:left');
 
     // A real priority-0 target outside the list beats the priority-1
     // list fallback.
@@ -2967,7 +2967,7 @@ describe('sortable (remove on drop out)', () => {
     moveDrag(dnd, 1, { x: 10, y: 160 });
     expect(ids(items)).toEqual(['b', 'c', 'a']);
     moveDrag(dnd, 1, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('a');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
     // Drop-out is not a real target: revert the live preview to the origin.
     expect(ids(items)).toEqual(['a', 'b', 'c']);
     stopDrag(dnd, 1);
@@ -2983,7 +2983,7 @@ describe('sortable (remove on drop out)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 2, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     stopDrag(dnd, 2, { canceled: true });
     expect(ids(items)).toEqual(['b', 'c']);
     expect(finishes).toEqual(['drop', 'cancel']);
@@ -3077,10 +3077,10 @@ describe('sortable (remove on drop out)', () => {
       shape: { left: 0, top: 0, width: 100, height: 50 },
     });
     moveDrag(dnd, 1, { x: 10, y: 160 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     moveDrag(dnd, 1, { x: 500, y: 500 });
     // Drop-out replaces sticky retention outside the list bounds.
-    expect(targetIdOf(operation(dnd)!)).toBe('a');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:a');
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['b', 'c']);
     expect(finishes).toEqual(['drop']);
@@ -3094,7 +3094,7 @@ describe('sortable (remove on drop out)', () => {
     });
     moveDrag(dnd, 2, { x: 10, y: 100 });
     moveDrag(dnd, 2, { x: 500, y: 500 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     stopDrag(dnd, 2, { canceled: true });
     expect(ids(items)).toEqual(['b', 'c']);
     expect(finishes).toEqual(['drop', 'cancel']);
@@ -3145,7 +3145,7 @@ describe('sortable (remove on drop out)', () => {
     // bounds and the pointer over the list instead of dropping out.
     moveDrag(dnd, 1, { x: 500, y: 160 });
     expect(currentPointOf(op)).toEqual({ x: 55, y: 160 });
-    expect(targetIdOf(op)).toBe('c');
+    expect(targetIdOf(op)).toBe('sortable-item:c');
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['b', 'c', 'a']);
 
@@ -3295,7 +3295,7 @@ describe('sortable (locked and disabled items)', () => {
     // Dropping c onto locked b reorders: locked still receives.
     start(1, 'c');
     moveDrag(dnd, 1, { x: 10, y: 70 });
-    expect(targetIdOf(operation(dnd)!)).toBe('b');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:b');
     stopDrag(dnd, 1);
     expect(ids(items)).toEqual(['a', 'c', 'b']);
 
@@ -3310,7 +3310,7 @@ describe('sortable (locked and disabled items)', () => {
     cDisabled = false;
     start(3, 'a');
     moveDrag(dnd, 3, { x: 10, y: 150 });
-    expect(targetIdOf(operation(dnd)!)).toBe('c');
+    expect(targetIdOf(operation(dnd)!)).toBe('sortable-item:c');
     stopDrag(dnd, 3);
     expect(ids(items)).toEqual(['c', 'b', 'a']);
 

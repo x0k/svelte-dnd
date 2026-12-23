@@ -16,7 +16,7 @@ import type {
   KeyboardNavigationSource,
   KeyboardPosition,
 } from '../plugins/keyboard-sensor/keyboard-navigation.svelte.js';
-import { locateItem, SINGLE_LIST } from './ids.js';
+import { locateItem, listDroppableId, SINGLE_LIST } from './ids.js';
 import type { LayoutPlatform } from './preset.svelte.js';
 import {
   sortableConfigState,
@@ -135,7 +135,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   let activeDragToken = 0;
 
   function listRect(listId: string): Rect | undefined {
-    const droppable = droppables(dnd).get(listId);
+    const droppable = droppables(dnd).get(listDroppableId(listId));
     const el = droppable ? elementOf(droppable) : undefined;
     return el && platform.isAttached(el)
       ? platform.layoutRectOf(el)
@@ -151,7 +151,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   }
 
   function hasListDroppable(listId: string): boolean {
-    return droppables(dnd).has(listId);
+    return droppables(dnd).has(listDroppableId(listId));
   }
 
   function orderedListIds(): string[] {
@@ -379,7 +379,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
             count: items.length,
           };
           if (hasListDroppable(current.listId)) {
-            position.targetId = current.listId;
+            position.targetId = listDroppableId(current.listId);
           }
           if (current.listId !== SINGLE_LIST) {
             position.targetLabel = current.listId;
