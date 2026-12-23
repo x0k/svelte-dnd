@@ -157,7 +157,6 @@ export function createAutoscrollController<Data, Plat extends AnyPlatform>({
 
   function resetDirections(op: Op): void {
     sessions.get(op)?.resetDirections();
-    scrollTracker.reset(op.pointerId);
   }
 
   function ensureLoop(): void {

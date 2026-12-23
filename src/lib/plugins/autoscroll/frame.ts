@@ -17,10 +17,10 @@ export class FrameClock {
       return undefined;
     }
     const elapsed = now - this.#last;
-    this.#last = now;
     if (!(elapsed > 0)) {
       return undefined;
     }
+    this.#last = now;
     return Math.min(elapsed / 1000, 0.05);
   }
 }

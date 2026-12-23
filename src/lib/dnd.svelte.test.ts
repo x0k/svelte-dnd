@@ -7069,7 +7069,15 @@ describe('dnd', () => {
   };
 
   const setupManualFrameAutoscroll = (
-    options?: Parameters<typeof autoscroll>[0]
+    options?: Parameters<typeof autoscroll>[0],
+    dragInit?: {
+      kind?: 'pointer' | 'keyboard' | 'programmatic';
+      driver?: 'point' | 'source';
+      point?: { x: number; y: number };
+      shape?: { left: number; top: number; width: number; height: number };
+      sourceCss?: string;
+    },
+    platformOverrides?: Partial<DomPlatform>
   ) => {
     const frames: {
       callback: (time: number) => void;
@@ -7077,6 +7085,7 @@ describe('dnd', () => {
     }[] = [];
     const framePlatform: DomPlatform = {
       ...platform,
+      ...platformOverrides,
       requestFrame: (callback) => {
         const frame = { callback, cancelled: false };
         frames.push(frame);
@@ -7098,6 +7107,7 @@ describe('dnd', () => {
     content.style.cssText = 'height:1000px;';
     const sourceEl = document.createElement('div');
     sourceEl.style.cssText =
+      dragInit?.sourceCss ??
       'position:absolute;left:0;top:0;width:50px;height:50px;';
     content.appendChild(sourceEl);
     container.appendChild(content);
@@ -7107,11 +7117,16 @@ describe('dnd', () => {
     );
     startDrag(dnd, {
       pointerId: 1,
-      kind: 'pointer',
-      driver: 'point',
+      kind: dragInit?.kind ?? 'pointer',
+      driver: dragInit?.driver ?? 'point',
       sourceId: 'src',
-      point: { x: 25, y: 25 },
-      shape: { left: 0, top: 0, width: 50, height: 50 },
+      point: dragInit?.point ?? { x: 25, y: 25 },
+      shape: dragInit?.shape ?? {
+        left: 0,
+        top: 0,
+        width: 50,
+        height: 50,
+      },
     });
     return {
       dnd,
@@ -7161,6 +7176,45 @@ describe('dnd', () => {
       expect(frames).toHaveLength(1);
     }
     expect(container.scrollTop).toBeGreaterThan(10);
+
+    cleanup();
+  });
+
+  it('should retain fractional scroll progress across source moves', () => {
+    const scrollDeltas: number[] = [];
+    const { dnd, container, frames, cleanup } = setupManualFrameAutoscroll(
+      { speed: () => 25 },
+      {
+        kind: 'keyboard',
+        driver: 'source',
+        point: { x: 65, y: 160 },
+        shape: { left: 50, top: 150, width: 30, height: 20 },
+        sourceCss:
+          'position:absolute;left:50px;top:150px;width:30px;height:20px;',
+      },
+      {
+        scrollBy: (element, dx, dy) => {
+          scrollDeltas.push(dy);
+          return dom.scrollBy(element, dx, dy);
+        },
+      }
+    );
+
+    moveDrag(dnd, 1, { x: 65, y: 160 });
+    expect(frames).toHaveLength(1);
+    frames.shift()!.callback(100);
+    // 16ms at 25px/s is 0.4px: below one pixel, so it stays pending.
+    frames.shift()!.callback(116);
+    expect(scrollDeltas.at(-1)).toBeCloseTo(0.4);
+
+    // A source move resets scroll direction history, not the fractional
+    // remainder; the next frames must accumulate toward one pixel.
+    moveDrag(dnd, 1, { x: 65, y: 160 });
+    frames.shift()!.callback(132);
+    expect(scrollDeltas.at(-1)).toBeCloseTo(0.8);
+    frames.shift()!.callback(148);
+    expect(scrollDeltas.at(-1)).toBeCloseTo(1.2);
+    expect(container.scrollTop).toBeGreaterThan(0);
 
     cleanup();
   });

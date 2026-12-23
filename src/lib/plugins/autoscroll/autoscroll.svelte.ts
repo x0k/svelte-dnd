@@ -104,8 +104,9 @@ export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
  *
  * Scroll speed follows `speed` (px/s from the measured distance to an edge),
  * defaulting to a linear profile configured by `edgeZone` and `maxSpeed`.
- * The frame loop starts on near-edge moves and stops when nothing scrolls,
- * so idle drags cost nothing.
+ * The frame loop starts on near-edge point moves and on every source-moving
+ * move (so the first frame measures committed layout), and stops when
+ * nothing can scroll, so idle drags cost nothing.
  */
 export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   return <Data, Plat extends AnyPlatform>(

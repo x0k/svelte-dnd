@@ -146,12 +146,12 @@
     dnd[Symbol.dispose]();
   });
 
-  // Keyboard navigation moves the real element, so only pointer/programmatic
+  // Source-moving drags relocate the real element, so only point-driven
   // drags show the source as a faded placeholder under the ghost.
   const previewDragIds = $derived(
     new Set(
       [...operations(dnd).values()]
-        .filter((op) => op.kind !== 'keyboard')
+        .filter((op) => op.driver === 'point')
         .map((op) => op.sourceId)
     )
   );
