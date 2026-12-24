@@ -153,7 +153,7 @@ export function createSortableList<
   Plat extends AnyPlatform,
 >(
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
-  config: SortableSingleConfig<Item>
+  config: SortableSingleConfig<Item, NoInfer<Data>>
 ): SortableList<Item, '', Data, Plat> {
   const state = sortableConfigState(config);
   return createSortableCore<Item, '', Data, Plat>(
@@ -171,7 +171,7 @@ export function createSortableLists<
   Plat extends AnyPlatform,
 >(
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
-  config: SortableMultiConfig<Item, ListId>
+  config: SortableMultiConfig<Item, ListId, NoInfer<Data>>
 ): SortableLists<Item, ListId, Data, Plat> {
   const state = sortableConfigState(config);
   return createSortableCore<Item, ListId, Data, Plat>(

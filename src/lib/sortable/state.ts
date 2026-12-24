@@ -162,7 +162,7 @@ export type SortableMultiOptions<
   onEvent?: SortableBehavior<ItemOfLists<Lists>, ListIdOfLists<Lists>>;
 };
 
-export interface SortableCommonOptions {
+export interface SortableCommonOptions<Data = unknown> {
   /** Scroll axis of the lists. @default 'y' */
   axis?: 'x' | 'y';
   /**
@@ -171,7 +171,7 @@ export interface SortableCommonOptions {
    * to accepting every draggable. Use a type guard to let several sortable
    * configurations share one context without targeting each other.
    */
-  accepts?: (data: unknown) => boolean;
+  accepts?: (data: Data) => boolean;
 }
 
 export interface SortableKeyboardOptions<ListId extends string> {
@@ -182,8 +182,10 @@ export interface SortableKeyboardOptions<ListId extends string> {
   disabled?: (listId: ListId) => boolean;
 }
 
-export type SortableConfigOptions<ListId extends string> =
-  SortableCommonOptions & SortableKeyboardOptions<ListId>;
+export type SortableConfigOptions<
+  ListId extends string,
+  Data = unknown,
+> = SortableCommonOptions<Data> & SortableKeyboardOptions<ListId>;
 
 export type SortableRecipeOptions =
   | SortableSingleOptions<Identified<string>>
@@ -199,7 +201,10 @@ declare const SORTABLE_LIST_ID_BRAND: unique symbol;
  * to the sortable preset and every opt-in sortable recipe so list state and
  * shared options (such as `axis`) have a single source of truth.
  */
-export interface SortableConfigBase<Item extends Identified<string>> {
+export interface SortableConfigBase<
+  Item extends Identified<string>,
+  Data = unknown,
+> {
   /**
    * @internal Brands configs created by `sortableConfig()` and preserves the
    * inferred item type (invariant).
@@ -210,30 +215,32 @@ export interface SortableConfigBase<Item extends Identified<string>> {
   /** Current list layout axis, read reactively. */
   readonly axis: 'x' | 'y';
   /** Whether the source payload is accepted as a drop target. */
-  accepts(data: unknown): boolean;
+  readonly accepts: (data: Data) => boolean;
 }
 
 export interface SortableSingleConfig<
   Item extends Identified<string>,
-> extends SortableConfigBase<Item> {
+  Data = unknown,
+> extends SortableConfigBase<Item, Data> {
   readonly kind: 'single';
 }
 
 export interface SortableMultiConfig<
   Item extends Identified<string>,
   ListId extends string,
-> extends SortableConfigBase<Item> {
+  Data = unknown,
+> extends SortableConfigBase<Item, Data> {
   readonly kind: 'multi';
   /** @internal Preserves the inferred list id type. */
   readonly [SORTABLE_LIST_ID_BRAND]?: ListId;
 }
 
-// Recipes accept configs for any item type.
+// Recipes accept configs for any item and payload type.
 export type SortableConfig =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  | SortableSingleConfig<any>
+  | SortableSingleConfig<any, any>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  | SortableMultiConfig<any, string>;
+  | SortableMultiConfig<any, string, any>;
 
 export interface SortableConfigState {
   /** Unique namespace for this config's list and gap droppables. */
@@ -272,15 +279,16 @@ const acceptAll = () => true;
  * `moveBehavior()` or `swapBehavior()`. `axis` applies to pointer placement
  * and keyboard navigation; `disabled` disables keyboard pickup per list.
  */
-export function sortableConfig<Item extends Identified<string>>(
-  options: SortableSingleOptions<Item> & SortableConfigOptions<''>
-): SortableSingleConfig<Item>;
+export function sortableConfig<Item extends Identified<string>, Data = unknown>(
+  options: SortableSingleOptions<Item> & SortableConfigOptions<'', Data>
+): SortableSingleConfig<Item, Data>;
 export function sortableConfig<
   Lists extends SortableListsMap<Identified<string>, string>,
+  Data = unknown,
 >(
   options: SortableMultiOptions<Lists> &
-    SortableConfigOptions<ListIdOfLists<Lists>>
-): SortableMultiConfig<ItemOfLists<Lists>, ListIdOfLists<Lists>>;
+    SortableConfigOptions<ListIdOfLists<Lists>, Data>
+): SortableMultiConfig<ItemOfLists<Lists>, ListIdOfLists<Lists>, Data>;
 export function sortableConfig(options: unknown): SortableConfig {
   const opts = options as ErasedSortableRecipeOptions;
   const onEvent = opts.onEvent;

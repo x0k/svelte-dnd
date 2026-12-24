@@ -382,13 +382,15 @@ and gap targets internally. Give each config an `accepts` predicate when their
 items are different kinds, such as sortable cards inside sortable columns: it
 receives the dragged source's live payload and returns whether that source may
 target the config's items and lists. Type guards keep each predicate readable.
+Annotate the predicate parameter with the context payload type so it is checked
+against the payloads of the context the config is attached to.
 
 ```ts
 type BoardEntity = Item | ColumnDef;
 
-const isItem = (value: unknown): value is Item =>
+const isItem = (value: BoardEntity): value is Item =>
   typeof value === 'object' && value !== null && 'label' in value;
-const isColumn = (value: unknown): value is ColumnDef =>
+const isColumn = (value: BoardEntity): value is ColumnDef =>
   typeof value === 'object' && value !== null && 'title' in value;
 
 const itemConfig = sortableConfig({
