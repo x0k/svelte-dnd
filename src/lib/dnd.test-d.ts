@@ -407,7 +407,9 @@ test('createDnd type inference', () => {
       return listId === '';
     },
   });
-  expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig<Item>>();
+  expectTypeOf(keyboardListConfig).toEqualTypeOf<
+    SortableSingleConfig<Item, unknown>
+  >();
   // Raw behaviors receive the typed event lifecycle and can be composed
   // with recipes or used directly.
   const rawBehavior: SortableBehavior<Item, ''> = (event, context) => {
@@ -625,7 +627,7 @@ test('createDnd type inference', () => {
     onEvent: moveBehavior({ onMove: () => {} }),
   });
   expectTypeOf(multiListConfig).toEqualTypeOf<
-    SortableMultiConfig<Item, 'left' | 'right'>
+    SortableMultiConfig<Item, 'left' | 'right', unknown>
   >();
   sortableConfig({
     lists: () => asListsMap(keyboardLists),

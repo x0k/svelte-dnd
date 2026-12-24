@@ -162,7 +162,7 @@ export type SortableMultiOptions<
   onEvent?: SortableBehavior<ItemOfLists<Lists>, ListIdOfLists<Lists>>;
 };
 
-export interface SortableCommonOptions<Data = unknown> {
+export interface SortableCommonOptions<Data> {
   /** Scroll axis of the lists. @default 'y' */
   axis?: 'x' | 'y';
   /**
@@ -184,7 +184,7 @@ export interface SortableKeyboardOptions<ListId extends string> {
 
 export type SortableConfigOptions<
   ListId extends string,
-  Data = unknown,
+  Data,
 > = SortableCommonOptions<Data> & SortableKeyboardOptions<ListId>;
 
 export type SortableRecipeOptions =
@@ -201,10 +201,7 @@ declare const SORTABLE_LIST_ID_BRAND: unique symbol;
  * to the sortable preset and every opt-in sortable recipe so list state and
  * shared options (such as `axis`) have a single source of truth.
  */
-export interface SortableConfigBase<
-  Item extends Identified<string>,
-  Data = unknown,
-> {
+export interface SortableConfigBase<Item extends Identified<string>, Data> {
   /**
    * @internal Brands configs created by `sortableConfig()` and preserves the
    * inferred item type (invariant).
@@ -220,7 +217,7 @@ export interface SortableConfigBase<
 
 export interface SortableSingleConfig<
   Item extends Identified<string>,
-  Data = unknown,
+  Data,
 > extends SortableConfigBase<Item, Data> {
   readonly kind: 'single';
 }
@@ -228,7 +225,7 @@ export interface SortableSingleConfig<
 export interface SortableMultiConfig<
   Item extends Identified<string>,
   ListId extends string,
-  Data = unknown,
+  Data,
 > extends SortableConfigBase<Item, Data> {
   readonly kind: 'multi';
   /** @internal Preserves the inferred list id type. */
@@ -254,13 +251,13 @@ export interface SortableConfigState {
 }
 
 type SortableConfigRuntime = Omit<
-  SortableConfigBase<Identified<string>>,
+  SortableConfigBase<Identified<string>, unknown>,
   typeof SORTABLE_CONFIG_BRAND
 > &
   SortableConfigState;
 
 type ErasedBehavior = SortableBehavior<Identified<string>, string>;
-type ErasedSortableBaseOptions = SortableCommonOptions &
+type ErasedSortableBaseOptions = SortableCommonOptions<unknown> &
   SortableKeyboardOptions<never> & { onEvent?: ErasedBehavior };
 type ErasedSortableRecipeOptions =
   | (ErasedSortableBaseOptions & {
@@ -279,12 +276,12 @@ const acceptAll = () => true;
  * `moveBehavior()` or `swapBehavior()`. `axis` applies to pointer placement
  * and keyboard navigation; `disabled` disables keyboard pickup per list.
  */
-export function sortableConfig<Item extends Identified<string>, Data = unknown>(
+export function sortableConfig<Item extends Identified<string>, Data>(
   options: SortableSingleOptions<Item> & SortableConfigOptions<'', Data>
 ): SortableSingleConfig<Item, Data>;
 export function sortableConfig<
   Lists extends SortableListsMap<Identified<string>, string>,
-  Data = unknown,
+  Data,
 >(
   options: SortableMultiOptions<Lists> &
     SortableConfigOptions<ListIdOfLists<Lists>, Data>
