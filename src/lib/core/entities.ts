@@ -2,9 +2,7 @@ import { untrack } from 'svelte';
 
 import {
   rectContains,
-  type CollisionDetector,
-  type CollisionInput,
-  type Rect,
+  type CollisionDetectorContext,
 } from '../helpers/collision.js';
 import type { DragModifier } from '../helpers/modifiers.js';
 import type { Dnd } from './dnd.js';
@@ -147,6 +145,13 @@ export interface DropHooks<
   onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
 
+export interface DroppableDetectorContext<Data, Plat extends AnyPlatform>
+  extends CollisionDetectorContext, DroppableHookContext<Data, Data, Plat> {}
+
+export type DroppableDetector<Data, Plat extends AnyPlatform> = (
+  context: DroppableDetectorContext<Data, Plat>
+) => number | null;
+
 export interface DroppableOptions<
   Item,
   Accepted extends Item,
@@ -160,7 +165,7 @@ export interface DroppableOptions<
     draggable: Draggable<Item, Data, Plat>
   ): draggable is Draggable<Accepted, Data, Plat>;
   /** Collision detector. A `null` score is a miss. @default rectContains */
-  detect?: CollisionDetector;
+  detect?: DroppableDetector<Data, Plat>;
   /**
    * Resolution priority. Higher wins before detector scores are compared
    * (e.g. give containers higher priority than their items). @default 0
@@ -194,15 +199,20 @@ export interface RecordBrand<Data, Plat extends AnyPlatform> {
   platform(platform: Plat): void;
 }
 
+/** Type-only carrier for an entity record. */
+export interface EntityBrand<
+  Item,
+  Data,
+  Plat extends AnyPlatform,
+> extends RecordBrand<Data, Plat> {
+  readonly item?: Item;
+}
+
 /** Type-only sentinel for a draggable record. Erased at runtime. */
 declare const DRAGGABLE_BRAND: unique symbol;
-declare const DRAGGABLE_ITEM: unique symbol;
 
 export interface Draggable<Item, Data, Plat extends AnyPlatform> {
-  /** Type-only covariance carrier for the draggable's payload type. */
-  readonly [DRAGGABLE_ITEM]?: Item;
-  /** Type-only sentinel carrying the context types; never present at runtime. */
-  readonly [DRAGGABLE_BRAND]: RecordBrand<Data, Plat>;
+  readonly [DRAGGABLE_BRAND]: EntityBrand<Item, Data, Plat>;
   readonly id: string;
 }
 
@@ -212,13 +222,9 @@ export interface Draggable<Item, Data, Plat extends AnyPlatform> {
  */
 /** Type-only sentinel for a droppable record. Erased at runtime. */
 declare const DROPPABLE_BRAND: unique symbol;
-declare const DROPPABLE_ITEM: unique symbol;
 
 export interface Droppable<Item, Data, Plat extends AnyPlatform> {
-  /** Type-only covariance carrier for the droppable's item type. */
-  readonly [DROPPABLE_ITEM]?: Item;
-  /** Type-only sentinel carrying the context types; never present at runtime. */
-  readonly [DROPPABLE_BRAND]: RecordBrand<Data, Plat>;
+  readonly [DROPPABLE_BRAND]: EntityBrand<Item, Data, Plat>;
   readonly id: string;
 }
 
@@ -349,8 +355,9 @@ export class DroppableImpl<
     return this.#options.accepts?.(draggable) ?? true;
   }
 
-  detect(input: CollisionInput, rect: Rect): number | null {
-    return (this.#options.detect ?? rectContains)(input, rect);
+  detect(context: DroppableDetectorContext<Data, Plat>): number | null {
+    const detect = this.#options.detect;
+    return detect ? detect(context) : rectContains(context);
   }
 
   enter(

@@ -1633,6 +1633,77 @@ describe('dnd', () => {
     elC.remove();
   });
 
+  it('should pass geometry and drag context to detectors in one object', () => {
+    const seen: {
+      droppable: unknown;
+      draggable: unknown;
+      op: unknown;
+      point: { x: number; y: number };
+      shape: { left: number; top: number; width: number; height: number };
+      rect: {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+        width: number;
+        height: number;
+      };
+      value: number;
+    }[] = [];
+    const { dnd, draggable, droppable, dispose } = setup([], {
+      detect: ({ point, shape, rect, droppable, draggable, op }) => {
+        seen.push({
+          droppable,
+          draggable,
+          op,
+          point: { x: point.x, y: point.y },
+          shape: { ...shape },
+          rect: {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          },
+          value: payloadOf(draggable).value,
+        });
+        return 0;
+      },
+    });
+
+    const op = startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'src',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 250, y: 250 });
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.at(-1)).toEqual({
+      droppable,
+      draggable,
+      op,
+      point: { x: 250, y: 250 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
+      rect: {
+        left: 200,
+        top: 200,
+        right: 300,
+        bottom: 300,
+        width: 100,
+        height: 100,
+      },
+      value: 42,
+    });
+
+    stopDrag(dnd, 1, { canceled: true });
+    dispose();
+  });
+
   it('should support custom targeting built from the public API', async () => {
     const dnd = createDnd({
       itemType: itemType<Item>(),

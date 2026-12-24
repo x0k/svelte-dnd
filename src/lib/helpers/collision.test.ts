@@ -23,21 +23,21 @@ const rect = {
 describe('collision detectors', () => {
   it('rectContains hits inside and misses outside', () => {
     const shape = { left: 0, top: 0, width: 0, height: 0 };
-    expect(rectContains({ point: { x: 50, y: 50 }, shape }, rect)).toBe(0);
-    expect(rectContains({ point: { x: 0, y: 0 }, shape }, rect)).toBe(0);
-    expect(rectContains({ point: { x: 150, y: 50 }, shape }, rect)).toBeNull();
-    expect(rectContains({ point: { x: 50, y: -1 }, shape }, rect)).toBeNull();
+    expect(rectContains({ point: { x: 50, y: 50 }, shape, rect })).toBe(0);
+    expect(rectContains({ point: { x: 0, y: 0 }, shape, rect })).toBe(0);
+    expect(rectContains({ point: { x: 150, y: 50 }, shape, rect })).toBeNull();
+    expect(rectContains({ point: { x: 50, y: -1 }, shape, rect })).toBeNull();
   });
 
   it('rectIntersection scores negative overlap area and misses disjoint rects', () => {
     const shape = { left: 0, top: 0, width: 50, height: 50 };
     // Overlap with `rect` (0..100)² is 50×50.
-    expect(rectIntersection({ point: { x: 0, y: 0 }, shape }, rect)).toBe(
+    expect(rectIntersection({ point: { x: 0, y: 0 }, shape, rect })).toBe(
       -2500
     );
     const disjoint = { ...shape, left: 200 };
     expect(
-      rectIntersection({ point: { x: 0, y: 0 }, shape: disjoint }, rect)
+      rectIntersection({ point: { x: 0, y: 0 }, shape: disjoint, rect })
     ).toBeNull();
   });
 
@@ -76,95 +76,93 @@ describe('collision detectors', () => {
   // includes every boundary, intersection requires positive area.
   it('rectContains includes all edges and misses just outside each side', () => {
     const shape = { left: 0, top: 0, width: 0, height: 0 };
-    expect(rectContains({ point: { x: 100, y: 50 }, shape }, rect)).toBe(0);
-    expect(rectContains({ point: { x: 50, y: 100 }, shape }, rect)).toBe(0);
-    expect(rectContains({ point: { x: 100, y: 100 }, shape }, rect)).toBe(0);
+    expect(rectContains({ point: { x: 100, y: 50 }, shape, rect })).toBe(0);
+    expect(rectContains({ point: { x: 50, y: 100 }, shape, rect })).toBe(0);
+    expect(rectContains({ point: { x: 100, y: 100 }, shape, rect })).toBe(0);
     expect(
-      rectContains({ point: { x: 100.5, y: 50 }, shape }, rect)
+      rectContains({ point: { x: 100.5, y: 50 }, shape, rect })
     ).toBeNull();
     expect(
-      rectContains({ point: { x: 50, y: 100.5 }, shape }, rect)
+      rectContains({ point: { x: 50, y: 100.5 }, shape, rect })
     ).toBeNull();
-    expect(rectContains({ point: { x: -0.5, y: 50 }, shape }, rect)).toBeNull();
-    expect(rectContains({ point: { x: 50, y: -0.5 }, shape }, rect)).toBeNull();
+    expect(rectContains({ point: { x: -0.5, y: 50 }, shape, rect })).toBeNull();
+    expect(rectContains({ point: { x: 50, y: -0.5 }, shape, rect })).toBeNull();
   });
 
   it('rectIntersection requires positive area, even when touching edges', () => {
     const shape = { left: 0, top: 0, width: 50, height: 50 };
     // Sharing only an edge or a corner is not an intersection.
     expect(
-      rectIntersection(
-        { point: { x: 0, y: 0 }, shape: { ...shape, left: 100 } },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { ...shape, left: 100 },
+        rect,
+      })
     ).toBeNull();
     expect(
-      rectIntersection(
-        { point: { x: 0, y: 0 }, shape: { ...shape, top: 100 } },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { ...shape, top: 100 },
+        rect,
+      })
     ).toBeNull();
     expect(
-      rectIntersection(
-        { point: { x: 0, y: 0 }, shape: { ...shape, left: 100, top: 100 } },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { ...shape, left: 100, top: 100 },
+        rect,
+      })
     ).toBeNull();
     // One pixel of overlap still counts.
     expect(
-      rectIntersection(
-        { point: { x: 0, y: 0 }, shape: { ...shape, left: 99 } },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { ...shape, left: 99 },
+        rect,
+      })
     ).toBe(-50);
     // A zero-size shape never intersects, even fully inside.
     expect(
-      rectIntersection(
-        {
-          point: { x: 50, y: 50 },
-          shape: { left: 50, top: 50, width: 0, height: 0 },
-        },
-        rect
-      )
+      rectIntersection({
+        point: { x: 50, y: 50 },
+        shape: { left: 50, top: 50, width: 0, height: 0 },
+        rect,
+      })
     ).toBeNull();
   });
 
   it('rectIntersection scores containment and negative-coordinate overlap', () => {
     // Shape completely covering the rect: overlap is the rect's area.
     expect(
-      rectIntersection(
-        {
-          point: { x: 0, y: 0 },
-          shape: { left: -50, top: -50, width: 200, height: 200 },
-        },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { left: -50, top: -50, width: 200, height: 200 },
+        rect,
+      })
     ).toBe(-10000);
     // Partial overlap in negative coordinates: 25×25.
     expect(
-      rectIntersection(
-        {
-          point: { x: 0, y: 0 },
-          shape: { left: -25, top: -25, width: 50, height: 50 },
-        },
-        rect
-      )
+      rectIntersection({
+        point: { x: 0, y: 0 },
+        shape: { left: -25, top: -25, width: 50, height: 50 },
+        rect,
+      })
     ).toBe(-625);
   });
 
   it('closestCenter is exact, symmetric, and finite at zero distance', () => {
     const shape = { left: 0, top: 0, width: 0, height: 0 };
     // 3-4-5 triangle from the centre (50, 50).
-    expect(closestCenter({ point: { x: 53, y: 54 }, shape }, rect)).toBe(5);
-    expect(closestCenter({ point: { x: 47, y: 46 }, shape }, rect)).toBe(5);
+    expect(closestCenter({ point: { x: 53, y: 54 }, shape, rect })).toBe(5);
+    expect(closestCenter({ point: { x: 47, y: 46 }, shape, rect })).toBe(5);
     // Equidistant points produce equal scores (registration order decides).
     const right = { ...rect, left: 200, right: 300, x: 200 };
     const at = (x: number, y: number) => ({ x, y });
-    expect(closestCenter({ point: at(150, 50), shape }, rect)).toBe(
-      closestCenter({ point: at(150, 50), shape }, right)
+    expect(closestCenter({ point: at(150, 50), shape, rect })).toBe(
+      closestCenter({ point: at(150, 50), shape, rect: right })
     );
     // Subpixel offsets stay exact.
-    expect(closestCenter({ point: { x: 50.5, y: 50 }, shape }, rect)).toBe(0.5);
+    expect(closestCenter({ point: { x: 50.5, y: 50 }, shape, rect })).toBe(0.5);
   });
 
   it('insertionIndex places a point exactly on a midpoint after that rect', () => {
@@ -187,10 +185,10 @@ describe('collision detectors', () => {
 
   it('closestCenter returns the distance to the centre and never misses', () => {
     const shape = { left: 0, top: 0, width: 0, height: 0 };
-    expect(closestCenter({ point: { x: 50, y: 50 }, shape }, rect)).toBe(0);
-    expect(closestCenter({ point: { x: 150, y: 50 }, shape }, rect)).toBe(100);
+    expect(closestCenter({ point: { x: 50, y: 50 }, shape, rect })).toBe(0);
+    expect(closestCenter({ point: { x: 150, y: 50 }, shape, rect })).toBe(100);
     expect(
-      closestCenter({ point: { x: 50, y: 50 }, shape }, rect)
+      closestCenter({ point: { x: 50, y: 50 }, shape, rect })
     ).not.toBeNull();
   });
 });

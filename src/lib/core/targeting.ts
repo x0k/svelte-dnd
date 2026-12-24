@@ -26,6 +26,7 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   state: DndRuntime<Data, Plat>,
   draggable: Draggable<Data, Data, Plat>,
   droppable: Droppable<Data, Data, Plat>,
+  op: DragOperation<Data, Plat>,
   input: CollisionInput,
   platform: Plat
 ): number | null {
@@ -37,7 +38,14 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
   if (element === undefined) {
     return null;
   }
-  return current.detect(input, platform.rectOf(element));
+  return current.detect({
+    point: input.point,
+    shape: input.shape,
+    rect: platform.rectOf(element),
+    droppable: current,
+    draggable,
+    op,
+  });
 }
 
 /**
@@ -68,7 +76,14 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
     if (priority < bestPriority) {
       continue;
     }
-    const score = scoreDroppable(state, draggable, droppable, input, platform);
+    const score = scoreDroppable(
+      state,
+      draggable,
+      droppable,
+      op,
+      input,
+      platform
+    );
     if (score === null) {
       continue;
     }
@@ -102,6 +117,7 @@ export function collisions<Data, Plat extends AnyPlatform>(
         state,
         draggable,
         droppable,
+        op,
         input,
         platform
       );

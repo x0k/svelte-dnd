@@ -19,10 +19,13 @@ export interface CollisionInput {
   shape: Shape;
 }
 
+export interface CollisionDetectorContext extends CollisionInput {
+  readonly rect: Rect;
+}
+
 /** Returns a score (lower is better) or `null` when there is no hit. */
 export type CollisionDetector = (
-  input: CollisionInput,
-  rect: Rect
+  context: CollisionDetectorContext
 ) => number | null;
 
 /** Structural rect for geometry helpers; `DOMRect` satisfies it. */
@@ -46,7 +49,7 @@ export interface Rect extends RectLike {
  * Small or regular targets where the pointer position should decide.
  * @score `0` if the pointer is inside the rect, else `null`. This is the default.
  */
-export const rectContains: CollisionDetector = ({ point }, rect) => {
+export const rectContains: CollisionDetector = ({ point, rect }) => {
   if (
     point.x >= rect.left &&
     point.x <= rect.right &&
@@ -62,7 +65,7 @@ export const rectContains: CollisionDetector = ({ point }, rect) => {
  * Large draggables where a pointer-only test feels too jumpy.
  * @score Negative overlap area between the dragged shape and the rect, or `null` when they do not overlap
  */
-export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
+export const rectIntersection: CollisionDetector = ({ shape, rect }) => {
   const width =
     Math.min(shape.left + shape.width, rect.right) -
     Math.max(shape.left, rect.left);
@@ -79,7 +82,7 @@ export const rectIntersection: CollisionDetector = ({ shape }, rect) => {
  * Targets that should always be reachable, such as a limited set of zones.
  * @score Distance from the pointer to the rect centre; never returns `null`
  */
-export const closestCenter: CollisionDetector = ({ point }, rect) => {
+export const closestCenter: CollisionDetector = ({ point, rect }) => {
   const dx = point.x - (rect.left + rect.width / 2);
   const dy = point.y - (rect.top + rect.height / 2);
   return Math.sqrt(dx * dx + dy * dy);

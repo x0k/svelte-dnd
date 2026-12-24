@@ -617,24 +617,25 @@ function createSortableCore<
       if (rect.right <= rect.left || rect.bottom <= rect.top) {
         return null;
       }
-      const inside = rectContains(input, rect);
+      const ctx = { ...input, rect };
+      const inside = rectContains(ctx);
       if (inside !== null) {
         return inside;
       }
       const withinCrossAxis =
         axis === 'y'
-          ? input.point.x >= rect.left && input.point.x <= rect.right
-          : input.point.y >= rect.top && input.point.y <= rect.bottom;
+          ? ctx.point.x >= rect.left && ctx.point.x <= rect.right
+          : ctx.point.y >= rect.top && ctx.point.y <= rect.bottom;
       if (!withinCrossAxis) {
         return null;
       }
       const pastEnd =
         axis === 'y'
-          ? Math.max(rect.top - input.point.y, input.point.y - rect.bottom)
-          : Math.max(rect.left - input.point.x, input.point.x - rect.right);
+          ? Math.max(rect.top - ctx.point.y, ctx.point.y - rect.bottom)
+          : Math.max(rect.left - ctx.point.x, ctx.point.x - rect.right);
       const overshootLimit =
-        (axis === 'y' ? input.shape.height : input.shape.width) / 2;
-      return pastEnd <= overshootLimit ? closestCenter(input, rect) : null;
+        (axis === 'y' ? ctx.shape.height : ctx.shape.width) / 2;
+      return pastEnd <= overshootLimit ? closestCenter(ctx) : null;
     };
   }
 
@@ -650,7 +651,7 @@ function createSortableCore<
       if (rect.right <= rect.left || rect.bottom <= rect.top) {
         return null;
       }
-      return rectContains(input, rect);
+      return rectContains({ ...input, rect });
     };
   }
 
