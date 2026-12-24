@@ -407,7 +407,9 @@ test('createDnd type inference', () => {
       return listId === '';
     },
   });
-  expectTypeOf(keyboardListConfig).toEqualTypeOf<SortableSingleConfig<Item>>();
+  expectTypeOf(keyboardListConfig).toEqualTypeOf<
+    SortableSingleConfig<Item, unknown>
+  >();
   // Raw behaviors receive the typed event lifecycle and can be composed
   // with recipes or used directly.
   const rawBehavior: SortableBehavior<Item, ''> = (event, context) => {
@@ -548,6 +550,40 @@ test('createDnd type inference', () => {
   // @ts-expect-error multi-list sortable items must match the context data
   createSortableLists(tileDnd, idOnlyListsConfig);
 
+  // `accepts` receives the context payload type when annotated, and the
+  // config can only be attached to contexts whose payloads it can inspect.
+  interface StabsTile extends Tile {
+    tabs: string[];
+  }
+  const stabsItems: StabsTile[] = [];
+  const stabsAcceptConfig = sortableConfig({
+    items: () => stabsItems,
+    accepts: (data: Tile): data is StabsTile => 'tabs' in data,
+  });
+  expectTypeOf(stabsAcceptConfig).toEqualTypeOf<
+    SortableSingleConfig<StabsTile, Tile>
+  >();
+  const stabsSortable = createSortableList(tileDnd, stabsAcceptConfig);
+  stabsSortable.item({ id: 'tab', type: 'tile', children: [], tabs: [] });
+  const stabsListsConfig = sortableConfig({
+    lists: () => asListsMap({ left: stabsItems }),
+    accepts: (data: Tile): data is StabsTile => 'tabs' in data,
+  });
+  createSortableLists(tileDnd, stabsListsConfig);
+  const stabsOnlyConfig = sortableConfig({
+    items: () => stabsItems,
+    accepts: (data: StabsTile): data is StabsTile => 'tabs' in data,
+  });
+  // @ts-expect-error accepts must handle every payload in the context
+  createSortableList(tileDnd, stabsOnlyConfig);
+  const stabsOnlyListsConfig = sortableConfig({
+    lists: () => asListsMap({ left: stabsItems }),
+    accepts: (data: StabsTile): data is StabsTile => 'tabs' in data,
+  });
+  // @ts-expect-error multi-list accepts must handle every context payload
+  createSortableLists(tileDnd, stabsOnlyListsConfig);
+  createSortableList(keyboardDnd, filteredConfig);
+
   // A sortable can narrow a shared context union to its own item type.
   const sharedDnd = createDnd({
     resolveTarget,
@@ -591,7 +627,7 @@ test('createDnd type inference', () => {
     onEvent: moveBehavior({ onMove: () => {} }),
   });
   expectTypeOf(multiListConfig).toEqualTypeOf<
-    SortableMultiConfig<Item, 'left' | 'right'>
+    SortableMultiConfig<Item, 'left' | 'right', unknown>
   >();
   sortableConfig({
     lists: () => asListsMap(keyboardLists),

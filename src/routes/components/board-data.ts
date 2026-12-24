@@ -67,10 +67,10 @@ export function createInitialColumns(): Record<ColumnId, Item[]> {
   return columns;
 }
 
-export function isItem(value: unknown): value is Item {
+export function isItem(value: BoardEntity): value is Item {
   return typeof value === 'object' && value !== null && 'label' in value;
 }
 
-export function isColumn(value: unknown): value is ColumnDef {
+export function isColumn(value: BoardEntity): value is ColumnDef {
   return typeof value === 'object' && value !== null && 'title' in value;
 }
