@@ -17,9 +17,14 @@ position-based hit test.
 
 ## Detectors
 
-Import detectors from `@x0k/svelte-dnd/lib/collision`. A detector receives
-`{ point, shape }` and a target rect, and returns a lower-is-better score or
-`null` for a miss.
+Import detectors from `@x0k/svelte-dnd/lib/collision`. A detector receives one
+options object and returns a lower-is-better score or `null` for a miss. The
+object contains:
+
+- `point`, `shape`: the drag input geometry.
+- `rect`: the measured target rect.
+- `droppable`, `draggable`, `op`: the live drag context, for scoring or
+  rejecting targets based on the dragged payload or operation.
 
 <!-- gen:detectors rectContains, rectIntersection, closestCenter -->
 

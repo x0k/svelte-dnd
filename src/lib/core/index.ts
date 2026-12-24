@@ -62,6 +62,8 @@ export type {
   DropHooks,
   Droppable,
   DroppableDropContext,
+  DroppableDetector,
+  DroppableDetectorContext,
   DroppableHookContext,
   DroppableMoveContext,
   DroppableOptions,
