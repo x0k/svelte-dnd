@@ -15,7 +15,9 @@ export type Shape = {
 };
 
 export interface CollisionInput {
+  /** Current pointer position. */
   point: Point;
+  /** Dragged shape translated to its current position. */
   shape: Shape;
 }
 

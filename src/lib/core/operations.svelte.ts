@@ -139,8 +139,6 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   #current: { x: number; y: number };
   #initial: { x: number; y: number };
   #shape: Shape;
-  /** Reusable detector input; `point`/`shape` are the live objects above. */
-  #detectorInput: CollisionInput;
 
   constructor(owner: DndRuntime<Data, Plat>, init: StartOperationInit) {
     this.pointerId = init.pointerId;
@@ -156,7 +154,6 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
       height: init.shape.height,
     });
     this.#current = $state({ x: init.point.x, y: init.point.y });
-    this.#detectorInput = { point: this.#current, shape: this.#shape };
   }
 
   get driver(): DragDriver {
@@ -194,6 +191,26 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
   get shape(): Shape {
     return this.#shape;
   }
+
+  /**
+   * Live detector geometry: the current point plus the activation shape
+   * translated by the operation delta. Derived so repeated reads within a
+   * pass reuse one input and recompute only when the drag geometry changes.
+   */
+  readonly #detectorInput = $derived.by((): CollisionInput => {
+    const shape = this.#shape;
+    const deltaX = this.#current.x - this.#initial.x;
+    const deltaY = this.#current.y - this.#initial.y;
+    return {
+      point: this.#current,
+      shape: {
+        left: shape.left + deltaX,
+        top: shape.top + deltaY,
+        width: shape.width,
+        height: shape.height,
+      },
+    };
+  });
 
   get detectorInput(): CollisionInput {
     return this.#detectorInput;
@@ -534,8 +551,9 @@ export function stopDragInternal<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Replaces an operation's shape snapshot in place (e.g. when the dragged
- * element resizes mid-drag) so shape-based detectors stay accurate.
+ * Replaces an operation's activation shape snapshot in place (e.g. when the
+ * dragged element resizes mid-drag) so modifiers and shape-based detectors
+ * stay accurate.
  */
 export function updateShape<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>,
@@ -608,7 +626,7 @@ export function deltaOf<T, Plat extends AnyPlatform>(
   };
 }
 
-/** Snapshot of the dragged shape rect. */
+/** Snapshot of the dragged shape's activation rect. */
 export function shapeOf<T, Plat extends AnyPlatform>(
   op: DragOperation<T, Plat>
 ): Shape {
