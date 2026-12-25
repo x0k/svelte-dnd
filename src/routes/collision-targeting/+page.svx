@@ -21,10 +21,15 @@ Import detectors from `@x0k/svelte-dnd/lib/collision`. A detector receives one
 options object and returns a lower-is-better score or `null` for a miss. The
 object contains:
 
-- `point`, `shape`: the drag input geometry.
+- `point`, `shape`: the live drag geometry — the current pointer position and
+  the dragged shape translated to its current position.
 - `rect`: the measured target rect.
 - `droppable`, `draggable`, `op`: the live drag context, for scoring or
   rejecting targets based on the dragged payload or operation.
+
+Use `shapeOf(op)` for the activation rect snapshot (for example to inspect
+where the drag started); detectors receive the translated current shape
+directly. `deltaOf(op)` returns the pointer movement since activation.
 
 <!-- gen:detectors rectContains, rectIntersection, closestCenter -->
 

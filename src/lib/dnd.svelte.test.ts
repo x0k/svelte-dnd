@@ -1688,7 +1688,7 @@ describe('dnd', () => {
       draggable,
       op,
       point: { x: 250, y: 250 },
-      shape: { left: 0, top: 0, width: 50, height: 50 },
+      shape: { left: 240, top: 240, width: 50, height: 50 },
       rect: {
         left: 200,
         top: 200,
@@ -1699,6 +1699,8 @@ describe('dnd', () => {
       },
       value: 42,
     });
+    // Operation shape accessors still expose the activation rect.
+    expect(shapeOf(op)).toEqual({ left: 0, top: 0, width: 50, height: 50 });
 
     stopDrag(dnd, 1, { canceled: true });
     dispose();
@@ -4718,7 +4720,7 @@ describe('dnd', () => {
     farEl.remove();
   });
 
-  it('should target by rectIntersection when the shape overlaps but the pointer is outside', () => {
+  it('should target by rectIntersection using the translated shape when the pointer is outside', () => {
     const dnd = createDnd({
       resolveTarget,
       itemType: itemType<Item>(),
@@ -4739,21 +4741,43 @@ describe('dnd', () => {
       targetEl
     );
 
-    startDrag(dnd, {
+    const op = startDrag(dnd, {
       pointerId: 1,
       kind: 'pointer',
       driver: 'point',
       sourceId: 'src',
-      point: { x: 0, y: 0 },
-      shape: { left: 250, top: 250, width: 40, height: 40 },
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 50, height: 50 },
     });
-    moveDrag(dnd, 1, { x: 10, y: 10 });
-    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+    // The source starts far from the target; only the translated dragged
+    // shape overlaps after the move.
+    moveDrag(dnd, 1, { x: 100, y: 100 });
+    expect(targetIdOf(op)).toBeUndefined();
+    // Pointer (250, 180) is above the target (200..300, 200..300), while the
+    // translated shape (240..290, 170..220) overlaps it.
+    moveDrag(dnd, 1, { x: 250, y: 180 });
+    expect(targetIdOf(op)).toBe('dst');
 
     stopDrag(dnd, 1, { canceled: true });
     dnd[Symbol.dispose]();
     sourceEl.remove();
     targetEl.remove();
+  });
+
+  it('should translate rectIntersection geometry during pointer sensor drags', async () => {
+    const { dnd, droppable, sourceEl, dispose } = setup([pointerSensor()], {
+      detect: rectIntersection,
+    });
+
+    fire(sourceEl, 'pointerdown', 10, 10);
+    // Activate at (40, 40), then move the pointer past the target's right edge.
+    await moveWindow(40, 40);
+    await moveWindow(310, 250);
+    expect(targetIdOf(operation(dnd)!)).toBe('dst');
+    expect(isOver(droppable)).toBe(true);
+
+    fire(window, 'pointerup', 310, 250);
+    dispose();
   });
 
   it('should exclude droppables whose element is disconnected, then include them again', () => {

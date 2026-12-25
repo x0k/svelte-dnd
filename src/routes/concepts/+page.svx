@@ -97,7 +97,10 @@ Read operation state with:
 - `sourceOf(op)` and `targetOf(op)` for entities.
 - `currentPointOf(op)` and `deltaOf(op)` for movement.
 - `positionOf(op)` and `shapeOf(op)` for snapshots and geometry.
-- `updateShape(op, shape)` to refresh the dragged shape mid-drag.
+  `shapeOf(op)` returns the activation rect; detectors receive the current
+  translated shape directly.
+- `updateShape(op, shape)` to refresh the dragged shape's activation rect
+  mid-drag.
 
 Programmatic and custom sensors drive drags with `startDrag`, `moveDrag`,
 `refreshDrag`, and `stopDrag`. The built-in pointer and keyboard sensors do

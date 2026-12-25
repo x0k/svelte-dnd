@@ -18,9 +18,9 @@ import type { DndRuntime } from './runtime.js';
 
 /**
  * Eligibility + detector score for one droppable (`null` = ineligible
- * or miss). The input's `point`/`shape` are the operation's live
- * objects. Eligibility is delegated to the entity store so `accepts()`
- * and targeting always agree.
+ * or miss). The input's `point`/`shape` describe the live drag geometry.
+ * Eligibility is delegated to the entity store so `accepts()` and targeting
+ * always agree.
  */
 function scoreDroppable<Data, Plat extends AnyPlatform>(
   state: DndRuntime<Data, Plat>,
