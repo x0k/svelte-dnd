@@ -194,10 +194,10 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
 
   /**
    * Live detector geometry: the current point plus the activation shape
-   * translated by the operation delta. Callers resolve once per pass so every
-   * droppable sees the same geometry.
+   * translated by the operation delta. Derived so repeated reads within a
+   * pass reuse one input and recompute only when the drag geometry changes.
    */
-  get detectorInput(): CollisionInput {
+  readonly #detectorInput = $derived.by((): CollisionInput => {
     const shape = this.#shape;
     const deltaX = this.#current.x - this.#initial.x;
     const deltaY = this.#current.y - this.#initial.y;
@@ -210,6 +210,10 @@ export class Operation<Data, Plat extends AnyPlatform> implements DragOperation<
         height: shape.height,
       },
     };
+  });
+
+  get detectorInput(): CollisionInput {
+    return this.#detectorInput;
   }
 }
 
