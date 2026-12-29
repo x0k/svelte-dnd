@@ -150,19 +150,21 @@ directly or use a recipe such as `moveBehavior()` or `swapBehavior()`.
 Each event carries `dragId`, `phase` (`'start' | 'over' | 'drop' | 'cancel'`),
 `operation` (`'pointer' | 'keyboard'`), and `source`:
 
-- A **list source** `{ kind: 'list', item, position, origin }` describes a
-  payload from one of the configured lists. `position` is its current
-  location and `origin` its location at drag start.
+- A **list source** `{ kind: 'list', key, item, position, origin }` describes a
+  payload from one of the configured lists. `key` is its stable string
+  identity, `position` is its current location, and `origin` its location at
+  drag start.
 - A **foreign source** `{ kind: 'foreign', item }` describes a payload dropped
   in from outside the configured lists.
 
 `target` is present when a hit was resolved:
-`{ listId, index, item?, edge? }`. `index` is already the insertion index
+`{ listId, index, item?, key?, edge? }`. `index` is already the insertion index
 after removing the dragged item from its source list, so move handlers can
 apply it directly. `item` is the hovered item for pointer item hits, and the
 item at or before the target slot for keyboard steps—clamped to the last item
-when a cross-list step lands past a shorter list. It is omitted for pointer
-list/gap hits and keyboard targets in an empty list. `edge` is
+when a cross-list step lands past a shorter list. `key` is that item's stable
+string identity and is present whenever `item` is. Both are omitted for
+pointer list/gap hits and keyboard targets in an empty list. `edge` is
 `'before' | 'after'` for pointer item hits, matching which half of the hovered
 item the preset resolved; it is omitted for list, gap, and keyboard targets.
 Swap handlers use `item`; move handlers only need `listId` and `index`;
@@ -170,7 +172,7 @@ insertion indicators can use `item` and `edge`.
 
 `target` is omitted on `start`, `cancel`, on `over` when no target is hit, on
 pointer drop-out removals, and on keyboard `drop` (keyboard steps apply
-through `over`). `context` exposes `readLists()`.
+through `over`). `context` exposes `readLists()` and `keyOf()`.
 
 `moveBehavior({ onMove })` translates events into sequential remove/insert
 moves: live pointer previews, keyboard steps, foreign inserts, targetless
@@ -291,6 +293,60 @@ effect without recreating descriptors. The preset does not add classes or
 ARIA attributes itself; use `isDisabled(entities.draggable)` and
 `isDisabled(entities.droppable)` to style rows and set `aria-disabled`.
 
+### External item keys
+
+Items are identified by a stable string key. By default that is `item.id`, so
+arrays of identified objects work with `sortable.item(item)`. When the keys are
+managed externally—such as a keyed array beside raw item values—pass a `key`
+resolver to `sortableConfig()`. The resolver receives `(item, index, listId)`
+and is required by the types when items do not carry a string `id`; it is
+disallowed for items with string `id`s, which always use `item.id`. In
+single-list mode `listId` is `''`. Use
+`sortable.itemAt(listId, index)` to register an item by its current position;
+single-list sortables use `''` for `listId`. The item and key are read from
+live state, so the resolver must return the key of the item currently at that
+index:
+
+```ts
+const values = ['carp', 'trout', 'bream'];
+const keys = ['k1', 'k2', 'k3'];
+const items = {
+  get length() {
+    return values.length;
+  },
+  at(index: number) {
+    return values[index];
+  },
+};
+const listConfig = sortableConfig({
+  items: () => items,
+  key: (_item, index) => keys[index]!,
+  onEvent: moveBehavior({
+    onMove({ item, from, to }) {
+      // Move values together with their keys in your state update.
+    },
+  }),
+});
+const sortable = createSortableList(dnd, listConfig);
+```
+
+```svelte
+{#each keys as key, index (key)}
+  {@const entities = sortable.itemAt('', index)}
+  <div
+    data-edge={sortable.edgeAt('', index)}
+    {@attach drag(entities.draggable)}
+    {@attach drop(entities.droppable)}
+  >
+    {items.at(index)}
+  </div>
+{/each}
+```
+
+`edgeAt(listId, index)` is the position-based counterpart of `edge(item)`;
+both positional methods always take `(listId, index)`, with `''` for the
+single list.
+
 ## Multiple lists
 
 Use `createSortableLists` instead of `createSortableList`. In addition to the
@@ -333,6 +389,11 @@ across the whole column while item midpoints still decide placement.
 List ids are inferred from the map keys (or record keys via `asListsMap()`),
 so move positions, `disabled()`, and `sortable.list()` accept only configured
 list ids.
+
+List state values accepted by `items()` and `lists().get()` are arrays or any
+read-only collection with `length` and `at(index)` (the `SortableItems` type).
+When items lack string `id`s, pass a `key` resolver to `sortableConfig()`;
+see [External item keys](#external-item-keys).
 
 `lists()` must return a map-like with `get()` and `keys()`, such as a `Map`,
 `ReadonlyMap`, or custom reactive store. For record-shaped state, including
@@ -535,10 +596,11 @@ was given, such as `pointerNavigation()`.
 
 ## Rules and assumptions
 
-- **Keyed, stable string ids.** Render with
-  `{#each items as item (item.id)}` and key each list in multi-list mode.
-  Item ids must be unique within the sortable context and must not change
-  mid-drag.
+- **Keyed, stable string keys.** Each item needs a stable string key: its
+  `id` by default, or the config's `key` resolver. Render keyed with that same
+  identity (`{#each items as item (item.id)}` or `{#each keys as key (key)}`)
+  and key each list in multi-list mode. Keys must be unique within the
+  sortable context and must not change mid-drag.
 - **One element per item.** Attach both `drag(entities.draggable)` and
   `drop(entities.droppable)` to the same element, rendered once per item.
 - **No `out:` transitions on sortable items.** Removed items must detach

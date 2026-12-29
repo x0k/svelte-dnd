@@ -71,6 +71,11 @@ export interface SortableItemOptions {
   disabled?: () => boolean;
 }
 
+export interface SortableItemEntities<Item, Data, Plat extends AnyPlatform> {
+  draggable: Draggable<Item, Data, Plat>;
+  droppable: Droppable<Item, Data, Plat>;
+}
+
 export interface SortableList<
   Item,
   ListId extends string,
@@ -85,12 +90,20 @@ export interface SortableList<
    * `options` for lazy locked/disabled behavior.
    */
   item(
-    item: Item,
+    item: Item & Identified<string>,
     options?: SortableItemOptions
-  ): {
-    draggable: Draggable<Item, Data, Plat>;
-    droppable: Droppable<Item, Data, Plat>;
-  };
+  ): SortableItemEntities<Item, Data, Plat>;
+  /**
+   * Position-based counterpart of `item()` for item collections without a
+   * string `id` (or with a custom `key` resolver). Takes
+   * `(listId, index)`; single-list sortables use `''` for `listId`. The item
+   * and key are read from the live list state.
+   */
+  itemAt(
+    listId: ListId,
+    index: number,
+    options?: SortableItemOptions
+  ): SortableItemEntities<Item, Data, Plat>;
   /**
    * Explicit insertion-gap droppable before the item currently at `index`
    * (`0..length`). Attach it to a spacer or indicator element between items;
@@ -105,7 +118,9 @@ export interface SortableList<
    * `undefined` otherwise. Updates when the pointer crosses the item's
    * midpoint and clears when the pointer leaves, drops, or cancels.
    */
-  edge(item: Item): SortableEdge | undefined;
+  edge(item: Item & Identified<string>): SortableEdge | undefined;
+  /** Position-based counterpart of `edge()` (see `itemAt()`). */
+  edgeAt(listId: ListId, index: number): SortableEdge | undefined;
   /**
    * Unsubscribes event reporting and origin tracking. Call **before**
    * disposing the context (disposal first would fire cancellation events
@@ -140,15 +155,18 @@ export interface SortableLists<
  * there is no target. Geometry is measured on demand from layout boxes so
  * in-flight FLIP animations don't skew it.
  *
- * Items need string `id`s (matching the draggable id); `sortable.item(item)`
- * creates the pair and resolves `data` lazily by id (a removed item throws).
- * The preset owns droppable ids `sortable-item:<itemId>` and scoped
+ * Items are identified by stable string keys: the config's `key` resolver
+ * when provided, otherwise the item's `id`. `sortable.item(item)` creates the
+ * pair from `item.id`, while `sortable.itemAt(...)` reads the key and item from
+ * the live list at a position. Both resolve `data` lazily by key (a removed
+ * item throws). The preset owns droppable ids
+ * `sortable-item:<itemKey>` and scoped
  * `sortable-list:<scope>:<listId>` and
  * `sortable-gap:<index>:<scope>:<listId>` ids in the context. Each config
  * gets its own scope, so independent sortables can share one context.
  */
 export function createSortableList<
-  Item extends Data & Identified<string>,
+  Item extends Data,
   Data,
   Plat extends AnyPlatform,
 >(
@@ -156,16 +174,24 @@ export function createSortableList<
   config: SortableSingleConfig<Item, NoInfer<Data>>
 ): SortableList<Item, '', Data, Plat> {
   const state = sortableConfigState(config);
-  return createSortableCore<Item, '', Data, Plat>(
+  const core = createSortableCore<Item, '', Data, Plat>(
     dnd,
     config,
     () => state.readLists() as SortableListsMap<Item, string>
   );
+  return {
+    item: core.item,
+    itemAt: core.itemAt,
+    gap: core.gap,
+    edge: core.edge,
+    edgeAt: core.edgeAt,
+    [Symbol.dispose]: core[Symbol.dispose],
+  };
 }
 
 /** Multi-list counterpart of `createSortableList` (adds `list()` containers). */
 export function createSortableLists<
-  Item extends Data & Identified<string>,
+  Item extends Data,
   ListId extends string,
   Data,
   Plat extends AnyPlatform,
@@ -174,18 +200,39 @@ export function createSortableLists<
   config: SortableMultiConfig<Item, ListId, NoInfer<Data>>
 ): SortableLists<Item, ListId, Data, Plat> {
   const state = sortableConfigState(config);
-  return createSortableCore<Item, ListId, Data, Plat>(
+  const core = createSortableCore<Item, ListId, Data, Plat>(
     dnd,
     config,
     () => state.readLists() as SortableListsMap<Item, string>
   );
+  return {
+    item: core.item,
+    itemAt: ((listId: ListId, index: number, options?: SortableItemOptions) =>
+      core.itemAt(listId, index, options)) as SortableLists<
+      Item,
+      ListId,
+      Data,
+      Plat
+    >['itemAt'],
+    gap: core.gap,
+    edge: core.edge,
+    edgeAt: ((listId: ListId, index: number) =>
+      core.edgeAt(listId, index)) as SortableLists<
+      Item,
+      ListId,
+      Data,
+      Plat
+    >['edgeAt'],
+    list: core.list,
+    [Symbol.dispose]: core[Symbol.dispose],
+  };
 }
 
 /** Error raised when a sortable item was removed from its lists mid-drag. */
 class SortableItemMissingError extends Error {}
 
 function createSortableCore<
-  Item extends Data & Identified<string>,
+  Item extends Data,
   ListId extends string,
   Data,
   Plat extends AnyPlatform,
@@ -193,10 +240,14 @@ function createSortableCore<
   dnd: Dnd<Data, LayoutPlatform<Plat>>,
   config: SortableConfig,
   readLists: () => SortableListsMap<Item, string>
-): SortableLists<Item, ListId, Data, Plat> {
+) {
   type El = PlatformElement<Plat>;
-  const state = sortableConfigState(config);
-  const scope = state.scope;
+  const {
+    scope,
+    keyOf,
+    hasAccepts,
+    emit: emitEvent,
+  } = sortableConfigState(config);
   const axis = $derived(config.axis);
 
   // Only sources whose payload the config accepts may target this
@@ -207,7 +258,7 @@ function createSortableCore<
   const acceptsSource = (
     draggable: Draggable<Item, Data, Plat>
   ): draggable is Draggable<Item, Data, Plat> => {
-    if (!state.hasAccepts()) {
+    if (!hasAccepts()) {
       return true;
     }
     let data: unknown;
@@ -234,7 +285,7 @@ function createSortableCore<
     itemId: string,
     lists: SortableListsMap<Item, string>
   ): Located<Item> | undefined {
-    return locateItem(itemId, lists);
+    return locateItem(itemId, lists, keyOf);
   }
 
   // Peek the registry instead of creating: candidates that were never
@@ -257,6 +308,7 @@ function createSortableCore<
   interface DragRecord {
     origin: Origin;
     item: Item;
+    key: string;
     lastOverKey: string | undefined;
     terminal: boolean;
   }
@@ -278,8 +330,8 @@ function createSortableCore<
     phase: 'over' | 'drop',
     target: SortableTarget<Item, string> | undefined
   ): void {
-    if (phase === 'over' && target?.item && target.edge) {
-      const itemId = target.item.id;
+    if (phase === 'over' && target?.key !== undefined && target.edge) {
+      const itemId = target.key;
       const current = edges.get(op.pointerId);
       if (current?.itemId !== itemId || current.edge !== target.edge) {
         edges.set(op.pointerId, { itemId, edge: target.edge });
@@ -301,6 +353,7 @@ function createSortableCore<
   ): SortableListSource<Item, string> {
     return {
       kind: 'list',
+      key: located.key,
       item: located.item,
       position: { listId: located.listId, index: located.index },
       origin: { ...origin },
@@ -328,6 +381,7 @@ function createSortableCore<
         listId: rec.origin.listId,
         item: rec.item,
         index: rec.origin.index,
+        key: rec.key,
       });
     }
     if (fallbackItem !== undefined) {
@@ -340,7 +394,7 @@ function createSortableCore<
     if (!target) {
       return 'none';
     }
-    return `${target.listId}:${target.index}${target.item ? `:${target.item.id}` : ''}`;
+    return `${target.listId}:${target.index}${target.key !== undefined ? `:${target.key}` : ''}`;
   }
 
   function emit(
@@ -378,7 +432,7 @@ function createSortableCore<
     if (phase !== 'over') {
       edges.delete(op.pointerId);
     }
-    state.emit(event);
+    emitEvent(event);
   }
 
   function emitOverNone(op: DragOperation<Data, LayoutPlatform<Plat>>): void {
@@ -397,7 +451,7 @@ function createSortableCore<
     targetId: string,
     lists: SortableListsMap<Item, string>
   ): boolean {
-    return isTargetInLists(targetId, lists, scope) === true;
+    return isTargetInLists(targetId, lists, keyOf, scope) === true;
   }
 
   function edgeFromRect(point: Point, rect: Rect): SortableEdge {
@@ -406,8 +460,8 @@ function createSortableCore<
     return (axis === 'x' ? point.x : point.y) < centre ? 'before' : 'after';
   }
 
-  function edgeFor(point: Point, item: Item): SortableEdge {
-    const draggable = peekDraggable(item.id);
+  function edgeFor(point: Point, itemKey: string): SortableEdge {
+    const draggable = peekDraggable(itemKey);
     const el = draggable ? elementOf(draggable) : undefined;
     if (!el || !platform.isAttached(el)) {
       return 'before';
@@ -426,7 +480,13 @@ function createSortableCore<
       source && source.listId === listId && preInsertion > source.index
         ? preInsertion - 1
         : preInsertion;
-    return { listId, index, item: located.item, edge };
+    return {
+      listId,
+      index,
+      item: located.item,
+      key: located.key,
+      edge,
+    };
   }
 
   function resolveHit(
@@ -441,12 +501,12 @@ function createSortableCore<
     if (!items) {
       return undefined;
     }
-    if (hovered && hovered.item.id !== draggedId) {
+    if (hovered && hovered.key !== draggedId) {
       return itemTarget(
         source,
         targetListId,
         hovered,
-        edgeFor(point, hovered.item)
+        edgeFor(point, hovered.key)
       );
     }
     // Target items paired with transform-free layout rects; local arrays so
@@ -455,15 +515,19 @@ function createSortableCore<
     const candidates: Located<Item>[] = [];
     const rects: Rect[] = [];
     for (let index = 0; index < items.length; index++) {
-      const candidate = items[index]!;
-      if (candidate.id === draggedId) {
+      const candidate = items.at(index);
+      if (candidate === undefined) {
         continue;
       }
-      const candidateDraggable = peekDraggable(candidate.id);
+      const key = keyOf(candidate, index, targetListId);
+      if (key === draggedId) {
+        continue;
+      }
+      const candidateDraggable = peekDraggable(key);
       const el = candidateDraggable ? elementOf(candidateDraggable) : undefined;
       // Detached elements have no meaningful layout rect; exclude them.
       if (el && platform.isAttached(el)) {
-        candidates.push({ listId: targetListId, item: candidate, index });
+        candidates.push({ listId: targetListId, item: candidate, index, key });
         rects.push(platform.layoutRectOf(el));
       }
     }
@@ -580,7 +644,8 @@ function createSortableCore<
     const [hovered, draggedLocated] = locatePair(
       hoveredItemId,
       draggedId,
-      lists
+      lists,
+      keyOf
     );
     const targetListId = hovered?.listId ?? draggedLocated?.listId;
     if (targetListId !== undefined) {
@@ -715,10 +780,11 @@ function createSortableCore<
     records.set(op.pointerId, {
       origin,
       item: located.item,
+      key: located.key,
       lastOverKey: undefined,
       terminal: false,
     });
-    state.emit({
+    emitEvent({
       dragId: op.pointerId,
       phase: 'start',
       operation: operationOf(op),
@@ -816,17 +882,13 @@ function createSortableCore<
     emitOverNone(op);
   });
 
-  function item(
-    item: Item,
+  function makeItem(
+    itemId: string,
     options: SortableItemOptions = {}
-  ): {
-    draggable: Draggable<Item, Data, Plat>;
-    droppable: Droppable<Item, Data, Plat>;
-  } {
-    const itemId = item.id;
+  ): SortableItemEntities<Item, Data, Plat> {
     const draggable = createDraggable(dnd, {
       id: itemId,
-      // Resolve the live item by id so replaced objects stay fresh; a
+      // Resolve the live item by key so replaced objects stay fresh; a
       // removed item throws rather than serving a stale captured object.
       data: () => {
         const current = lookupItem(itemId);
@@ -896,6 +958,32 @@ function createSortableCore<
       },
     });
     return { draggable, droppable };
+  }
+
+  function item(
+    item: Item & Identified<string>,
+    options?: SortableItemOptions
+  ): SortableItemEntities<Item, Data, Plat> {
+    return makeItem(item.id, options);
+  }
+
+  function itemKeyAt(listId: string, index: number): string {
+    const items = readLists().get(listId);
+    const item = items?.at(index);
+    if (!items || item === undefined) {
+      throw new SortableItemMissingError(
+        `sortable item at list "${listId}" index ${index} is no longer in the lists`
+      );
+    }
+    return keyOf(item, index, listId);
+  }
+
+  function itemAt(
+    listId: string,
+    index: number,
+    options?: SortableItemOptions
+  ): SortableItemEntities<Item, Data, Plat> {
+    return makeItem(itemKeyAt(listId, index), options);
   }
 
   function list(listId: ListId): Droppable<Item, Data, Plat> {
@@ -971,8 +1059,7 @@ function createSortableCore<
     return droppable;
   }
 
-  function edge(item: Item): SortableEdge | undefined {
-    const itemId = item.id;
+  function edgeKey(itemId: string): SortableEdge | undefined {
     for (const entry of edges.values()) {
       if (entry.itemId === itemId) {
         return entry.edge;
@@ -981,11 +1068,21 @@ function createSortableCore<
     return undefined;
   }
 
+  function edge(item: Item & Identified<string>): SortableEdge | undefined {
+    return edgeKey(item.id);
+  }
+
+  function edgeAt(listId: string, index: number): SortableEdge | undefined {
+    return edgeKey(itemKeyAt(listId, index));
+  }
+
   return {
     item,
+    itemAt,
     gap,
     list,
     edge,
+    edgeAt,
     [Symbol.dispose]() {
       offStart();
       offMove();

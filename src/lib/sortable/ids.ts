@@ -1,5 +1,4 @@
-import type { Identified } from '../helpers/list.js';
-import type { SortableListsMap } from './lists.js';
+import type { SortableKeyResolver, SortableListsMap } from './lists.js';
 
 export const SINGLE_LIST = '';
 export const ITEM_PREFIX = 'sortable-item:';
@@ -92,7 +91,8 @@ export function parseDroppableId(
  */
 export function isTargetInLists(
   targetId: string,
-  lists: SortableListsMap<Identified<string>, string>,
+  lists: SortableListsMap<unknown, string>,
+  keyOf: SortableKeyResolver<unknown, string>,
   scope: string
 ): boolean | undefined {
   const target = parseDroppableId(targetId);
@@ -100,7 +100,7 @@ export function isTargetInLists(
     return undefined;
   }
   if (target.kind === 'item') {
-    return locateItem(target.itemId, lists) !== undefined;
+    return locateItem(target.itemId, lists, keyOf) !== undefined;
   }
   if (target.scope !== scope) {
     return false;
@@ -112,11 +112,13 @@ export interface Located<Item> {
   listId: string;
   item: Item;
   index: number;
+  key: string;
 }
 
-export function locateItem<Item extends Identified<string>>(
+export function locateItem<Item, ListId extends string>(
   itemId: string,
-  lists: SortableListsMap<Item, string>
+  lists: SortableListsMap<Item, ListId>,
+  keyOf: SortableKeyResolver<Item, ListId>
 ): Located<Item> | undefined {
   for (const listId of lists.keys()) {
     const items = lists.get(listId);
@@ -124,8 +126,13 @@ export function locateItem<Item extends Identified<string>>(
       continue;
     }
     for (let index = 0; index < items.length; index++) {
-      if (items[index].id === itemId) {
-        return { listId, item: items[index], index };
+      const item = items.at(index);
+      if (item === undefined) {
+        continue;
+      }
+      const key = keyOf(item, index, listId);
+      if (key === itemId) {
+        return { listId, item, index, key };
       }
     }
   }
@@ -133,10 +140,11 @@ export function locateItem<Item extends Identified<string>>(
 }
 
 /** Locates two items in one pass over the lists. */
-export function locatePair<Item extends Identified<string>>(
+export function locatePair<Item, ListId extends string>(
   firstId: string,
   secondId: string,
-  lists: SortableListsMap<Item, string>
+  lists: SortableListsMap<Item, ListId>,
+  keyOf: SortableKeyResolver<Item, ListId>
 ): [Located<Item> | undefined, Located<Item> | undefined] {
   let first: Located<Item> | undefined;
   let second: Located<Item> | undefined;
@@ -146,11 +154,15 @@ export function locatePair<Item extends Identified<string>>(
       continue;
     }
     for (let index = 0; index < items.length; index++) {
-      const item = items[index]!;
-      if (item.id === firstId) {
-        first = { listId, item, index };
-      } else if (item.id === secondId) {
-        second = { listId, item, index };
+      const item = items.at(index);
+      if (item === undefined) {
+        continue;
+      }
+      const key = keyOf(item, index, listId);
+      if (key === firstId) {
+        first = { listId, item, index, key };
+      } else if (key === secondId) {
+        second = { listId, item, index, key };
       }
       if (first && second) {
         return [first, second];
