@@ -8,9 +8,8 @@ import {
   type Droppable,
   type TargetResolver,
 } from '../core/index.js';
-import type { Identified } from '../helpers/list.js';
 import { isTargetInLists, itemDroppableId } from './ids.js';
-import type { SortableListsMap } from './lists.js';
+import type { SortableKeyResolver, SortableListsMap } from './lists.js';
 import { sortableConfigState, type SortableConfig } from './state.js';
 
 /** Sticky-target recipe created by `stickyTargets(config)`; wrap a resolver. */
@@ -54,7 +53,16 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         if (!previous) {
           return undefined;
         }
-        if (!isRetained(dnd, op, previous, state.readLists(), state.scope)) {
+        if (
+          !isRetained(
+            dnd,
+            op,
+            previous,
+            state.readLists(),
+            state.keyOf,
+            state.scope
+          )
+        ) {
           retained.delete(op);
           return undefined;
         }
@@ -68,7 +76,8 @@ function isRetained<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
   op: DragOperation<Data, Plat>,
   target: Droppable<Data, Data, Plat>,
-  lists: SortableListsMap<Identified<string>, string>,
+  lists: SortableListsMap<unknown, string>,
+  keyOf: SortableKeyResolver<unknown, string>,
   scope: string
 ): boolean {
   if (droppables(dnd).get(target.id) !== target) {
@@ -79,5 +88,5 @@ function isRetained<Data, Plat extends AnyPlatform>(
     return false;
   }
   // Unknown droppable ids cannot be tied to list state; keep retaining them.
-  return isTargetInLists(target.id, lists, scope) ?? true;
+  return isTargetInLists(target.id, lists, keyOf, scope) ?? true;
 }

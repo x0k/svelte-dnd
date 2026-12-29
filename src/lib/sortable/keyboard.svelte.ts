@@ -9,7 +9,6 @@ import {
   type Unsubscribe,
 } from '../core/index.js';
 import { midpoint, type Rect } from '../helpers/collision.js';
-import type { Identified } from '../helpers/list.js';
 import type {
   KeyboardNavigation,
   KeyboardNavigationHandle,
@@ -116,7 +115,11 @@ export function sortableKeyboard(
         for (const recipe of recipes) {
           if (
             recipe.navigation &&
-            locateItem(draggable.id, recipe.state.readLists()) !== undefined
+            locateItem(
+              draggable.id,
+              recipe.state.readLists(),
+              recipe.state.keyOf
+            ) !== undefined
           ) {
             return recipe.navigation;
           }
@@ -227,7 +230,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     targetIndex: number
   ): boolean {
     const lists = state.readLists();
-    const located = locateItem(drag.sourceId, lists);
+    const located = locateItem(drag.sourceId, lists, state.keyOf);
     if (!located) {
       return false;
     }
@@ -243,14 +246,19 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     if (sameList && index === located.index) {
       return false;
     }
-    const targetItem = targetItems[Math.min(index, targetItems.length - 1)];
-    const target: SortableTarget<Identified<string>, string> = {
+    const itemIndex = Math.min(index, targetItems.length - 1);
+    const targetItem = itemIndex >= 0 ? targetItems.at(itemIndex) : undefined;
+    const targetKey =
+      targetItem !== undefined
+        ? state.keyOf(targetItem, itemIndex, targetListId)
+        : undefined;
+    const target: SortableTarget<unknown, string> = {
       listId: targetListId,
       index,
       // Cross-list moves clamp index to the list length; expose the item at
       // or before that slot (the last item when appending) so item-based
       // behaviors such as swap still have a destination item.
-      ...(targetItem ? { item: targetItem } : {}),
+      ...(targetItem !== undefined ? { item: targetItem, key: targetKey } : {}),
     };
     state.emit({
       dragId: drag.dragId,
@@ -258,6 +266,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       operation: 'keyboard',
       source: {
         kind: 'list',
+        key: located.key,
         item: draggedItem,
         position: { listId: sourceListId, index: located.index },
         origin: { ...drag.origin },
@@ -271,12 +280,12 @@ function createNavigation<Data, Plat extends AnyPlatform>(
   const navigation: KeyboardNavigation = {
     driver: 'source',
     isDisabled(draggable) {
-      const located = locateItem(draggable.id, state.readLists());
+      const located = locateItem(draggable.id, state.readLists(), state.keyOf);
       return located ? isDisabledForList(located.listId) : true;
     },
     rovingGroup(draggable) {
       const lists = state.readLists();
-      const located = locateItem(draggable.id, lists);
+      const located = locateItem(draggable.id, lists, state.keyOf);
       if (!located) {
         return undefined;
       }
@@ -284,16 +293,23 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       if (!items) {
         return undefined;
       }
+      const ids: string[] = [];
+      for (let index = 0; index < items.length; index++) {
+        const item = items.at(index);
+        if (item !== undefined) {
+          ids.push(state.keyOf(item, index, located.listId));
+        }
+      }
       return {
         key: located.listId,
-        ids: items.map((item) => item.id),
+        ids,
       };
     },
     start(
       op: KeyboardNavigationOperation
     ): KeyboardNavigationHandle | undefined {
       const lists = state.readLists();
-      const initial = locateItem(op.sourceId, lists);
+      const initial = locateItem(op.sourceId, lists, state.keyOf);
       if (!initial) {
         return undefined;
       }
@@ -319,7 +335,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
       const handle: KeyboardNavigationHandle = {
         onKeyDown(gesture) {
           const currentLists = state.readLists();
-          const current = locateItem(op.sourceId, currentLists);
+          const current = locateItem(op.sourceId, currentLists, state.keyOf);
           if (!current) {
             return false;
           }
@@ -371,7 +387,7 @@ function createNavigation<Data, Plat extends AnyPlatform>(
         },
         describe(): KeyboardPosition | undefined {
           const lists = state.readLists();
-          const current = locateItem(op.sourceId, lists);
+          const current = locateItem(op.sourceId, lists, state.keyOf);
           if (!current) {
             return undefined;
           }

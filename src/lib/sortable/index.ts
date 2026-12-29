@@ -2,6 +2,7 @@ export {
   createSortableList,
   createSortableLists,
   type LayoutPlatform,
+  type SortableItemEntities,
   type SortableItemOptions,
   type SortableList,
   type SortableLists,
@@ -38,7 +39,12 @@ export {
   type MoveBehaviorOptions,
   type SwapBehaviorOptions,
 } from './behavior.js';
-export { asListsMap, type SortableListsMap } from './lists.js';
+export {
+  asListsMap,
+  type SortableItems,
+  type SortableKeyResolver,
+  type SortableListsMap,
+} from './lists.js';
 export { removeOnDropOut, type DropOutRecipe } from './drop-out.js';
 export { stickyTargets, type StickyRecipe } from './sticky.js';
 export {

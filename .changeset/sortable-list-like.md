@@ -1,0 +1,5 @@
+---
+'@x0k/svelte-dnd': minor
+---
+
+Replace sortable's `readonly Item[]` inputs with a minimal `SortableItems<Item>` collection (`length` and `at(index)`). `items()` and `asListsMap()` now accept arrays as well as custom read-only list collections or reactive wrappers. **Breaking:** `SortableListsMap.get()` and `SortableBehaviorContext.readLists()` now return `SortableItems<Item>` instead of `readonly Item[]` (still `undefined` when the list id is absent), so consumers that iterate, index, or call array methods on the result must switch to `length`/`at(index)` or adapt the collection themselves. Items no longer need to carry string `id`s when `sortableConfig()` provides a `key(item, index, listId)` resolver (required for non-id items and disallowed for items with string `id`s; single-list configs use `''` as the list id); use the new `itemAt(listId, index)` / `edgeAt(listId, index)` methods (with `''` as the list id for single-list sortables) to register items by position. Raw list events now include those resolved keys as `source.key` and `target.key`, and behavior contexts expose `keyOf()`.

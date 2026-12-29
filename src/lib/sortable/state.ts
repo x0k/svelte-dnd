@@ -1,7 +1,11 @@
 import type { PointerId } from '../core/index.js';
 import type { Identified } from '../helpers/list.js';
 import { createSortableScope, SINGLE_LIST } from './ids.js';
-import type { SortableListsMap } from './lists.js';
+import type {
+  SortableItems,
+  SortableKeyResolver,
+  SortableListsMap,
+} from './lists.js';
 
 /** A location in one sortable list. */
 export interface SortablePosition<ListId extends string> {
@@ -18,6 +22,8 @@ export type SortablePhase = 'start' | 'over' | 'drop' | 'cancel';
 /** The dragged payload when it belongs to one of the configured lists. */
 export interface SortableListSource<Item, ListId extends string> {
   kind: 'list';
+  /** Stable string key of the dragged item within the sortable. */
+  key: string;
   /** Live dragged payload. */
   item: Item;
   /** Current location; updated as live behavior mutates the lists. */
@@ -56,6 +62,12 @@ export interface SortableTarget<Item, ListId extends string> {
    * targets in an empty list, and keyboard drops.
    */
   item?: Item;
+  /**
+   * Stable string key of the targeted item. Present alongside `item` for
+   * item targets; omitted for list, gap, and keyboard targets without an
+   * item.
+   */
+  key?: string;
   /**
    * Which half of the hovered item a pointer hit. Present for pointer item
    * hits alongside `item`; omitted for list, gap, and keyboard targets.
@@ -108,12 +120,11 @@ export interface SortableSwap<Item, ListId extends string> {
 }
 
 /** Runtime information available to every sortable behavior. */
-export interface SortableBehaviorContext<
-  Item extends Identified<string>,
-  ListId extends string,
-> {
+export interface SortableBehaviorContext<Item, ListId extends string> {
   /** Reads the live list state, e.g. to resolve or restore previews. */
   readLists(): SortableListsMap<Item, ListId>;
+  /** Resolves the stable string key of `item` at `index` in `listId`. */
+  keyOf(item: Item, index: number, listId: ListId): string;
 }
 
 /**
@@ -121,38 +132,51 @@ export interface SortableBehaviorContext<
  * or the result of `moveBehavior()` / `swapBehavior()` as `onEvent` in
  * `sortableConfig()`.
  */
-export type SortableBehavior<
-  Item extends Identified<string>,
-  ListId extends string,
-> = (
+export type SortableBehavior<Item, ListId extends string> = (
   event: SortableEvent<Item, ListId>,
   context: SortableBehaviorContext<Item, ListId>
 ) => void;
 
-export type SortableSingleOptions<Item extends Identified<string>> = {
-  /** Single-list mode: the current items, read on every behavior event. */
-  items: () => readonly Item[];
+type SortableKeyOptions<Item, ListId extends string> = [Item] extends [
+  Identified<string>,
+]
+  ? {
+      /** Items with string `id`s always use `item.id` as their key. */
+      key?: never;
+    }
+  : {
+      /**
+       * Stable string key resolver. Required when items do not carry a string
+       * `id`.
+       */
+      key: SortableKeyResolver<Item, ListId>;
+    };
+
+export type SortableSingleOptions<Item> = SortableKeyOptions<Item, ''> & {
+  /**
+   * Single-list mode: the current items, read on every behavior event.
+   * Accepts arrays or any collection exposing `length` and `at(index)`.
+   */
+  items: () => SortableItems<Item>;
   /** Raw event handler or a behavior recipe built on top of raw events. */
   onEvent?: SortableBehavior<Item, ''>;
 };
 
 /** The item type carried by a lists map (see `SortableMultiOptions`). */
-export type ItemOfLists<
-  Lists extends SortableListsMap<Identified<string>, string>,
-> = Lists extends SortableListsMap<infer Item, string> ? Item : never;
+export type ItemOfLists<Lists extends SortableListsMap<unknown, string>> =
+  Lists extends SortableListsMap<infer Item, string> ? Item : never;
 
 /** The list id type carried by a lists map (see `SortableMultiOptions`). */
-export type ListIdOfLists<
-  Lists extends SortableListsMap<Identified<string>, string>,
-> = Lists extends {
-  keys(): Iterable<infer ListId extends string>;
-}
-  ? ListId
-  : string;
+export type ListIdOfLists<Lists extends SortableListsMap<unknown, string>> =
+  Lists extends {
+    keys(): Iterable<infer ListId extends string>;
+  }
+    ? ListId
+    : string;
 
 export type SortableMultiOptions<
-  Lists extends SortableListsMap<Identified<string>, string>,
-> = {
+  Lists extends SortableListsMap<unknown, string>,
+> = SortableKeyOptions<ItemOfLists<Lists>, ListIdOfLists<Lists>> & {
   /**
    * Multi-list mode: map-like list state (`get()` and `keys()`), read on every
    * behavior event. Use `asListsMap()` to adapt record-shaped state.
@@ -187,9 +211,11 @@ export type SortableConfigOptions<
   Data,
 > = SortableCommonOptions<Data> & SortableKeyboardOptions<ListId>;
 
+type IdentifiedItem = Identified<string>;
+
 export type SortableRecipeOptions =
-  | SortableSingleOptions<Identified<string>>
-  | SortableMultiOptions<SortableListsMap<Identified<string>, string>>;
+  | SortableSingleOptions<IdentifiedItem>
+  | SortableMultiOptions<SortableListsMap<IdentifiedItem, string>>;
 
 /** Type-only brand erased at runtime. */
 declare const SORTABLE_CONFIG_BRAND: unique symbol;
@@ -201,7 +227,7 @@ declare const SORTABLE_LIST_ID_BRAND: unique symbol;
  * to the sortable preset and every opt-in sortable recipe so list state and
  * shared options (such as `axis`) have a single source of truth.
  */
-export interface SortableConfigBase<Item extends Identified<string>, Data> {
+export interface SortableConfigBase<Item, Data> {
   /**
    * @internal Brands configs created by `sortableConfig()` and preserves the
    * inferred item type (invariant).
@@ -216,16 +242,16 @@ export interface SortableConfigBase<Item extends Identified<string>, Data> {
 }
 
 export interface SortableSingleConfig<
-  Item extends Identified<string>,
-  Data,
+  Item,
+  Data = unknown,
 > extends SortableConfigBase<Item, Data> {
   readonly kind: 'single';
 }
 
 export interface SortableMultiConfig<
-  Item extends Identified<string>,
+  Item,
   ListId extends string,
-  Data,
+  Data = unknown,
 > extends SortableConfigBase<Item, Data> {
   readonly kind: 'multi';
   /** @internal Preserves the inferred list id type. */
@@ -242,29 +268,30 @@ export type SortableConfig =
 export interface SortableConfigState {
   /** Unique namespace for this config's list and gap droppables. */
   readonly scope: string;
-  readLists(): SortableListsMap<Identified<string>, string>;
+  readLists(): SortableListsMap<unknown, string>;
+  keyOf: SortableKeyResolver<unknown, string>;
   /** Emits a raw event to the configured behavior. */
-  emit(event: SortableEvent<Identified<string>, string>): void;
+  emit(event: SortableEvent<unknown, string>): void;
   isDisabledForList(listId: string): boolean;
   /** Whether an explicit `accepts` predicate is configured. */
   hasAccepts(): boolean;
 }
 
 type SortableConfigRuntime = Omit<
-  SortableConfigBase<Identified<string>, unknown>,
+  SortableConfigBase<unknown, unknown>,
   typeof SORTABLE_CONFIG_BRAND
 > &
   SortableConfigState;
 
-type ErasedBehavior = SortableBehavior<Identified<string>, string>;
+type ErasedBehavior = SortableBehavior<unknown, string>;
 type ErasedSortableBaseOptions = SortableCommonOptions<unknown> &
-  SortableKeyboardOptions<never> & { onEvent?: ErasedBehavior };
+  SortableKeyboardOptions<never> & { onEvent?: ErasedBehavior; key?: unknown };
 type ErasedSortableRecipeOptions =
   | (ErasedSortableBaseOptions & {
-      items: () => readonly Identified<string>[];
+      items: () => SortableItems<unknown>;
     })
   | (ErasedSortableBaseOptions & {
-      lists: () => SortableListsMap<Identified<string>, string>;
+      lists: () => SortableListsMap<unknown, string>;
     });
 
 const acceptAll = () => true;
@@ -276,38 +303,40 @@ const acceptAll = () => true;
  * `moveBehavior()` or `swapBehavior()`. `axis` applies to pointer placement
  * and keyboard navigation; `disabled` disables keyboard pickup per list.
  */
-export function sortableConfig<Item extends Identified<string>, Data>(
+export function sortableConfig<Item, Data>(
   options: SortableSingleOptions<Item> & SortableConfigOptions<'', Data>
 ): SortableSingleConfig<Item, Data>;
-export function sortableConfig<
-  Lists extends SortableListsMap<Identified<string>, string>,
-  Data,
->(
-  options: SortableMultiOptions<Lists> &
-    SortableConfigOptions<ListIdOfLists<Lists>, Data>
-): SortableMultiConfig<ItemOfLists<Lists>, ListIdOfLists<Lists>, Data>;
+export function sortableConfig<Item, ListId extends string, Data>(
+  options: SortableMultiOptions<SortableListsMap<Item, ListId>> &
+    SortableConfigOptions<ListId, Data>
+): SortableMultiConfig<Item, ListId, Data>;
 export function sortableConfig(options: unknown): SortableConfig {
   const opts = options as ErasedSortableRecipeOptions;
   const onEvent = opts.onEvent;
   const disabled = opts.disabled as ((listId: string) => boolean) | undefined;
-  const singleLists: SortableListsMap<Identified<string>, ''> | undefined =
+  const explicitKey = opts.key as
+    | SortableKeyResolver<unknown, string>
+    | undefined;
+  const singleLists: SortableListsMap<unknown, ''> | undefined =
     'items' in opts
       ? {
           get: (listId) => (listId === SINGLE_LIST ? opts.items() : undefined),
           keys: () => [SINGLE_LIST],
         }
       : undefined;
-  const readLists: () => SortableListsMap<Identified<string>, string> =
-    singleLists
-      ? () => singleLists
-      : () =>
-          (
-            opts as Extract<ErasedSortableRecipeOptions, { lists: unknown }>
-          ).lists();
-  const context: SortableBehaviorContext<Identified<string>, string> = {
+  const readLists: () => SortableListsMap<unknown, string> = singleLists
+    ? () => singleLists
+    : () =>
+        (
+          opts as Extract<ErasedSortableRecipeOptions, { lists: unknown }>
+        ).lists();
+  const keyOf: SortableKeyResolver<unknown, string> =
+    explicitKey ?? ((item) => (item as Identified<string>).id);
+  const context: SortableBehaviorContext<unknown, string> = {
     readLists: () => readLists(),
+    keyOf,
   };
-  const emit = (event: SortableEvent<Identified<string>, string>): void => {
+  const emit = (event: SortableEvent<unknown, string>): void => {
     onEvent?.(event, context);
   };
   const config: SortableConfigRuntime = {
@@ -319,6 +348,7 @@ export function sortableConfig(options: unknown): SortableConfig {
     accepts: (data) => (opts.accepts ?? acceptAll)(data),
     hasAccepts: () => opts.accepts !== undefined,
     readLists,
+    keyOf,
     emit,
     isDisabledForList: (listId) => disabled?.(listId) ?? false,
   };

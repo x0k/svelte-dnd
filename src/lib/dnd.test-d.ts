@@ -86,6 +86,7 @@ import {
   type SortableBehaviorContext,
   type SortableEdge,
   type SortableEvent,
+  type SortableItems,
   type SortableKeyboard,
   type SortableListsMap,
   type SortableMove,
@@ -1289,8 +1290,138 @@ test('createDnd type inference', () => {
     })
   );
 
+  // Custom list collections only need `length` and `at(index)`.
+  const listLike: SortableItems<Item> = {
+    length: inferredItems.length,
+    at: (index) => inferredItems.at(index),
+  };
+  const listLikeConfig = sortableConfig({
+    items: () => listLike,
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        expectTypeOf(move).toEqualTypeOf<SortableMove<Item, ''>>();
+      },
+    }),
+  });
+  expectTypeOf(listLikeConfig).toEqualTypeOf<
+    SortableSingleConfig<Item, unknown>
+  >();
+  const listLikeColumns: {
+    left: SortableItems<AItem>;
+    right: SortableItems<BItem>;
+  } = {
+    left: { length: 0, at: () => undefined },
+    right: { length: 0, at: () => undefined },
+  };
+  expectTypeOf(asListsMap(listLikeColumns)).toEqualTypeOf<
+    SortableListsMap<AItem | BItem, 'left' | 'right'>
+  >();
+  const listLikeMap = new Map<'first' | 'second', SortableItems<Item>>();
+  createSortableLists(
+    cherryPicked,
+    sortableConfig({
+      lists: () => listLikeMap,
+      onEvent: moveBehavior({
+        onMove: (move) => {
+          expectTypeOf(move.item).toEqualTypeOf<Item>();
+          expectTypeOf(move.from?.listId).toEqualTypeOf<
+            'first' | 'second' | undefined
+          >();
+        },
+      }),
+    })
+  );
+
+  // Item collections only need length/at; non-id configs require a key
+  // resolver and id-bearing items reject one. itemAt()/edgeAt() expose the
+  // position-based API.
+  const textItems: SortableItems<string> = {
+    length: 0,
+    at: () => undefined,
+  };
+  // @ts-expect-error non-id single-list items require a key resolver
+  sortableConfig({ items: () => ['a', 'b'] });
+  // @ts-expect-error items with string ids must use item.id, not a key resolver
+  sortableConfig({ items: () => inferredItems, key: (item) => item.id });
+  // @ts-expect-error non-id list maps require a key resolver
+  sortableConfig({
+    lists: () => asListsMap({ left: [] as string[], right: [] as string[] }),
+  });
+  // @ts-expect-error keyed map values still need a key resolver for non-id items
+  sortableConfig({
+    lists: () => new Map<string, string[]>(),
+    onEvent: moveBehavior({ onMove: () => {} }),
+  });
+  const keyedTextConfig = sortableConfig({
+    items: () => textItems,
+    key: (item, index, listId) => {
+      expectTypeOf(item).toEqualTypeOf<string>();
+      expectTypeOf(index).toEqualTypeOf<number>();
+      expectTypeOf(listId).toEqualTypeOf<''>();
+      return `k${index}`;
+    },
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        expectTypeOf(move).toEqualTypeOf<SortableMove<string, ''>>();
+      },
+    }),
+  });
+  expectTypeOf(keyedTextConfig).toEqualTypeOf<
+    SortableSingleConfig<string, unknown>
+  >();
+  const textDnd = createDnd({
+    resolveTarget,
+    plugins: [],
+    platform,
+    itemType: itemType<string>(),
+  });
+  const keyedTextSortable = createSortableList(textDnd, keyedTextConfig);
+  keyedTextSortable.itemAt('', 0);
+  keyedTextSortable.itemAt('', 0, { disabled: () => true });
+  keyedTextSortable.edgeAt('', 0);
+  // @ts-expect-error item() requires an item with a string id
+  keyedTextSortable.item('a');
+  // @ts-expect-error single-list itemAt also requires a list id
+  keyedTextSortable.itemAt(0);
+  // @ts-expect-error single-list edgeAt also requires a list id
+  keyedTextSortable.edgeAt(0);
+
+  const keyedTextColumns = {
+    left: textItems,
+    right: textItems,
+  };
+  const keyedColumnsConfig = sortableConfig({
+    lists: () => asListsMap(keyedTextColumns),
+    key: (item, index, listId) => {
+      expectTypeOf(item).toEqualTypeOf<string>();
+      expectTypeOf(index).toEqualTypeOf<number>();
+      expectTypeOf(listId).toEqualTypeOf<'left' | 'right'>();
+      return `${listId}:${index}`;
+    },
+    onEvent: moveBehavior({
+      onMove: (move) => {
+        expectTypeOf(move).toEqualTypeOf<
+          SortableMove<string, 'left' | 'right'>
+        >();
+      },
+    }),
+  });
+  expectTypeOf(keyedColumnsConfig).toEqualTypeOf<
+    SortableMultiConfig<string, 'left' | 'right', unknown>
+  >();
+  const keyedColumnsSortable = createSortableLists(textDnd, keyedColumnsConfig);
+  keyedColumnsSortable.itemAt('left', 0);
+  keyedColumnsSortable.itemAt('right', 0, { locked: () => false });
+  keyedColumnsSortable.edgeAt('left', 0);
+  // @ts-expect-error multi-list itemAt requires a list id
+  keyedColumnsSortable.itemAt(0);
+  // @ts-expect-error list id must be one of the configured keys
+  keyedColumnsSortable.itemAt('missing', 0);
+  // @ts-expect-error multi-list edgeAt requires a list id
+  keyedColumnsSortable.edgeAt(0);
+
   const mapLike: SortableListsMap<Item, 'first' | 'second'> = {
-    get: (listId) => (listId === 'first' ? [] : undefined),
+    get: (listId) => (listId === 'first' ? listLike : undefined),
     keys: () => ['first', 'second'],
   };
   createSortableLists(

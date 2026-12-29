@@ -12,8 +12,8 @@ import {
   type TargetResolver,
 } from '../core/index.js';
 import type { Rect } from '../helpers/collision.js';
-import type { Identified } from '../helpers/list.js';
 import { itemDroppableId, listDroppableId } from './ids.js';
+import type { SortableItems, SortableKeyResolver } from './lists.js';
 import type { LayoutPlatform } from './preset.svelte.js';
 import {
   sortableConfigState,
@@ -91,7 +91,14 @@ function isWithinListBounds<Data, Plat extends AnyPlatform>(
     if (!items) {
       continue;
     }
-    const bounds = listBounds(dnd, platform, state.scope, listId, items);
+    const bounds = listBounds(
+      dnd,
+      platform,
+      state.scope,
+      listId,
+      items,
+      state.keyOf
+    );
     if (
       bounds &&
       left < bounds.right &&
@@ -110,7 +117,8 @@ function listBounds<Data, Plat extends AnyPlatform>(
   platform: LayoutPlatform<Plat>,
   scope: string,
   listId: string,
-  items: readonly Identified<string>[]
+  items: SortableItems<unknown>,
+  keyOf: SortableKeyResolver<unknown, string>
 ): Rect | undefined {
   const listDroppable = droppables(dnd).get(listDroppableId(scope, listId));
   const listEl = listDroppable ? elementOf(listDroppable) : undefined;
@@ -124,8 +132,12 @@ function listBounds<Data, Plat extends AnyPlatform>(
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
-  for (const item of items) {
-    const draggable = draggables(dnd).get(item.id);
+  for (let index = 0; index < items.length; index++) {
+    const item = items.at(index);
+    if (item === undefined) {
+      continue;
+    }
+    const draggable = draggables(dnd).get(keyOf(item, index, listId));
     const el = draggable ? elementOf(draggable) : undefined;
     if (!el || !platform.isAttached(el)) {
       continue;

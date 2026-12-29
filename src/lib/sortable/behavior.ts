@@ -1,5 +1,4 @@
 import type { PointerId } from '../core/index.js';
-import type { Identified } from '../helpers/list.js';
 import { locatePair } from './ids.js';
 import type {
   SortableBehavior,
@@ -10,10 +9,7 @@ import type {
   SortableSwap,
 } from './state.js';
 
-export interface MoveBehaviorOptions<
-  Item extends Identified<string>,
-  ListId extends string,
-> {
+export interface MoveBehaviorOptions<Item, ListId extends string> {
   /** Apply pointer previews on `over` events (default) or only on drop. */
   live?: boolean;
   /**
@@ -46,7 +42,7 @@ function moveTo<Item, ListId extends string>(
   return move;
 }
 
-function moveFromEvent<Item extends Identified<string>, ListId extends string>(
+function moveFromEvent<Item, ListId extends string>(
   event: SortableEvent<Item, ListId>,
   live: boolean
 ): SortableMove<Item, ListId> | undefined {
@@ -87,14 +83,14 @@ function moveFromEvent<Item extends Identified<string>, ListId extends string>(
     }
     return moveTo(source.item, source.position, source.origin);
   }
-  const from = source.kind === 'list' ? source.position : undefined;
+  const from = source.kind === 'list' ? source : undefined;
   if (
-    target.item?.id === source.item.id ||
-    (from && from.listId === target.listId && from.index === target.index)
+    from &&
+    (target.key === from.key || samePosition(from.position, target))
   ) {
     return undefined;
   }
-  return moveTo(source.item, from, {
+  return moveTo(source.item, from?.position, {
     listId: target.listId,
     index: target.index,
   });
@@ -105,10 +101,9 @@ function moveFromEvent<Item extends Identified<string>, ListId extends string>(
  * operations with one item at a time. Live preview, keyboard steps, foreign
  * drops, drop-out removals, and cancel/drop-out restores are handled.
  */
-export function moveBehavior<
-  Item extends Identified<string>,
-  ListId extends string,
->(options: MoveBehaviorOptions<Item, ListId>): SortableBehavior<Item, ListId> {
+export function moveBehavior<Item, ListId extends string>(
+  options: MoveBehaviorOptions<Item, ListId>
+): SortableBehavior<Item, ListId> {
   return (event) => {
     const move = moveFromEvent(event, options.live ?? true);
     if (move) {
@@ -117,10 +112,7 @@ export function moveBehavior<
   };
 }
 
-export interface SwapBehaviorOptions<
-  Item extends Identified<string>,
-  ListId extends string,
-> {
+export interface SwapBehaviorOptions<Item, ListId extends string> {
   /**
    * Called for a pointer drop swap or each immediate keyboard step.
    * Canceling a keyboard drag replays earlier steps in reverse through this
@@ -134,13 +126,18 @@ interface KeyboardSwapDrag {
   history: string[];
 }
 
-function emitSwap<Item extends Identified<string>, ListId extends string>(
+function emitSwap<Item, ListId extends string>(
   options: SwapBehaviorOptions<Item, ListId>,
   context: SortableBehaviorContext<Item, ListId>,
   sourceId: string,
   targetId: string
 ): boolean {
-  const [from, to] = locatePair(sourceId, targetId, context.readLists());
+  const [from, to] = locatePair(
+    sourceId,
+    targetId,
+    context.readLists(),
+    context.keyOf
+  );
   if (!from || !to || (from.listId === to.listId && from.index === to.index)) {
     return false;
   }
@@ -153,7 +150,7 @@ function emitSwap<Item extends Identified<string>, ListId extends string>(
   return true;
 }
 
-function reverseSwaps<Item extends Identified<string>, ListId extends string>(
+function reverseSwaps<Item, ListId extends string>(
   drag: KeyboardSwapDrag,
   options: SwapBehaviorOptions<Item, ListId>,
   context: SortableBehaviorContext<Item, ListId>
@@ -169,10 +166,9 @@ function reverseSwaps<Item extends Identified<string>, ListId extends string>(
  * pointer drop. Keyboard steps swap immediately; canceling a keyboard drag
  * restores through reverse swaps.
  */
-export function swapBehavior<
-  Item extends Identified<string>,
-  ListId extends string,
->(options: SwapBehaviorOptions<Item, ListId>): SortableBehavior<Item, ListId> {
+export function swapBehavior<Item, ListId extends string>(
+  options: SwapBehaviorOptions<Item, ListId>
+): SortableBehavior<Item, ListId> {
   const keyboardDrags = new WeakMap<
     SortableBehaviorContext<Item, ListId>,
     Map<PointerId, KeyboardSwapDrag>
@@ -188,14 +184,15 @@ export function swapBehavior<
     return drags;
   }
   return (event, context) => {
+    const targetId = event.target?.key;
     if (event.operation !== 'keyboard') {
       if (
         event.phase === 'drop' &&
         event.source.kind === 'list' &&
-        event.target?.item &&
-        event.target.item.id !== event.source.item.id
+        targetId !== undefined &&
+        targetId !== event.source.key
       ) {
-        emitSwap(options, context, event.source.item.id, event.target.item.id);
+        emitSwap(options, context, event.source.key, targetId);
       }
       return;
     }
@@ -215,13 +212,12 @@ export function swapBehavior<
     if (
       event.phase !== 'over' ||
       event.source.kind !== 'list' ||
-      !event.target?.item ||
-      event.target.item.id === event.source.item.id
+      targetId === undefined ||
+      targetId === event.source.key
     ) {
       return;
     }
-    const sourceId = event.source.item.id;
-    const targetId = event.target.item.id;
+    const sourceId = event.source.key;
     if (emitSwap(options, context, sourceId, targetId)) {
       let drag = drags.get(event.dragId);
       if (!drag) {

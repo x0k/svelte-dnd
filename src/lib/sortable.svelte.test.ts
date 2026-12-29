@@ -273,6 +273,530 @@ function setupNestedBoard(
 }
 
 describe('sortable (single list)', () => {
+  it('reads custom list-like items only through length and at()', () => {
+    let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const listLike = {
+      get length() {
+        return items.length;
+      },
+      at(index: number) {
+        return items.at(index);
+      },
+    };
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => listLike,
+        onEvent: moveBehavior({
+          onMove: (move) => {
+            items = applyItemMove(items, move);
+          },
+        }),
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    ['a', 'b', 'c'].forEach((id, i) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${i * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      const entities = sortable.item({ id });
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'a',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+    stopDrag(dnd, 1);
+    expect(ids(items)).toEqual(['b', 'c', 'a']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('supports externally managed keys with itemAt and edgeAt', () => {
+    const values = ['carp', 'trout', 'bream'];
+    const keys = ['k1', 'k2', 'k3'];
+    const items = {
+      get length() {
+        return values.length;
+      },
+      at(index: number) {
+        return values.at(index);
+      },
+    };
+    const events: SortableEvent<string, ''>[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<string>(),
+      plugins: [],
+      platform,
+    });
+    const move = moveBehavior<string, ''>({
+      live: false,
+      onMove(move) {
+        let movedKey: string | undefined;
+        if (move.from) {
+          movedKey = keys[move.from.index];
+          values.splice(move.from.index, 1);
+          keys.splice(move.from.index, 1);
+        }
+        if (move.to) {
+          values.splice(move.to.index, 0, move.item);
+          if (movedKey !== undefined) {
+            keys.splice(move.to.index, 0, movedKey);
+          }
+        }
+      },
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        key: (_item, index) => keys[index]!,
+        onEvent(event, context) {
+          events.push(event);
+          move(event, context);
+        },
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    [0, 1, 2].forEach((index) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      const entities = sortable.itemAt('', index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'k1',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(sortable.edgeAt('', 2)).toBe('after');
+    expect(values).toEqual(['carp', 'trout', 'bream']);
+    expect(keys).toEqual(['k1', 'k2', 'k3']);
+    stopDrag(dnd, 1);
+    expect(values).toEqual(['trout', 'bream', 'carp']);
+    expect(keys).toEqual(['k2', 'k3', 'k1']);
+    expect(sortable.edgeAt('', 0)).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({
+      phase: 'drop',
+      source: { kind: 'list', item: 'carp', key: 'k1' },
+      target: { index: 2, item: 'bream', key: 'k3' },
+    });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('reorders external-keyed items live as keys move with their items', () => {
+    const values = ['a', 'b', 'c'];
+    const keys = ['k1', 'k2', 'k3'];
+    const items = {
+      get length() {
+        return values.length;
+      },
+      at(index: number) {
+        return values.at(index);
+      },
+    };
+    const elements: Record<string, HTMLElement> = {};
+    const move = moveBehavior<string, ''>({
+      onMove(move) {
+        let movedKey: string | undefined;
+        if (move.from) {
+          movedKey = keys[move.from.index];
+          values.splice(move.from.index, 1);
+          keys.splice(move.from.index, 1);
+        }
+        if (move.to) {
+          values.splice(move.to.index, 0, move.item);
+          if (movedKey !== undefined) {
+            keys.splice(move.to.index, 0, movedKey);
+          }
+        }
+        keys.forEach((key, index) => {
+          const el = elements[key];
+          if (el) {
+            el.style.top = `${index * 60}px`;
+          }
+        });
+      },
+    });
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<string>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        key: (_item, index) => keys[index]!,
+        onEvent: move,
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    keys.forEach((key, index) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      elements[key] = el;
+      const entities = sortable.itemAt('', index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'k1',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    expect(values).toEqual(['b', 'c', 'a']);
+    expect(keys).toEqual(['k2', 'k3', 'k1']);
+    // Continuing the drag from the moved position uses the updated key order.
+    moveDrag(dnd, 1, { x: 10, y: 70 });
+    expect(values).toEqual(['b', 'a', 'c']);
+    expect(keys).toEqual(['k2', 'k1', 'k3']);
+    stopDrag(dnd, 1);
+    expect(values).toEqual(['b', 'a', 'c']);
+    expect(keys).toEqual(['k2', 'k1', 'k3']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('reorders external-keyed items with keyboard navigation', () => {
+    const values = ['a', 'b', 'c'];
+    const keys = ['k1', 'k2', 'k3'];
+    const items = {
+      get length() {
+        return values.length;
+      },
+      at(index: number) {
+        return values.at(index);
+      },
+    };
+    const move = moveBehavior<string, ''>({
+      onMove(move) {
+        let movedKey: string | undefined;
+        if (move.from) {
+          movedKey = keys[move.from.index];
+          values.splice(move.from.index, 1);
+          keys.splice(move.from.index, 1);
+        }
+        if (move.to) {
+          values.splice(move.to.index, 0, move.item);
+          if (movedKey !== undefined) {
+            keys.splice(move.to.index, 0, movedKey);
+          }
+        }
+      },
+    });
+    const config = sortableConfig({
+      items: () => items,
+      key: (_item, index) => keys[index]!,
+      onEvent: move,
+    });
+    const keyboard = sortableKeyboard(config);
+    const dnd = createDnd({
+      resolveTarget,
+      platform,
+      itemType: itemType<string>(),
+      plugins: [
+        keyboard.plugin,
+        keyboardSensor({ navigation: keyboard.navigation }),
+      ],
+    });
+    const sortable = createSortableList(dnd, config);
+    const elements: Record<string, HTMLElement> = {};
+    const cleanups: (() => void)[] = [];
+    keys.forEach((key, index) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      elements[key] = el;
+      const entities = sortable.itemAt('', index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    fireKey(elements['k1']!, ' ');
+    fireKey(elements['k1']!, 'ArrowDown');
+    expect(values).toEqual(['b', 'a', 'c']);
+    expect(keys).toEqual(['k2', 'k1', 'k3']);
+    fireKey(elements['k1']!, 'Escape');
+    expect(values).toEqual(['a', 'b', 'c']);
+    expect(keys).toEqual(['k1', 'k2', 'k3']);
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('swaps external-keyed items using their keys', () => {
+    const values = ['a', 'b', 'c'];
+    const keys = ['k1', 'k2', 'k3'];
+    const items = {
+      get length() {
+        return values.length;
+      },
+      at(index: number) {
+        return values.at(index);
+      },
+    };
+    const swaps: SortableSwap<string, ''>[] = [];
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<string>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        key: (_item, index) => keys[index]!,
+        onEvent: swapBehavior<string, ''>({
+          onSwap(swap) {
+            swaps.push(swap);
+            const key = keys[swap.from.index]!;
+            keys[swap.from.index] = keys[swap.to.index]!;
+            keys[swap.to.index] = key;
+            values[swap.from.index] = swap.target;
+            values[swap.to.index] = swap.item;
+          },
+        }),
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    [0, 1, 2].forEach((index) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      const entities = sortable.itemAt('', index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'k1',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 160 });
+    stopDrag(dnd, 1);
+    expect(values).toEqual(['c', 'b', 'a']);
+    expect(keys).toEqual(['k3', 'k2', 'k1']);
+    expect(swaps).toHaveLength(1);
+    expect(swaps[0]).toMatchObject({
+      item: 'a',
+      from: { listId: '', index: 0 },
+      target: 'c',
+      to: { listId: '', index: 2 },
+    });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('moves and edges external-keyed items across lists', () => {
+    type ListId = 'left' | 'right';
+    const state: Record<ListId, { values: string[]; keys: string[] }> = {
+      left: { values: ['a', 'b'], keys: ['la', 'lb'] },
+      right: { values: ['c'], keys: ['rc'] },
+    };
+    const collection = (listId: ListId) => ({
+      get length() {
+        return state[listId].values.length;
+      },
+      at(index: number) {
+        return state[listId].values.at(index);
+      },
+    });
+    const collections = {
+      left: collection('left'),
+      right: collection('right'),
+    };
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<string>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableLists(
+      dnd,
+      sortableConfig({
+        lists: () => asListsMap(collections),
+        key: (_item, index, listId) => state[listId].keys[index]!,
+        onEvent: moveBehavior<string, ListId>({
+          live: false,
+          onMove(move) {
+            let movedKey: string | undefined;
+            if (move.from) {
+              const source = state[move.from.listId];
+              movedKey = source.keys[move.from.index];
+              source.values.splice(move.from.index, 1);
+              source.keys.splice(move.from.index, 1);
+            }
+            if (move.to) {
+              const target = state[move.to.listId];
+              target.values.splice(move.to.index, 0, move.item);
+              if (movedKey !== undefined) {
+                target.keys.splice(move.to.index, 0, movedKey);
+              }
+            }
+          },
+        }),
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    const addContainer = (listId: ListId, left: number) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:${left}px;top:0;width:120px;height:200px;`
+      );
+      cleanups.push(detach);
+      cleanups.push(drop(sortable.list(listId))(el) as () => void);
+      return el;
+    };
+    const leftEl = addContainer('left', 0);
+    const rightEl = addContainer('right', 200);
+    const attach = (parent: HTMLElement, listId: ListId, index: number) => {
+      const { el, detach } = box(
+        parent,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      const entities = sortable.itemAt(listId, index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    };
+    attach(leftEl, 'left', 0);
+    attach(leftEl, 'left', 1);
+    attach(rightEl, 'right', 0);
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'la',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 210, y: 10 });
+    expect(sortable.edgeAt('right', 0)).toBe('before');
+    stopDrag(dnd, 1);
+    expect(state.left).toEqual({ values: ['b'], keys: ['lb'] });
+    expect(state.right).toEqual({ values: ['a', 'c'], keys: ['la', 'rc'] });
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
+  it('tracks edges for falsy non-object items', () => {
+    const values = [1, 0];
+    const items = {
+      get length() {
+        return values.length;
+      },
+      at(index: number) {
+        return values.at(index);
+      },
+    };
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<number>(),
+      plugins: [],
+      platform,
+    });
+    const sortable = createSortableList(
+      dnd,
+      sortableConfig({
+        items: () => items,
+        key: (_item, index) => `k${index}`,
+      })
+    );
+    const cleanups: (() => void)[] = [];
+    values.forEach((_, index) => {
+      const { el, detach } = box(
+        document.body,
+        `position:absolute;left:0;top:${index * 60}px;width:100px;height:50px;`
+      );
+      cleanups.push(detach);
+      const entities = sortable.itemAt('', index);
+      cleanups.push(drag(entities.draggable)(el) as () => void);
+      cleanups.push(drop(entities.droppable)(el) as () => void);
+    });
+
+    startDrag(dnd, {
+      pointerId: 1,
+      kind: 'pointer',
+      driver: 'point',
+      sourceId: 'k0',
+      point: { x: 10, y: 10 },
+      shape: { left: 0, top: 0, width: 100, height: 50 },
+    });
+    moveDrag(dnd, 1, { x: 10, y: 90 });
+    expect(sortable.edgeAt('', 1)).toBe('after');
+    stopDrag(dnd, 1);
+    expect(sortable.edgeAt('', 1)).toBeUndefined();
+
+    for (const cleanup of cleanups) cleanup();
+    sortable[Symbol.dispose]();
+    dnd[Symbol.dispose]();
+    document.body.replaceChildren();
+  });
+
   it('reorders live by midpoint and restores the dragged item on cancel', () => {
     let items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const changes: string[] = [];
