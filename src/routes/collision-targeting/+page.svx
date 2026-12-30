@@ -31,7 +31,7 @@ Use `shapeOf(op)` for the activation rect snapshot (for example to inspect
 where the drag started); detectors receive the translated current shape
 directly. `deltaOf(op)` returns the pointer movement since activation.
 
-<!-- gen:detectors rectContains, rectIntersection, closestCenter -->
+<!-- gen:detectors rectContains, rectIntersection, pointerOrIntersection, closestCenter -->
 
 ```ts
 import { createDroppable } from '@x0k/svelte-dnd';

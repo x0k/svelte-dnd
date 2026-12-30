@@ -4,6 +4,7 @@ import {
   closestCenter,
   insertionIndex,
   midpoint,
+  pointerOrIntersection,
   rectContains,
   rectIntersection,
 } from './collision.js';
@@ -39,6 +40,114 @@ describe('collision detectors', () => {
     expect(
       rectIntersection({ point: { x: 0, y: 0 }, shape: disjoint, rect })
     ).toBeNull();
+  });
+
+  it('pointerOrIntersection ranks pointer hits before overlapping targets', () => {
+    const shape = { left: 0, top: 0, width: 100, height: 50 };
+    const pointerHit = pointerOrIntersection({
+      point: { x: 50, y: 50 },
+      shape,
+      rect,
+    });
+    expect(pointerHit).toBe(-1);
+    const overlapRect = { ...rect, left: 200, right: 300, x: 200 };
+    const overlapHit = pointerOrIntersection({
+      point: { x: 150, y: 50 },
+      shape: { left: 100, top: 0, width: 150, height: 100 },
+      rect: overlapRect,
+    });
+    expect(overlapHit).toBeGreaterThanOrEqual(0);
+    expect(overlapHit).toBeLessThan(1);
+    expect(pointerHit).toBeLessThan(overlapHit!);
+    const edgeHit = pointerOrIntersection({
+      point: { x: 100, y: 50 },
+      shape,
+      rect,
+    });
+    expect(edgeHit).toBeCloseTo(-1 / 51);
+  });
+
+  it('pointerOrIntersection falls back to shape overlap near thin targets', () => {
+    const indicator = {
+      left: 0,
+      top: 100,
+      width: 100,
+      height: 8,
+      right: 100,
+      bottom: 108,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    } as DOMRect;
+    const shape = { left: 0, top: 70, width: 100, height: 40 };
+    const score = pointerOrIntersection({
+      point: { x: 50, y: 94 },
+      shape,
+      rect: indicator,
+    });
+    expect(score).toBeCloseTo(1 - 0.2 / 10);
+    expect(
+      pointerOrIntersection({
+        point: { x: 50, y: 94 },
+        shape: { ...shape, left: 200 },
+        rect: indicator,
+      })
+    ).toBeNull();
+    expect(
+      pointerOrIntersection({
+        point: { x: 50, y: 94 },
+        shape: { left: 0, top: 0, width: 0, height: 0 },
+        rect: indicator,
+      })
+    ).toBeNull();
+  });
+
+  it('pointerOrIntersection prefers closer or higher-ratio overlaps on ties', () => {
+    const near = {
+      ...rect,
+      top: 100,
+      bottom: 108,
+      height: 8,
+      y: 100,
+    };
+    const far = { ...near, top: 130, bottom: 138, y: 130 };
+    const shape = { left: 0, top: 70, width: 100, height: 80 };
+    const nearScore = pointerOrIntersection({
+      point: { x: 50, y: 94 },
+      shape,
+      rect: near,
+    })!;
+    const farScore = pointerOrIntersection({
+      point: { x: 50, y: 94 },
+      shape,
+      rect: far,
+    })!;
+    expect(nearScore).toBeLessThan(farScore);
+
+    const outer = rect;
+    const inner = {
+      ...rect,
+      left: 50,
+      top: 50,
+      width: 100,
+      height: 100,
+      right: 150,
+      bottom: 150,
+      x: 50,
+      y: 50,
+    };
+    const overlapShape = { left: 60, top: 0, width: 50, height: 200 };
+    const outerScore = pointerOrIntersection({
+      point: { x: 100, y: 250 },
+      shape: overlapShape,
+      rect: outer,
+    })!;
+    const innerScore = pointerOrIntersection({
+      point: { x: 100, y: 250 },
+      shape: overlapShape,
+      rect: inner,
+    })!;
+    expect(innerScore).toBeLessThan(outerScore);
   });
 
   it('midpoint returns the rect centre', () => {
