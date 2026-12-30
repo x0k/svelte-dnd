@@ -13,6 +13,7 @@ import {
   payloadOf,
   deltaOf,
   drag,
+  dragAndDrop,
   dragHandle,
   draggables,
   drop,
@@ -2474,6 +2475,37 @@ describe('dnd', () => {
 
     dispose();
     replacement.remove();
+  });
+
+  it('should attach and detach draggable and droppable pairs together', () => {
+    const dnd = createDnd({
+      resolveTarget,
+      itemType: itemType<Item>(),
+      platform,
+      plugins: [],
+    });
+    const el = document.createElement('div');
+    document.body.append(el);
+    const draggable = createDraggable(dnd, {
+      id: 'pair',
+      data: () => ({ value: 1 }),
+    });
+    const droppable = createDroppable(dnd, { id: 'pair' });
+
+    const detach = dragAndDrop({ draggable, droppable })(el) as () => void;
+    expect(draggables(dnd).get('pair')).toBe(draggable);
+    expect(droppables(dnd).get('pair')).toBe(droppable);
+    expect(elementOf(draggable)).toBe(el);
+    expect(elementOf(droppable)).toBe(el);
+
+    detach();
+    expect(draggables(dnd).has('pair')).toBe(false);
+    expect(droppables(dnd).has('pair')).toBe(false);
+    expect(elementOf(draggable)).toBeUndefined();
+    expect(elementOf(droppable)).toBeUndefined();
+
+    dnd[Symbol.dispose]();
+    el.remove();
   });
 
   it('should replace a registered descriptor when a new attachment binds the same id', async () => {

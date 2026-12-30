@@ -12,7 +12,7 @@ For a sortable row:
 
 ```svelte
 <script lang="ts">
-  import { drag, drop, isDisabled, isDragged } from '@x0k/svelte-dnd';
+  import { dragAndDrop, isDisabled, isDragged } from '@x0k/svelte-dnd';
   import type { AnyPlatform } from '@x0k/svelte-dnd';
   import type { SortableList } from '@x0k/svelte-dnd/sortable';
 
@@ -43,8 +43,7 @@ For a sortable row:
     disabled: dropDisabled,
   }}
   aria-disabled={dragDisabled ? 'true' : undefined}
-  {@attach drag(entities.draggable)}
-  {@attach drop(entities.droppable)}
+  {@attach dragAndDrop(entities)}
 >
   {item.label}
 </div>

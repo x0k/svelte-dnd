@@ -33,6 +33,7 @@ export {
   payloadOf,
   drag,
   drop,
+  dragAndDrop,
   elementOf,
   isDisabled,
   isDragged,

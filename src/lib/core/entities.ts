@@ -503,6 +503,25 @@ export function drop<Item extends Data, Data, Plat extends AnyPlatform>(
   };
 }
 
+/** Attaches both sides of a draggable/droppable pair to one element. */
+export function dragAndDrop<
+  Item extends Data,
+  Data,
+  Plat extends AnyPlatform,
+>(entities: {
+  draggable: Draggable<Item, Data, Plat>;
+  droppable: Droppable<Item, Data, Plat>;
+}): EntityAttachment<PlatformElement<Plat>> {
+  return (node) => {
+    const cleanupDrag = drag(entities.draggable)(node);
+    const cleanupDrop = drop(entities.droppable)(node);
+    return () => {
+      cleanupDrop?.();
+      cleanupDrag?.();
+    };
+  };
+}
+
 // ── Accessors ──
 
 /**
