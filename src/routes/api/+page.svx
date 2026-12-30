@@ -31,9 +31,9 @@ plugin cleanups. It is idempotent and works with `using`.
 
 ## Drag operations
 
-An operation is one active drag. `op.kind` identifies the starting sensor;
-`op.driver` says what moves: `'point'` for pointer/virtual-pointer drags and
-`'source'` when navigation moves the real element (`sortableKeyboard()`).
+An operation is one active drag. `op.kind` identifies the starting sensor.
+`op.driver` says what moves: `'point'` for pointer or virtual-pointer drags,
+and `'source'` when navigation moves the real element (`sortableKeyboard()`).
 
 <!-- gen:functions startDrag, moveDrag, refreshDrag, stopDrag, updateShape, sourceOf, targetOf, targetIdOf, currentPointOf, positionOf, deltaOf, shapeOf -->
 
@@ -44,64 +44,69 @@ A move runs in this order:
 1. Context modifiers, then the source draggable's modifiers.
 2. The `move` monitor event.
 3. Target resolution. If the target changed, the previous target gets
-   `onLeave`, the new target gets `onEnter`, and `over` fires; then the target
+   `onLeave`, the new target gets `onEnter`, and `over` fires. Then the target
    gets `onMove`.
 4. The source draggable's `onMove`.
 
-A `refreshDrag` emits `layoutChange`, then runs the same target resolution
-and target/source move hooks without emitting `move`.
+`refreshDrag` emits `layoutChange`, then runs the same target resolution and
+target/source move hooks without emitting `move`.
 
 A stop runs in this order:
 
 1. For a non-canceled stop with the source still registered, emit
    `layoutChange` and re-resolve the target.
 2. If the source is registered and had a target, that previous target gets
-   `onLeave`. If a different target was resolved at stop time, it gets
+   `onLeave`. If a different target is resolved at stop time, it gets
    `onEnter`, `over` fires, and a later `beforeDrop` veto gives it `onLeave`.
 3. On a drop: monitor `beforeDrop` (calling `preventDefault()` turns the stop
    into a cancel), source `onBeforeDrop`, monitor `drop`, target `onDrop`.
 4. Monitor `finish`.
 
-A canceled stop skips drop delivery, emits `cancel` before `finish`, and
-still sends `onLeave` to the previous target when the source is registered.
-If the source detached during the drag, the operation cancels without target
-hooks. The `cancel` event's `reason` distinguishes an explicit
-`stopDrag(..., { canceled: true })` (`'canceled'`), a `beforeDrop` veto
-(`'prevented'`), a stop without a target (`'no-target'`), a missing source
-(`'no-source'`), and a throwing source payload (`'payload-error'`).
+A canceled stop skips drop delivery, emits `cancel` before `finish`, and still
+sends `onLeave` to the previous target when the source is registered. If the
+source detached during the drag, the operation cancels without target hooks.
+
+The `cancel` event's `reason` identifies the cause:
+
+- `'canceled'`: explicit `stopDrag(..., { canceled: true })`
+- `'prevented'`: a `beforeDrop` veto
+- `'no-target'`: stop without a target
+- `'no-source'`: missing source
+- `'payload-error'`: the source payload threw
 
 On a drop, `onBeforeDrop` and `onDrop` run synchronously in the same call
 stack. State changes from `onBeforeDrop` are visible in `onDrop`, but the DOM
 still has its pre-update layout until Svelte flushes. If `onDrop` needs
-post-mutation geometry, measure earlier in `onEnter`/`onMove` or call
+post-mutation geometry, measure earlier in `onEnter` or `onMove`, or call
 `flushSync()` from `svelte`.
 
-`finish` still fires if a hook throws; the error propagates to the caller.
+`finish` still fires if a hook throws, and the error propagates to the caller.
 Reentrant `stopDrag` or `moveDrag` calls for an operation that is already
 stopping are ignored.
 
 ## Subscriptions
 
 `subscribe(dnd, type, handler)` listens for monitor and registry events and
-returns an unsubscribe function. Handlers run synchronously during the
-library call that emitted the event.
+returns an unsubscribe function. Handlers run synchronously during the library
+call that emitted the event.
 
 <!-- gen:events DndEventMap -->
 
-`event` is present when a sensor forwarded a native event or when
-`moveDrag`/`refreshDrag`/`stopDrag` was given one. Pointer moves and stops
-forward the native event that triggered them when there is one (an Escape
-cancel from the pointer sensor carries none). Keyboard drop and cancel stops
-carry the key event; keyboard navigation moves carry none. Programmatic calls
-without an `event` field carry none. `dragScroll` forwards the scroll event
-to `refreshDrag`.
+`event` is present when a sensor forwarded a native event, or when
+`moveDrag`, `refreshDrag`, or `stopDrag` was given one. Pointer moves and stops
+forward the triggering native event when there is one; an Escape cancel from
+the pointer sensor carries none. Keyboard drop and cancel stops carry the key
+event; keyboard navigation moves carry none. Programmatic calls without an
+`event` field carry none. `dragScroll` forwards the scroll event to
+`refreshDrag`.
 
 ## Entities
 
 ### Draggables
 
 `createDraggable(dnd, options)` returns a descriptor. Bind it to an element
-with `drag(draggable)` and optionally bind handles with `dragHandle(draggable)`.
+with `drag(draggable)`, and optionally bind handles with
+`dragHandle(draggable)`.
 
 <!-- gen:options DraggableOptions -->
 
@@ -127,10 +132,10 @@ for how attachments relate to descriptors.
 
 Stale descriptors resolve the currently registered entity by id when one
 exists, so reads see replacement descriptors and updated lazy options.
-`isDragged(draggable, match)` and `isOver(droppable, match)` accept an
-optional `DragMatchPredicate` `(op) => boolean` over the operation's public
-fields; omit it to match any active operation. Predicates can be shared
-across entities and components:
+`isDragged(draggable, match)` and `isOver(droppable, match)` accept an optional
+`DragMatchPredicate` `(op) => boolean` over the operation's public fields. Omit
+it to match any active operation. Predicates can be shared across entities and
+components:
 
 ```ts
 const pointPreview: DragMatchPredicate = (op) =>
@@ -142,15 +147,15 @@ isOver(droppable, (op) => op.kind === 'keyboard');
 
 ### Hooks
 
-Hooks are per-entity behavior. They run only for their entity and do not need
+Hooks are per-entity behavior. They run only for their entity and need no
 subscription management. Use `subscribe` for global observation, logging, and
 vetoes.
 
 <!-- gen:hooks DraggableOptions, DroppableOptions -->
 
 `draggable` is always the dragged source. Drop hooks receive a non-optional
-`data` when the payload type excludes `undefined`; if it includes `undefined`,
-the value stays optional.
+`data` when the payload type excludes `undefined`. If the payload type
+includes `undefined`, the value stays optional.
 
 ## Advanced helpers
 
@@ -164,16 +169,17 @@ cleanups. Errors propagate to the caller of `startDrag`, `moveDrag`, or
 
 - An error during `moveDrag` leaves the operation active.
 - An error during `stopDrag` still emits `finish` before propagating. If a
-  source `data()` provider throws, `cancel` is emitted and the error
-  propagates while `finish` reports `'cancel'`.
-- If `startDrag` throws after registering the operation (for example in a
-  `start` subscriber or `onStart`), recover with `stopDrag` or dispose the
+  source `data()` provider throws, `cancel` is emitted and the error propagates
+  while `finish` reports `'cancel'`.
+- If `startDrag` throws after registering the operation, for example in a
+  `start` subscriber or `onStart`, recover with `stopDrag` or dispose the
   context.
 
-Plugin factories must clean up anything they acquired before throwing (setup
-failure is fatal; earlier plugins are not rolled back). Returned cleanups must
+Plugin factories must clean up anything they acquired before throwing. Setup
+failure is fatal; earlier plugins are not rolled back. Returned cleanups must
 be idempotent. Disposal cancels active drags, then runs plugin cleanups and
-clears registrations; it still marks the context disposed and clears
-registrations if stopping a drag or a cleanup throws. Errors propagate. Event
-dispatch is fail-fast: the first throwing subscriber aborts dispatch and
-propagates.
+clears registrations. It still marks the context disposed and clears
+registrations if stopping a drag or a cleanup throws. Errors propagate.
+
+Event dispatch is fail-fast: the first throwing subscriber aborts dispatch and
+propagates to the caller.

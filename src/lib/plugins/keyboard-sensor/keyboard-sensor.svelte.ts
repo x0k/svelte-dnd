@@ -73,10 +73,9 @@ function isTriggerKey(key: string, trigger: KeyboardTrigger): boolean {
 }
 
 /**
- * The platform operations the keyboard sensor requires: key subscriptions,
- * focusability and focus, interactive filtering and timeout scheduling.
- * `textContentOf` and `labelOf` are required only when an `announce` strategy
- * is passed. The announcer belongs to the announcement strategy.
+ * Platform operations the keyboard sensor requires: key subscriptions, focus,
+ * interactive filtering, tab order, and timeout scheduling. `textContentOf`
+ * and `labelOf` are needed only when an `announce` strategy is passed.
  */
 export type KeyboardSensorPlatform<
   Plat extends AnyPlatform,
@@ -103,20 +102,20 @@ export type KeyboardSensorPlugin<O extends KeyboardSensorOptions> = <
 ) => Unsubscribe;
 
 /**
- * Keyboard sensor: press the trigger key (Space/Enter by default) on a
- * focused draggable to pick it up, move with arrow keys, press the trigger
- * to drop and Escape to cancel. Movement and position announcements are
- * delegated to the required `navigation` adapter: `pointerNavigation()`
- * moves a virtual pointer (±step, Shift = ×4), while `sortableKeyboard`
- * is a recipe that reorders by item index. Optional `roving` (`rovingFocus()`) supplies
- * roving tabindex groups; optional `announce` (e.g.
- * `keyboardAnnouncements({ createAnnouncer })`) speaks announcements through
- * the strategy-owned announcer. Nested controls keep their own keys through
- * the platform's `isInteractive` capability.
+ * Keyboard sensor. Press `trigger` (Space/Enter by default) on a focused
+ * draggable to pick it up, move with arrow keys, press it again to drop, or
+ * press Escape to cancel. Movement and position descriptions come from the
+ * required `navigation` adapter: `pointerNavigation()` moves a virtual
+ * pointer, while `sortableKeyboard` reorders by item index.
  *
- * During a drag, keys are captured globally so navigation/drop keep working
- * if focus moves; finish restores focus to the dragged element. The plugin
- * lives in an opt-in subpath, so keyboard code is tree-shaken unless
+ * Optional `roving` (`rovingFocus()`) provides roving tabindex groups.
+ * Optional `announce` (for example `keyboardAnnouncements({ createAnnouncer })`)
+ * speaks through the strategy-owned announcer. Nested controls keep their keys
+ * through the platform's `isInteractive` capability.
+ *
+ * During a drag, keys are captured globally so navigation and drop keep
+ * working if focus moves; finish restores focus to the dragged element. The
+ * plugin lives in an opt-in subpath, so keyboard code is tree-shaken unless
  * imported.
  */
 export function keyboardSensor<const O extends KeyboardSensorOptions>(

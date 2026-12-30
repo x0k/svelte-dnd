@@ -4,8 +4,8 @@
 
 # Platform
 
-A platform is the object passed to `createDnd({ platform })`. It supplies the
-core port and the optional capabilities your plugins declare. Target
+A platform is the object passed to `createDnd({ platform })`. It provides the
+core operations and the optional capabilities declared by your plugins. Target
 resolution is configured separately with `createDnd({ resolveTarget })`.
 
 ## Core port
@@ -19,7 +19,7 @@ See [Collision and targeting]({resolve('/collision-targeting')}) for
 
 ## DOM platform
 
-The DOM adapter provides the core port and plugin capabilities:
+The DOM adapter provides the core operations and plugin capabilities:
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
@@ -34,18 +34,19 @@ const dnd = createDnd({
 });
 ```
 
-The core DOM adapter lives at `@x0k/svelte-dnd/platforms/dom/core`.
-Sortable presets require `layoutRectOf`, which is isolated in
-`@x0k/svelte-dnd/platforms/dom/layout`. Optional DOM helpers live in their
-own modules too: `platforms/dom/ghost` for clone preparation,
-`platforms/dom/announcer` for keyboard-announcement live regions and
-`platforms/dom/touch` for touch input. The composition above satisfies every
-built-in plugin and preset. Touch drags that cross live reordered lists also
-want the optional touch input helper described below.
+The core DOM adapter is `@x0k/svelte-dnd/platforms/dom/core`. Other DOM helpers
+live in their own modules:
 
-For smaller bundles, import only what your plugins and preset need. A
-sortable-only context with no plugins needs just the core port plus
-`layoutRectOf`:
+- `platforms/dom/layout` provides `layoutRectOf`, required by the sortable
+  preset and `autoscroll()`.
+- `platforms/dom/ghost` provides `prepareGhostClone` for ghost previews.
+- `platforms/dom/announcer` provides keyboard-announcement live regions.
+- `platforms/dom/touch` provides touch input for dragging across live-reordered
+  lists.
+
+The setup above includes everything needed by the built-in plugins and
+presets. For smaller bundles, import only what you use. A sortable context with
+no plugins only needs the core port and `layoutRectOf`:
 
 ```ts
 import { createDnd, resolveTarget } from '@x0k/svelte-dnd';
@@ -59,33 +60,30 @@ const dnd = createDnd({
 });
 ```
 
-Named exports let bundlers drop unused DOM helpers; namespace imports can
-retain them. Missing capabilities are compile-time errors from `createDnd`.
+Named exports let bundlers drop unused helpers; namespace imports may keep
+them. `createDnd` reports missing capabilities as compile-time errors.
 
 ### Layout measurement
 
 `layoutRectOf` measures an element's layout box without in-flight CSS
 transforms. It subtracts ancestor scrolling and clips the box to overflow
-ancestors' padding boxes, so scrolled-away or clipped parts do not count as
-targets. Fully clipped boxes collapse to zero size. It is isolated in its own
-module so apps that do not use sortable presets do not include it.
+ancestors' padding boxes, so scrolled-away or clipped areas do not count as
+targets. A fully clipped box has zero size.
 
-For SVG and other elements without a CSS layout-box chain, `layoutRectOf`
-falls back to `getBoundingClientRect()`.
+For SVG and other elements without a CSS layout-box chain, it falls back to
+`getBoundingClientRect()`.
 
-Use it instead of `getBoundingClientRect()` when measuring for hit tests
-during FLIP animations.
+Use `layoutRectOf` instead of `getBoundingClientRect()` for hit tests during
+FLIP animations.
 
-### Touch pointer normalization
+### Touch input
 
 Native touch pointer events end when their `pointerdown` target leaves the
-document: the browser drops implicit pointer capture and fires
-`pointercancel`. A live cross-list sortable move does exactly that — the
-dragged item moves to another container and its source node is destroyed —
-so a touch drag would stop mid-gesture. Touch Events keep targeting the
-original node after it is detached, so the optional touch input helper
-tracks touches through them and synthesizes the pointer stream sensors
-consume:
+document. The browser drops implicit pointer capture and fires `pointercancel`.
+A live cross-list sortable move does exactly that: the dragged item moves to
+another container and its source node is destroyed. Touch Events still target
+the original node after it is detached, so the optional touch helper tracks
+touches and synthesizes the pointer stream that sensors consume:
 
 ```ts
 import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
@@ -99,10 +97,10 @@ const dnd = createDnd({
 });
 ```
 
-`createTouchInput()` returns independent pointer input operations on each
-call; instances share no state. Mouse and pen stay on native pointer
-events, so hybrid devices keep working unchanged. The module is isolated
-so apps that do not import it do not include the Touch Event bookkeeping.
+Each `createTouchInput()` call returns independent pointer input state. Mouse
+and pen input still use native pointer events, so hybrid devices work as
+usual. The module is separate so apps that do not import it do not pay for the
+Touch Event bookkeeping.
 
 ## Custom renderer platform
 
@@ -133,19 +131,19 @@ const platform = {
 };
 ```
 
-`rendererCore` builds the core port. Pass `isAttached: () => true` when your
-renderer has no detached state. Pass `pointerGestureOf` to convert raw
-renderer events to `PointerGesture`, or `onPointerDown` for an explicit
-subscription. Sortable presets and `autoscroll()` require `layoutRectOf`.
+`rendererCore` builds the core port. Pass `isAttached: () => true` if your
+renderer has no detached state. Pass `pointerGestureOf` to convert raw renderer
+events to `PointerGesture`, or `onPointerDown` for an explicit subscription.
+Sortable presets and `autoscroll()` also require `layoutRectOf`.
 
 <!-- gen:functions rendererAttributes, rendererText, rendererTraversal, rendererTree -->
 
 ## Capability requirements
 
-Plugins require only the platform operations they call, selected with
-`Pick<PlatformCapabilities<El>, …>` from the `PlatformCapabilities` contract
-in core. Platform adapters implement the subset they support using the same
-operation names.
+Plugins require only the platform operations they call. Requirements are
+declared with `Pick<PlatformCapabilities<El>, …>` from the
+`PlatformCapabilities` contract in core. Platform adapters use the same
+operation names for the subset they implement.
 
 | Feature | Required platform functions |
 | --- | --- |
@@ -163,38 +161,36 @@ operation names.
 | `autoscroll()` | `elementFromPoint`, `scrollableAncestorsOf`, `scrollBy`, `viewportRect`, `scrollingElement`, `layoutRectOf`, `requestFrame` |
 | Sortable presets | `layoutRectOf` |
 
-Conditional entries apply only when that strategy is configured.
-`keyboardAnnouncements()` uses the platform's `textContentOf` and `labelOf` for
-accessible labels; the announcer itself is strategy-owned. The DOM
+Conditional rows apply only when that strategy is configured.
+`keyboardAnnouncements()` gets accessible labels from `textContentOf` and
+`labelOf`; the announcer itself is created by the strategy. The DOM
 implementation is `createAnnouncer` from
 `@x0k/svelte-dnd/platforms/dom/announcer`.
 
-Scheduling and clock reads go through `requestFrame`, `now` and
-`scheduleTimeout` rather than host globals, so a custom platform can supply
-its own frame loop and monotonic clock. Deferred notification microtasks still
-use the standard `queueMicrotask`. Selection locking is a single
-`lockSelection(element)` operation that returns a release function: the
-platform decides what "locked" means and what to restore, instead of
-exposing user-select getters and setters. Keyboard tab order uses `tabIndexOf`/`setTabIndex` with integer values, and
-announcement labels use `labelOf`.
+Scheduling and clock reads use `requestFrame`, `now`, and `scheduleTimeout`
+instead of host globals, so a custom platform can supply its own frame loop and
+monotonic clock. Deferred notification microtasks still use the standard
+`queueMicrotask`.
 
-`prepareGhostClone` is a platform capability: after appending the clone,
-ghost calls `platform.prepareGhostClone(clone, shape)` to configure the clone
-and return its initial origin. The DOM implementation is `prepareGhostClone` from
-`@x0k/svelte-dnd/platforms/dom/ghost`; custom platforms provide their own.
+A few capabilities have specific contracts:
 
-`translateElement(element, x, y)` moves an element visually from its
-measured layout position by `(x, y)` pixels without changing its layout box
-or size. The DOM adapter implements it with the CSS `translate` property,
-leaving `transform` free for consumer effects such as rotation; custom
-renderers can update their own layout offset instead. `ghost()` uses this
-capability to follow the pointer.
+- `lockSelection(element)` returns a release function. The platform decides
+  what "locked" means and what to restore.
+- `tabIndexOf` and `setTabIndex` work with integer tab indexes.
+- `labelOf` supplies announcement labels.
+- `prepareGhostClone(clone, shape)` runs after the clone is appended and
+  returns its initial origin. The DOM implementation is `prepareGhostClone`
+  from `@x0k/svelte-dnd/platforms/dom/ghost`.
+- `translateElement(element, x, y)` visually moves an element by `(x, y)`
+  pixels without changing its layout box or size. The DOM adapter uses the CSS
+  `translate` property, leaving `transform` free for effects such as rotation.
+  Ghost previews use this to follow the pointer.
 
 ## Writing a custom platform
 
 Implement the core port and the extra operations your plugins need. The DOM
-adapter in `@x0k/svelte-dnd/platforms/dom/core` (together with the optional
-helpers above) is a complete reference; its exports are named after the
+adapter in `@x0k/svelte-dnd/platforms/dom/core`, together with the optional
+helpers above, is a complete reference. Its exports are named after the
 platform operations they implement.
 
 ```ts
@@ -208,16 +204,14 @@ const myPlatform: Platform<MyElement> = {
 const dnd = createDnd({ platform: myPlatform, resolveTarget, plugins: [] });
 ```
 
-Keep these platform rules in mind:
+Keep these rules in mind:
 
-- Call capability functions as methods on the platform object, not detached
-  copies. The core and plugins preserve `this`, so method-style platforms
-  work.
-- `rootElement()` (used by `ghost`) must return a root element. If no root
-  exists at that point, throw.
-- Sensors receive normalized `PointerGesture`, `KeyGesture`, and
-  `WheelGesture` values from the platform. When a sensor forwards the
-  gesture's `nativeEvent` on a move or stop, the library passes it through
-  unchanged as `event`; it never inspects it. DOM code can cast it back to
-  `PointerEvent`, `KeyboardEvent`, or `Event`.
-- One platform object can back several contexts.
+- Call capability functions as methods on the platform object, not as detached
+  copies. Core and plugins preserve `this`.
+- `rootElement()` (used by ghost previews) must return a root element. Throw if
+  none exists.
+- Sensors receive normalized `PointerGesture`, `KeyGesture`, and `WheelGesture`
+  values. When a sensor forwards a gesture's `nativeEvent` on a move or stop,
+  the library passes it through unchanged as `event` and never inspects it. DOM
+  code can cast it back to `PointerEvent`, `KeyboardEvent`, or `Event`.
+- One platform object can be shared by several contexts.

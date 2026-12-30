@@ -9,9 +9,9 @@ let nextScope = 0;
 
 /**
  * Creates a unique namespace for one sortable config's list and gap
- * droppables. Item droppables are keyed by the globally unique draggable id;
- * list ids are only unique within a config, so their droppable ids need this
- * scope when several sortables share one DnD context.
+ * droppables. Item droppables use the globally unique draggable id, but list
+ * ids are only unique within a config, so they need a scope when several
+ * sortables share one DnD context.
  */
 export function createSortableScope(): string {
   return `s${++nextScope}`;
@@ -84,10 +84,10 @@ export function parseDroppableId(
 }
 
 /**
- * Checks whether a preset-owned target id is still present in the configured
+ * Checks whether a preset-owned target id still exists in the configured
  * lists. Item targets must resolve to a current item; list and gap targets
- * must reference a list in the same sortable scope. Returns undefined for
- * foreign droppable ids.
+ * must reference a list in the same sortable scope. Foreign droppable ids
+ * return `undefined`.
  */
 export function isTargetInLists(
   targetId: string,

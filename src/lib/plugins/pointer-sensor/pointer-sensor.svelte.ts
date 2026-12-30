@@ -24,10 +24,10 @@ export interface PointerSensorOptions {
   /** Distance in px the pointer must travel before the drag activates. @default 4 */
   threshold?: number;
   /**
-   * Minimum ms any pointer must be held down before activation. Activation
-   * happens on a timer once the delay elapses (if the threshold was already
-   * crossed), not only on the next move. For touch pointers, `touchPointer({ delay })`
-   * overrides this. @default 0
+   * Minimum ms a pointer must be held before activation. If the threshold is
+   * already crossed when the timer elapses, activation happens then rather
+   * than on the next move. `touchPointer({ delay })` overrides this for touch
+   * pointers. @default 0
    */
   delay?: number;
   /** Optional click suppression strategy (e.g. `clickSuppression()`). */
@@ -42,11 +42,11 @@ export interface PointerSensorOptions {
 }
 
 /**
- * The platform operations the pointer sensor requires: pointer, key and
- * context-menu subscriptions, handle containment, interactive filtering,
- * pointer capture and frame/time scheduling. `onClick`, `onTouchMove` and
- * `lockSelection` are required only when the corresponding strategy is
- * passed; scroll retargeting and wheel forwarding are separate plugins.
+ * Platform operations the pointer sensor requires: pointer, key, and
+ * context-menu subscriptions, containment, interactive filtering, pointer
+ * capture, and scheduling. `onClick`, `onTouchMove`, and `lockSelection` are
+ * needed only for the matching strategy; scroll retargeting and wheel
+ * forwarding are separate plugins.
  */
 export type PointerSensorPlatform<
   Plat extends AnyPlatform,
@@ -80,17 +80,18 @@ export type PointerSensorPlugin<
 ) => Unsubscribe;
 
 /**
- * Pointer sensor: binds `pointerdown` on draggables and their handles,
- * applies an activation threshold/delay, coalesces global pointer moves to
- * one per animation frame, and cancels on Escape/contextmenu. Supports
- * handles and multi-pointer drags. Optional behavior is supplied as strategy
- * parameters and tree-shaken when omitted: `touch` (`touchPointer()`) for
- * touch pointers, `clickSuppression` (`clickSuppression()`) for swallowing
- * the click after a completed drop, and `lockSelection` (`selectionLock()`)
- * for locking selection while bound. Nested interactive controls are
- * detected through the platform's `isInteractive` capability. Scalar
- * options are normalized with `$derived`; touch strategy options are applied
- * when each gesture starts.
+ * Pointer sensor. Binds `pointerdown` on draggables and handles, applies
+ * the activation threshold and delay, coalesces global pointer moves to one
+ * per animation frame, and cancels on Escape or contextmenu. Supports
+ * handles and multiple pointers.
+ *
+ * Optional behavior comes from strategy parameters, which are tree-shaken
+ * when omitted: `touch` (`touchPointer()`), `clickSuppression`
+ * (`clickSuppression()`) to swallow the click after a drop, and
+ * `lockSelection` (`selectionLock()`). Nested interactive controls are
+ * detected through the platform's `isInteractive` capability. Scalar options
+ * are normalized with `$derived`; touch options apply when each gesture
+ * starts.
  */
 export function pointerSensor(): PointerSensorPlugin<Record<never, never>>;
 export function pointerSensor<const O extends PointerSensorOptions>(

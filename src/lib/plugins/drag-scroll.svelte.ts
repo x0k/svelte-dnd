@@ -27,9 +27,9 @@ export type DragScrollPlugin = <Data, Plat extends AnyPlatform>(
 ) => Unsubscribe;
 
 /**
- * Drag scroll retargeting: while a drag is active, re-resolves targets when
- * the page or a container scrolls under the stationary pointer, coalesced to
- * one target pass per animation frame.
+ * Drag scroll retargeting. While a drag is active, re-resolves targets when
+ * the page or a container scrolls under the stationary pointer, at most once
+ * per animation frame.
  *
  * Wheel forwarding over a covering dragged element is the separate
  * `dragScrollWheel` plugin.

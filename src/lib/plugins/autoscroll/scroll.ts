@@ -25,9 +25,9 @@ export function combineScrollOutcomes(
 /**
  * Applies fractional scroll deltas across frames. Browsers round scroll
  * offsets to whole pixels, so a subpixel request can leave the container
- * unchanged; retaining the remainder keeps that frame from looking like a
- * scroll limit. A refused request of at least a pixel is genuinely blocked,
- * so the loop can stop and its remainder is discarded.
+ * unchanged. Keeping the remainder avoids treating that as a scroll limit;
+ * a refused request of at least one pixel is blocked, so the loop stops and
+ * discards the remainder.
  */
 export interface ScrollTracker<El> {
   scrollAxis(

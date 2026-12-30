@@ -93,12 +93,11 @@ export interface PointerNavigationOptions {
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /**
- * Virtual-pointer keyboard navigation: arrow keys move the drag point by
- * `step` pixels (×4 with Shift). Pass it to `keyboardSensor({ navigation })`
- * for plain draggables; omit it to keep virtual-pointer movement out of the
- * bundle. The operation uses the `'point'` driver: autoscroll, ghost clones
- * and other geometry-sensitive plugins follow the virtual pointer rather than
- * the stationary source element.
+ * Virtual-pointer keyboard navigation. Arrow keys move the drag point by
+ * `step` pixels (x4 with Shift). Pass it to `keyboardSensor({ navigation })`
+ * for plain draggables. It uses the `'point'` driver, so autoscroll, ghosts,
+ * and other geometry-sensitive plugins follow the virtual pointer rather
+ * than the stationary source.
  */
 export function pointerNavigation(
   options: PointerNavigationOptions = {}

@@ -64,16 +64,16 @@ const DEFAULTS = {
 } as const;
 
 /**
- * Exposes CSS-friendly state attributes on the active dragged element and
- * the current drop target. It is opt-in because it mutates consumer DOM:
- * the plugin records the previous attribute value it overwrites and restores
- * it when the operation ends (or on disposal).
+ * Exposes state attributes on the active dragged element and the current drop
+ * target. This is opt-in because it mutates consumer DOM: the plugin records
+ * the previous attribute value and restores it when the operation ends or on
+ * disposal.
  *
- * Source states are `dragging`, then `dropping` while a drop is delivered
- * or `canceling` while a cancel is delivered. Target elements carry `over`
- * while resolved. Attributes are present during `start`/`move`/`over`/
- * `drop`/`cancel` handlers and restored before the `finish` event (plugins
- * subscribe before consumer handlers).
+ * Source values are `dragging`, then `dropping` during drop delivery or
+ * `canceling` during cancel delivery. Target elements carry `over` while
+ * resolved. Attributes are present during `start`/`move`/`over`/`drop`/
+ * `cancel` handlers and restored before `finish` (plugins subscribe before
+ * consumer handlers).
  */
 export function dragState(options: DragStateOptions = {}): DragStatePlugin {
   return <Data, Plat extends AnyPlatform>(

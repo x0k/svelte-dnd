@@ -12,9 +12,8 @@ import { asRuntime } from './model.js';
 import type { AnyPlatform, PlatformElement, Unsubscribe } from './platform.js';
 
 /**
- * Per-context handle attachments. They are optional sensor metadata, not
- * part of entity or operation state, so they live in their own store
- * instance owned by the context rather than in a module-level registry.
+ * Per-context handle attachments. Handles are optional sensor metadata, not
+ * entity or operation state, so each context owns its own store.
  */
 export class HandleStore<Data, Plat extends AnyPlatform> {
   private readonly handles = new SvelteMap<
@@ -85,9 +84,9 @@ export class HandleStore<Data, Plat extends AnyPlatform> {
 
 /**
  * Binds a handle element (apply to several elements for several handles).
- * A node allows one handle attachment. While any handle is present,
- * `pointerSensor` only starts drags from pointerdowns inside one. Handles
- * may live inside or outside the draggable's subtree; attaching/detaching
+ * Each node allows one handle attachment. While any handle is present,
+ * `pointerSensor` starts drags only from pointerdowns inside one. Handles may
+ * live inside or outside the draggable's subtree; attaching or detaching
  * notifies sensors so they can rebind. Handle state is keyed by draggable id
  * and survives descriptor replacement.
  */

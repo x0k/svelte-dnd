@@ -1,7 +1,7 @@
-// Targeting built on the context platform's `rectOf`. Pass `resolveTarget`
-// as the explicit context option (`createDnd({ resolveTarget })`);
-// `collisions()` exposes the full ranked list and both share
-// `scoreDroppable()` so eligibility and detector scoring agree.
+// Targeting built on the platform's `rectOf`. Pass `resolveTarget` as a
+// context option (`createDnd({ resolveTarget })`). `collisions()` exposes the
+// full ranked list; both share `scoreDroppable()` so eligibility and scoring
+// agree.
 
 import type { CollisionInput } from '../helpers/collision.js';
 import type { Dnd } from './dnd.js';
@@ -17,10 +17,9 @@ import type { AnyPlatform } from './platform.js';
 import type { DndRuntime } from './runtime.js';
 
 /**
- * Eligibility + detector score for one droppable (`null` = ineligible
- * or miss). The input's `point`/`shape` describe the live drag geometry.
- * Eligibility is delegated to the entity store so `accepts()` and targeting
- * always agree.
+ * Detector score for one droppable (`null` when ineligible or missed).
+ * `input.point` and `input.shape` describe the live drag geometry.
+ * Eligibility comes from the entity store so `accepts()` and targeting agree.
  */
 function scoreDroppable<Data, Plat extends AnyPlatform>(
   state: DndRuntime<Data, Plat>,
@@ -49,11 +48,11 @@ function scoreDroppable<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * The default targeting strategy: the highest-priority eligible droppable
- * with the lowest detector score. Pass it as `createDnd({ resolveTarget })`,
- * or pass a different function to customize. Measurement uses the
- * context platform's `rectOf`; to target with different geometry, patch
- * `rectOf` on the platform or measure inside a droppable's `detect`.
+ * Default targeting strategy: the highest-priority eligible droppable with
+ * the lowest detector score. Pass it as `createDnd({ resolveTarget })`, or a
+ * custom function to replace it. It measures with the platform's `rectOf`; to
+ * use different geometry, patch `rectOf` or measure inside a droppable's
+ * `detect`.
  */
 export function resolveTarget<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -97,9 +96,9 @@ export function resolveTarget<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Every eligible droppable scored by the default detector pipeline, ranked
- * by priority (higher first), then score (lower first), ties in
- * registration order. Independent of any custom `resolveTarget`.
+ * Every eligible droppable scored by the default detectors, ranked by
+ * priority (higher first), then score (lower first), with ties in registration
+ * order. Unaffected by any custom `resolveTarget`.
  */
 export function collisions<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,

@@ -12,7 +12,7 @@
 //   });
 //
 // The keyboard announcement strategy is platform-agnostic; this helper
-// implements the `CreateAnnouncer` contract with a DOM polite live region.
+// implements `CreateAnnouncer` with a DOM polite live region.
 
 import type { Announcer, CreateAnnouncer } from '../../core/index.js';
 

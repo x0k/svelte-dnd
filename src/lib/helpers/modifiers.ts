@@ -3,10 +3,10 @@ import { DEV } from 'esm-env';
 import type { Point, RectLike, Shape } from './collision.js';
 
 /**
- * Rewrites a move point before it is stored and collision-tested.
- * Modifiers run in order: context-level (`createDnd({ platform, modifiers })`) first,
- * then the source draggable's own. `initial` is the activation point and
- * `shape` is the dragged shape's activation rect (updated by `updateShape`).
+ * Rewrites a move point before it is stored and collision-tested. Modifiers
+ * run in order: context-level (`createDnd({ platform, modifiers })`) first,
+ * then the source draggable's own. `initial` is the activation point; `shape`
+ * is the dragged shape's activation rect (updated by `updateShape`).
  */
 export type DragModifier = (
   point: Point,
@@ -16,8 +16,8 @@ export type DragModifier = (
 
 /**
  * Locks movement to one axis through the activation point. Pass via
- * `createDnd({ platform, modifiers: [restrictToAxis('x')] })` for a whole context,
- * or per draggable via its `modifiers` option.
+ * `createDnd({ platform, modifiers: [restrictToAxis('x')] })` for the whole
+ * context, or per draggable via its `modifiers` option.
  */
 export function restrictToAxis(axis: 'x' | 'y'): DragModifier {
   return axis === 'x'
@@ -34,12 +34,11 @@ export function snapToGrid(size: number): DragModifier {
 }
 
 /**
- * Keeps the dragged shape inside `bounds` while following the pointer: the
- * shape's edges stop `gap / 2` inside the bounds (matching the spacing
- * between items), and the pointer keeps its activation offset within the
- * shape. Both axes are clamped. `bounds` is read on every move so it can
- * follow scrolling/resizing; return `undefined` to leave the point
- * unchanged.
+ * Keeps the dragged shape inside `bounds` while following the pointer. The
+ * shape's edges stop `gap / 2` inside the bounds, and the pointer keeps its
+ * activation offset within the shape. Both axes are clamped. `bounds` is read
+ * on every move so it can follow scrolling or resizing; return `undefined` to
+ * leave the point unchanged.
  */
 export function restrictToBounds(
   bounds: () => RectLike | undefined,

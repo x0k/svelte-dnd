@@ -32,10 +32,9 @@ export type SortableKeyboardPlugin = <Data, Plat extends AnyPlatform>(
 ) => Unsubscribe;
 
 /**
- * Item-index keyboard navigation recipe created by
- * `sortableKeyboard(config, ...configs)`. Install `plugin` in the context
- * (before `keyboardSensor()`) and pass `navigation` to the sensor. Pass
- * several configs when multiple sortables share one context.
+ * Item-index keyboard navigation created by `sortableKeyboard(...)`. Install
+ * `plugin` on the context before `keyboardSensor()`, and pass `navigation`
+ * to the sensor. Pass several configs when multiple sortables share a context.
  */
 export interface SortableKeyboard {
   /** Plugin initializing the recipe for a context. */
@@ -64,14 +63,13 @@ function createKeyboardRecipe(config: SortableConfig): KeyboardRecipe {
 }
 
 /**
- * Index-based keyboard navigation for sortable lists. Pass the same
- * `sortableConfig()` objects as the sortable presets, install
- * `keyboard.plugin` in the context plugins before
- * `keyboardSensor({ navigation: keyboard.navigation })`. Along-axis arrows
- * reorder within a list, cross-axis arrows move between lists, and
- * Home/End jump to the ends. Keyboard moves update lists immediately.
- * Several configs can share one recipe when their sortables share a
- * context; each draggable uses the first config whose lists contain it.
+ * Keyboard navigation by item index for sortable lists. Pass the same
+ * `sortableConfig()` objects as the presets, install `keyboard.plugin`
+ * before `keyboardSensor()`, and pass `keyboard.navigation` to the sensor.
+ * Arrow keys along the axis reorder within a list; cross-axis arrows move
+ * between lists; Home/End jump to the ends. Moves update lists immediately.
+ * Several configs can share one recipe when their sortables share a context;
+ * each draggable uses the first config containing it.
  */
 export function sortableKeyboard(
   config: SortableConfig,
@@ -255,8 +253,8 @@ function createNavigation<Data, Plat extends AnyPlatform>(
     const target: SortableTarget<unknown, string> = {
       listId: targetListId,
       index,
-      // Cross-list moves clamp index to the list length; expose the item at
-      // or before that slot (the last item when appending) so item-based
+      // Cross-list moves clamp to the list length. Expose the item at or
+      // before that slot (the last item when appending), so item-based
       // behaviors such as swap still have a destination item.
       ...(targetItem !== undefined ? { item: targetItem, key: targetKey } : {}),
     };

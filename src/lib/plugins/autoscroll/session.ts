@@ -2,11 +2,10 @@ import type { Point } from '../../helpers/collision.js';
 import type { ScrollDirection } from './edge.js';
 
 /**
- * Per-operation autoscroll state: the last applied scroll direction per
- * container/axis (for oversized-element reversal guards) and the last
- * explicit move direction (for oversized bounds spanning both edge zones).
- * Kept outside the plugin loop and keyed by operation so a reuse of the same
- * pointer id never inherits history from a finished drag.
+ * Autoscroll state for one operation: the last applied direction per
+ * container and axis (for oversized-element reversal guards), plus the last
+ * explicit move direction (for bounds spanning both edge zones). Keyed by
+ * operation so a reused pointer id inherits no history.
  */
 export class ScrollSession<Container> {
   readonly #directions = new Map<Container, ScrollDirection>();

@@ -48,8 +48,9 @@ export interface Rect extends RectLike {
 }
 
 /**
- * Small or regular targets where the pointer position should decide.
- * @score `0` if the pointer is inside the rect, else `null`. This is the default.
+ * Small or regular targets where the pointer position should decide. This is
+ * the default detector.
+ * @score `0` when the pointer is inside the rect, otherwise `null`.
  */
 export const rectContains: CollisionDetector = ({ point, rect }) => {
   if (
@@ -65,7 +66,8 @@ export const rectContains: CollisionDetector = ({ point, rect }) => {
 
 /**
  * Large draggables where a pointer-only test feels too jumpy.
- * @score Negative overlap area between the dragged shape and the rect, or `null` when they do not overlap
+ * @score Negative overlap area between the dragged shape and the rect, or
+ * `null` without overlap.
  */
 export const rectIntersection: CollisionDetector = ({ shape, rect }) => {
   const width =
@@ -84,7 +86,9 @@ export const rectIntersection: CollisionDetector = ({ shape, rect }) => {
  * Thin or real-element targets, such as drop indicators or gaps, where the
  * pointer can sit just outside while the dragged shape still overlaps them.
  * Pointer hits always beat shape-only hits.
- * @score Pointer hits rank negative (closer to the centre first); otherwise overlap ratio weighted by centre proximity ranks non-negative, or `null` when neither hits
+ * @score Negative for pointer hits (closer to the centre first), otherwise
+ * overlap ratio weighted by centre proximity (non-negative), or `null` when
+ * neither hits.
  */
 export const pointerOrIntersection: CollisionDetector = ({
   point,
@@ -120,7 +124,7 @@ export const pointerOrIntersection: CollisionDetector = ({
 
 /**
  * Targets that should always be reachable, such as a limited set of zones.
- * @score Distance from the pointer to the rect centre; never returns `null`
+ * @score Distance from the pointer to the rect centre; never `null`.
  */
 export const closestCenter: CollisionDetector = ({ point, rect }) => {
   const dx = point.x - (rect.left + rect.width / 2);

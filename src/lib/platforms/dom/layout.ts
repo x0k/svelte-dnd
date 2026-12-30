@@ -1,6 +1,6 @@
-// Optional DOM layout-box measurement (transform-free, scroll- and
-// clip-aware). Isolated from `platforms/dom/core` so apps and the sortable
-// preset opt in to its CSS-layout emulation explicitly:
+// Optional DOM layout-box measurement (transform-free, scroll- and clip-aware).
+// Kept separate from `platforms/dom/core` so apps and the sortable preset opt
+// in explicitly:
 //
 //   import { layoutRectOf } from '@x0k/svelte-dnd/platforms/dom/layout';
 //
@@ -104,20 +104,20 @@ function layoutBoxOf(el: Element): DOMRect {
 
 /**
  * Viewport rect of an element's layout box, ignoring CSS transforms and
- * clipped by clipping ancestors (`overflow` other than `visible`, from their
- * padding boxes). `getBoundingClientRect` includes in-flight FLIP/transition
- * transforms, where overlapping visual rects and phantom gaps resolve hit
- * tests to the wrong element; the layout slot is what the pointer is
- * logically over.
+ * clipped by clipping ancestors (`overflow` other than `visible`, clipped to
+ * their padding boxes). `getBoundingClientRect` includes in-flight
+ * FLIP/transition transforms, where overlapping visual rects and phantom gaps
+ * can resolve hit tests to the wrong element; hit tests should use the layout
+ * slot instead.
  *
- * Walks the transform-free `offset*` chain over offset parents (adding
- * parent borders), translates positioned bodies by their own rect, and
- * subtracts scrolling ancestors. Fixed elements ignore ancestor scrolling
- * and overflow unless a containing block (transform, filter, contain,
- * will-change, …) establishes one; absolutely positioned elements are
- * clipped only from their containing block outward. Fully clipped boxes
- * collapse to zero size. Containing-block styles on unpositioned root/body
- * are not modeled, and the viewport itself is not a clipping box.
+ * Walks the transform-free `offset*` chain over offset parents (adding parent
+ * borders), translates positioned bodies by their own rect, and subtracts
+ * scrolling ancestors. Fixed elements ignore ancestor scrolling and overflow
+ * unless a containing block (transform, filter, contain, will-change, etc.)
+ * establishes one; absolutely positioned elements are clipped only from their
+ * containing block outward. Fully clipped boxes collapse to zero size.
+ * Containing-block styles on unpositioned root/body are not modeled, and the
+ * viewport itself is not a clipping box.
  */
 export function layoutRectOf(el: Element): DOMRect {
   const rect = layoutBoxOf(el);

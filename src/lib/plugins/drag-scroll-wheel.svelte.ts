@@ -38,9 +38,9 @@ export type DragScrollWheelPlugin = <Data, Plat extends AnyPlatform>(
 ) => Unsubscribe;
 
 /**
- * Drag scroll wheel forwarding: while a drag is active, forwards wheel deltas
+ * Drag scroll wheel forwarding. While a drag is active, forwards wheel deltas
  * over a covering dragged element to the scrollable container below. Pinch
- * zoom and unrelated wheel events are left to the browser.
+ * zoom and unrelated wheel events go to the browser.
  *
  * Scroll-event retargeting is the separate `dragScroll` plugin.
  */

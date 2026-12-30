@@ -4,7 +4,7 @@
 
 # Patterns
 
-Practical ways to wire the core into Svelte components.
+Practical ways to connect the core to Svelte components.
 
 ## Per-item components
 
@@ -54,8 +54,8 @@ readers stay live, so row state can change without recreating descriptors.
 
 ## Subscriptions in Svelte
 
-Subscriptions are plain functions that return an unsubscribe function. Use
-them inline as an attachment, or scope them with `$effect`:
+Subscriptions return an unsubscribe function. Use one as an attachment, or
+manage it with `$effect`:
 
 ```svelte
 <script lang="ts">
@@ -99,9 +99,11 @@ drag-only sources.
 
 ## Drop recipes
 
-**Type-filtered drops.** Write `accepts` as a type guard. The narrowed payload
-type flows into `onDrop` without extra type arguments. `Draggable` is generic
-over payload, context payload, and platform:
+### Type-filtered drops
+
+Write `accepts` as a type guard. The narrowed payload type flows into `onDrop`
+without extra type arguments. `Draggable` is generic over payload, context
+payload, and platform:
 
 ```ts
 import {
@@ -151,30 +153,34 @@ const cardZone = createDroppable(dnd, {
 Use `accepts(droppable, draggable)` when you need the same eligibility check
 for UI state, such as showing a "ready to drop" hint.
 
-**Segmented targets.** For edge-aware insertion, compute the segment in
-`onEnter` or `onMove` from `positionOf(op).current` and `elementOf(target)`,
-store it keyed by `op`, and reuse it in `onDrop`. Target `onMove` also runs
-on the entering move after `onEnter`, so the stored segment is current.
+### Segmented targets
 
-**Thin drop indicators.** Many small droppables between list items work with
-the default `rectContains`. When the indicator is a thin real element and the
-dragged shape can overlap it while the pointer sits just outside, use
-`pointerOrIntersection` from `@x0k/svelte-dnd/lib/collision` so pointer hits
-still win and shape overlap provides a fallback. Decide the insertion index in
-`onDrop`.
+For edge-aware insertion, compute the segment in `onEnter` or `onMove` from
+`positionOf(op).current` and `elementOf(target)`, store it keyed by `op`, and
+reuse it in `onDrop`. Target `onMove` also runs on the entering move after
+`onEnter`, so the stored segment is current.
 
-**Drop-time geometry.** `onBeforeDrop` and `onDrop` run before Svelte flushes
-pending updates. State changed in `onBeforeDrop` is visible to `onDrop`, but
-DOM measurements still see the old layout; measure in `onEnter`/`onMove`, or
-call `flushSync()` from `svelte` before measuring. See
-[API reference]({resolve('/api')}) for hook order.
+### Thin drop indicators
+
+Many small droppables between list items work with the default
+`rectContains`. If the indicator is a thin real element and the dragged shape
+can overlap it while the pointer sits just outside, use `pointerOrIntersection`
+from `@x0k/svelte-dnd/lib/collision`. Pointer hits still win, and shape overlap
+provides a fallback. Decide the insertion index in `onDrop`.
+
+### Drop-time geometry
+
+`onBeforeDrop` and `onDrop` run before Svelte flushes pending updates. State
+changed in `onBeforeDrop` is visible to `onDrop`, but DOM measurements still
+see the old layout. Measure in `onEnter` or `onMove`, or call `flushSync()` from
+`svelte` before measuring. See [API reference]({resolve('/api')}) for hook
+order.
 
 ## Sortable bounds and fallbacks
 
 Clamp a dragged item inside a board, keep a preview when the pointer leaves
-the list, and remove it when released outside. With both recipes, drop-out
-wins outside list bounds, a real target hit wins over both, and Escape still
-restores the item.
+the list, and remove it when released outside. Drop-out wins outside list
+bounds, a real target hit wins over both, and Escape still restores the item.
 
 ```ts
 import { createDnd, itemType, resolveTarget } from '@x0k/svelte-dnd';
@@ -219,6 +225,11 @@ const dnd = createDnd({
 const sortable = createSortableList(dnd, listConfig);
 ```
 
+`restrictToBounds` keeps the drag inside the board, `stickyTargets` keeps the
+last target and preview when the pointer leaves the list, and
+`removeOnDropOut` treats a release outside every list as a removal. Pass the
+same `listConfig` to all three recipes and the sortable.
+
 ## CSS drag state
 
 Use `dragState()` when you want attribute selectors for drag styling instead
@@ -249,14 +260,14 @@ const dnd = createDnd({
 }
 ```
 
-Attribute and value names are configurable; see
+Attribute and value names are configurable. See
 [Plugins and modifiers]({resolve('/plugins')}) for options and restoration
 rules.
 
 ## Good to know
 
-- Escape cancels active pointer drags and the active keyboard drag. The
-  pointer sensor's `contextmenu` handler cancels active pointer gestures only;
-  keyboard drags are unaffected by `contextmenu`.
+- Escape cancels active pointer drags and the active keyboard drag. The pointer
+  sensor's `contextmenu` handler cancels active pointer gestures only; keyboard
+  drags are unaffected by `contextmenu`.
 - Operations are keyed by `PointerId`. Starting a drag for a pointer or source
   that is already active cancels the previous operation.

@@ -22,11 +22,10 @@ export type SortableKeyResolver<Item, ListId extends string> = (
 ) => string;
 
 /**
- * Minimal read-only map of list state: list id -> items. A `Map`,
- * `ReadonlyMap`, or any custom store exposing `get()` and `keys()` satisfies
- * it; only those two methods are read. `ListId` is the key type, inferred from
- * the map and carried into move positions. Use `asListsMap()` to adapt
- * record-shaped state.
+ * Minimal read-only map of list state (`listId -> items`): anything with
+ * `get()` and `keys()`, such as a `Map` or `ReadonlyMap`. Only those two
+ * methods are read. `ListId` is inferred from the map and carried into move
+ * positions. Use `asListsMap()` to adapt record-shaped state.
  */
 export interface SortableListsMap<Item, ListId extends string> {
   get(listId: ListId): SortableItems<Item> | undefined;

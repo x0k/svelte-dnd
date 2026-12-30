@@ -4,12 +4,12 @@
 
 # Sortable preset
 
-`@x0k/svelte-dnd/sortable` reorders items in one list or moves them between
-several lists. It is a factory, not a plugin: create one per list setup and
-attach the descriptors it returns for each item.
+`@x0k/svelte-dnd/sortable` reorders items within one list or moves them
+between lists. It is not a plugin: create a sortable from a config, then attach
+the descriptors it returns for each item.
 
-Sortable presets require `layoutRectOf` on the context platform. For DOM apps,
-it is exported from `@x0k/svelte-dnd/platforms/dom/layout`; see
+Sortables require `layoutRectOf` on the context platform. For DOM apps, import
+it from `@x0k/svelte-dnd/platforms/dom/layout`; see
 [Platform]({resolve('/platform')}).
 
 ## Single list
@@ -56,45 +56,44 @@ const sortable = createSortableList(dnd, listConfig);
 
 `sortable.item(item)` returns fresh `{ draggable, droppable }` descriptors.
 Rebinding them replaces the item's registrations, so repeated renders pick up
-fresh options without a manual disposal step.
+new options without manual disposal.
 
 `moveBehavior()` turns raw events into individual `{ item, from, to }` moves.
 `from` and `to` are `{ listId, index }` positions; in single-list mode
-`listId` is `''`. `to.index` is the item's index after removal from its
-source list, and `to` is omitted when it is removed (such as drop-out). `from`
-is omitted when a foreign payload is dropped onto the sortable: `item` is the
-dropped payload and `to` is its resolved insertion position. Foreign payloads
-emit behavior events only on release, though `sortable.edge(item)` still
-tracks their hovered insertion edge. Update your state in the callback; the
-preset re-reads `items()` / `lists()` before every move.
+`listId` is `''`. `to.index` is the item's index after removing it from its
+source list, and `to` is omitted when the item is removed (for example by
+drop-out). `from` is omitted for a foreign payload: `item` is the dropped
+payload and `to` is its resolved insertion position. Foreign payloads emit
+behavior events only on release, though `sortable.edge(item)` still tracks
+their hovered insertion edge. Update your state in the callback; the preset
+re-reads `items()` / `lists()` before every move.
 
 Pointer reordering is live by default and uses item midpoints. Items are
 measured from layout boxes clipped to overflow ancestors, so scrolled-away
 items are not targets. Dropping over an item's first or second half inserts
-before or after it. Releasing just past an item or list edge—within half the
-dragged item's length and aligned on the cross axis—still targets the nearest
-end; releasing farther away or outside the cross axis has no target and
+before or after it. Releasing just past an item or list edge, within half the
+dragged item's length and aligned on the cross axis, still targets the nearest
+end. Releasing farther away or outside the cross axis has no target and
 cancels. Scroll or layout changes under a stationary pointer keep the live
 preview across targetless gaps until the pointer moves or another target is
 hit.
 
-Live moves across lists destroy and recreate the dragged item's node. On
-touch devices the browser cancels the native pointer stream when that
-happens, so add `createTouchInput()` from
-`@x0k/svelte-dnd/platforms/dom/touch` to keep the gesture alive; see
-[Platform]({resolve('/platform')}).
+Live moves across lists destroy and recreate the dragged item's node. On touch
+devices, the browser cancels the native pointer stream when that happens. Add
+`createTouchInput()` from `@x0k/svelte-dnd/platforms/dom/touch` to keep the
+gesture alive; see [Platform]({resolve('/platform')}).
 
 ### Insertion gaps
 
 When you render spacing or indicator elements between items, make them
 explicit drop targets with `sortable.gap(listId, index)`. `index` is the
 insertion slot in the currently rendered list (`0..items.length`); the preset
-normalizes it to the post-removal index like any other target. Gaps
-supplement the list container, take priority inside their own element, and
-carry no hovered `item`, so `swapBehavior()` ignores them.
+normalizes it to the post-removal index like any other target. Gaps supplement
+the list container and take priority inside their own element. They carry no
+hovered `item`, so `swapBehavior()` ignores them.
 
-Because a gap is a regular droppable, `isOver(gap)` can style the indicator
-directly without mirroring event targets into component state:
+A gap is a regular droppable, so `isOver(gap)` can style the indicator directly
+without copying event targets into component state:
 
 ```svelte
 {#each items as item, index (item.id)}
@@ -116,9 +115,9 @@ The list still handles its remaining empty space and edges by geometry.
 
 For an inline before/after indicator on the hovered item itself,
 `sortable.edge(item)` returns the reactive edge (`'before' | 'after'`) while a
-pointer drag—including an accepted foreign payload—targets that item and
-`undefined` otherwise. It updates as the pointer crosses the item's midpoint
-and clears on drop, cancel, or leaving:
+pointer drag, including an accepted foreign payload, targets that item. It
+returns `undefined` otherwise. It updates as the pointer crosses the item's
+midpoint and clears on drop, cancel, or leave:
 
 ```svelte
 {#each items as item (item.id)}
@@ -137,51 +136,52 @@ and clears on drop, cancel, or leaving:
 
 Create one config with `sortableConfig()` and pass that same object to the
 sortable preset and every recipe. List state and shared options such as `axis`
-then have one source of truth instead of being repeated per factory.
+then have one source of truth.
 
 <!-- gen:options SortableSingleOptions, SortableMultiOptions, SortableCommonOptions, SortableKeyboardOptions -->
 
 ### Behaviors and raw events
 
-The preset only resolves geometry and emits raw `SortableEvent` values to
-`onEvent`. A behavior is any `(event, context) => void` function: pass one
-directly or use a recipe such as `moveBehavior()` or `swapBehavior()`.
+The preset resolves geometry and emits raw `SortableEvent` values to `onEvent`.
+A behavior is any `(event, context) => void` function. Pass one directly or use
+a recipe such as `moveBehavior()` or `swapBehavior()`.
 
 Each event carries `dragId`, `phase` (`'start' | 'over' | 'drop' | 'cancel'`),
 `operation` (`'pointer' | 'keyboard'`), and `source`:
 
-- A **list source** `{ kind: 'list', key, item, position, origin }` describes a
-  payload from one of the configured lists. `key` is its stable string
-  identity, `position` is its current location, and `origin` its location at
-  drag start.
-- A **foreign source** `{ kind: 'foreign', item }` describes a payload dropped
-  in from outside the configured lists.
+- A **list source** `{ kind: 'list', key, item, position, origin }` is a payload
+  from one of the configured lists. `key` is its stable string identity,
+  `position` is its current location, and `origin` is its location at drag
+  start.
+- A **foreign source** `{ kind: 'foreign', item }` is a payload dropped in from
+  outside the configured lists.
 
-`target` is present when a hit was resolved:
-`{ listId, index, item?, key?, edge? }`. `index` is already the insertion index
-after removing the dragged item from its source list, so move handlers can
-apply it directly. `item` is the hovered item for pointer item hits, and the
-item at or before the target slot for keyboard steps—clamped to the last item
-when a cross-list step lands past a shorter list. `key` is that item's stable
-string identity and is present whenever `item` is. Both are omitted for
-pointer list/gap hits and keyboard targets in an empty list. `edge` is
-`'before' | 'after'` for pointer item hits, matching which half of the hovered
-item the preset resolved; it is omitted for list, gap, and keyboard targets.
-Swap handlers use `item`; move handlers only need `listId` and `index`;
-insertion indicators can use `item` and `edge`.
+When a hit is resolved, `target` is `{ listId, index, item?, key?, edge? }`:
 
-`target` is omitted on `start`, `cancel`, on `over` when no target is hit, on
-pointer drop-out removals, and on keyboard `drop` (keyboard steps apply
-through `over`). `context` exposes `readLists()` and `keyOf()`.
+- `index` is the insertion index after removing the dragged item from its
+  source list, so move handlers can apply it directly.
+- `item` is the hovered item for pointer item hits, or the item at or before
+  the target slot for keyboard steps. Keyboard targets clamp to the last item
+  when a cross-list step lands past a shorter list. `key` is that item's stable
+  string identity. Both are omitted for pointer list/gap hits and keyboard
+  targets in an empty list.
+- `edge` is `'before' | 'after'` for pointer item hits, matching the half of
+  the hovered item that was resolved. It is omitted for list, gap, and keyboard
+  targets. Swap handlers use `item`; move handlers only need `listId` and
+  `index`; insertion indicators can use `item` and `edge`.
 
-`moveBehavior({ onMove })` translates events into sequential remove/insert
-moves: live pointer previews, keyboard steps, foreign inserts, targetless
-drop-out removals, and cancel/restores. Pass `live: false` to defer pointer
-previews until drop. `swapBehavior({ onSwap })` swaps the dragged item with
-the hovered item once on pointer drop; hovering does not preview or mutate,
-and dropping on list/gap space does not swap. Keyboard steps swap immediately
-(with targets clamped to a non-empty shorter list's last item), and canceling
-a keyboard drag replays earlier steps in reverse:
+`target` is omitted on `start`, `cancel`, on `over` without a target, on
+pointer drop-out removals, and on keyboard `drop` (keyboard steps apply through
+`over`). `context` exposes `readLists()` and `keyOf()`.
+
+`moveBehavior({ onMove })` turns events into sequential remove/insert moves
+for live pointer previews, keyboard steps, foreign inserts, targetless drop-out
+removals, and cancel/restores. Pass `live: false` to defer pointer previews
+until drop. `swapBehavior({ onSwap })` swaps the dragged item with the hovered
+item once on pointer drop. Hovering does not preview or mutate, and dropping on
+list/gap space does not swap. Keyboard steps swap immediately, with targets
+clamped to a non-empty shorter list's last item. Canceling a keyboard drag
+replays earlier steps in reverse:
 
 ```ts
 import { swapBehavior, sortableConfig } from '@x0k/svelte-dnd/sortable';
@@ -199,9 +199,9 @@ const listConfig = sortableConfig({
 });
 ```
 
-For custom interactions—removals, custom drops, nested lists, or extra
-bookkeeping—pass a raw handler directly and update state from the event
-lifecycle. Multiple behaviors can be composed by calling them in order:
+For custom interactions such as removals, custom drops, nested lists, or extra
+bookkeeping, pass a raw handler and update state from the event lifecycle.
+Compose multiple behaviors by calling them in order:
 
 ```ts
 const move = moveBehavior({ onMove: applyMove });
@@ -255,27 +255,25 @@ const dnd = createDnd({
 const sortable = createSortableList(dnd, listConfig);
 ```
 
-- **`stickyTargets(config)`** returns `{ resolveTarget }`. The wrapper keeps
-  the last sortable target and live preview when the pointer leaves every
-  target; releasing there drops at the last target. With a non-live behavior
+- **`stickyTargets(config)`** returns `{ resolveTarget }`. The wrapper keeps the
+  last sortable target and live preview when the pointer leaves every target.
+  Releasing there drops at the last target. With a non-live behavior
   (`moveBehavior({ live: false })`), the drop uses the last hovered point.
-  Retention clears if the target becomes
-  disabled, detaches, is replaced, disappears from the lists, or rejects the
-  drag.
-- **`removeOnDropOut(config)`** returns `{ resolveTarget }`. The resolver
-  targets the source item when a non-canceled release lands outside every
-  list's measured bounds and the wrapped resolver returns no target. The
-  preset reports that fallback as a targetless raw `drop`, which
-  `moveBehavior()` turns into a removal (`to` is omitted). Explicit cancel
-  still restores the item. The source item's droppable must be attached.
-  While over the drop-out fallback, a live preview reverts to the origin
-  until a real target is hit again.
+  Retention clears if the target becomes disabled, detaches, is replaced,
+  disappears from the lists, or rejects the drag.
+- **`removeOnDropOut(config)`** returns `{ resolveTarget }`. It targets the
+  source item when a non-canceled release lands outside every list's measured
+  bounds and the wrapped resolver returns no target. The preset reports that
+  fallback as a targetless raw `drop`, which `moveBehavior()` turns into a
+  removal (`to` is omitted). Explicit cancel still restores the item. The
+  source item's droppable must be attached. While over the drop-out fallback,
+  a live preview reverts to the origin until a real target is hit again.
 
 A wrapped resolver's target always wins. Wrap `removeOnDropOut` closest to the
-base resolver and `stickyTargets` outside it so drop-out beats sticky
+base resolver and `stickyTargets` outside it, so drop-out beats sticky
 retention while real targets beat both. Neither applies to keyboard drags.
 
-Both recipes take the same `sortableConfig()` as the sortable preset so
+Both recipes take the same `sortableConfig()` as the sortable preset, so
 removed items and lists invalidate retention checks. `removeOnDropOut`
 measures each list from its `sortable.list(listId)` container when attached,
 or from the union of its item rects otherwise.
@@ -284,28 +282,30 @@ or from the union of its item rects otherwise.
 
 `sortable.item(item, options)` accepts lazy readers for item state:
 
-- `locked: () => boolean` prevents dragging the item but keeps it a valid
-  drop target.
+- `locked: () => boolean` prevents dragging the item but keeps it a valid drop
+  target.
 - `disabled: () => boolean` prevents both dragging and receiving drops.
 
-Both are evaluated whenever eligibility is checked, so changing state takes
-effect without recreating descriptors. The preset does not add classes or
-ARIA attributes itself; use `isDisabled(entities.draggable)` and
+Both are evaluated whenever eligibility is checked, so state changes take
+effect without recreating descriptors. The preset does not add classes or ARIA
+attributes. Use `isDisabled(entities.draggable)` and
 `isDisabled(entities.droppable)` to style rows and set `aria-disabled`.
 
 ### External item keys
 
 Items are identified by a stable string key. By default that is `item.id`, so
-arrays of identified objects work with `sortable.item(item)`. When the keys are
-managed externally—such as a keyed array beside raw item values—pass a `key`
-resolver to `sortableConfig()`. The resolver receives `(item, index, listId)`
-and is required by the types when items do not carry a string `id`; it is
-disallowed for items with string `id`s, which always use `item.id`. In
-single-list mode `listId` is `''`. Use
-`sortable.itemAt(listId, index)` to register an item by its current position;
-single-list sortables use `''` for `listId`. The item and key are read from
-live state, so the resolver must return the key of the item currently at that
-index:
+arrays of identified objects work with `sortable.item(item)`. When keys are
+managed externally, such as a keyed array beside raw item values, pass a `key`
+resolver to `sortableConfig()`.
+
+The resolver receives `(item, index, listId)`. Types require it when items do
+not carry a string `id`, and disallow it for items with string ids, which
+always use `item.id`. In single-list mode `listId` is `''`.
+
+Use `sortable.itemAt(listId, index)` to register an item by its current
+position; single-list sortables use `''` for `listId`. The item and key are
+read from live state, so the resolver must return the key of the item currently
+at that index:
 
 ```ts
 const values = ['carp', 'trout', 'bream'];
@@ -343,16 +343,14 @@ const sortable = createSortableList(dnd, listConfig);
 {/each}
 ```
 
-`edgeAt(listId, index)` is the position-based counterpart of `edge(item)`;
-both positional methods always take `(listId, index)`, with `''` for the
-single list.
+`edgeAt(listId, index)` is the position-based counterpart of `edge(item)`.
+Both positional methods take `(listId, index)`, with `''` for the single list.
 
 ## Multiple lists
 
-Use `createSortableLists` instead of `createSortableList`. In addition to the
-shared item and gap methods, it adds `sortable.list(listId)`, a container
-droppable that covers the list's empty area and the space just past its
-items.
+Use `createSortableLists` instead of `createSortableList`. It adds the same
+item and gap methods, plus `sortable.list(listId)`, a container droppable that
+covers the list's empty area and the space just past its items.
 
 ```ts
 import {
@@ -383,21 +381,21 @@ const listDroppable = sortable.list('backlog');
 ```
 
 Attach `drop(listDroppable)` to each list container. The container droppable
-uses a higher priority than its items, so `isOver(listDroppable)` stays true
+has higher priority than its items, so `isOver(listDroppable)` stays true
 across the whole column while item midpoints still decide placement.
 
-List ids are inferred from the map keys (or record keys via `asListsMap()`),
-so move positions, `disabled()`, and `sortable.list()` accept only configured
+List ids are inferred from map keys (or record keys via `asListsMap()`), so
+move positions, `disabled()`, and `sortable.list()` accept only configured
 list ids.
 
-List state values accepted by `items()` and `lists().get()` are arrays or any
-read-only collection with `length` and `at(index)` (the `SortableItems` type).
-When items lack string `id`s, pass a `key` resolver to `sortableConfig()`;
-see [External item keys](#external-item-keys).
+List values in `items()` and `lists().get()` can be arrays or any read-only
+collection with `length` and `at(index)` (the `SortableItems` type). When items
+lack string ids, pass a `key` resolver; see
+[External item keys](#external-item-keys).
 
-`lists()` must return a map-like with `get()` and `keys()`, such as a `Map`,
-`ReadonlyMap`, or custom reactive store. For record-shaped state, including
-typed interfaces without a string index signature, wrap it with
+`lists()` must return a map-like object with `get()` and `keys()`, such as a
+`Map`, `ReadonlyMap`, or custom reactive store. For record-shaped state,
+including typed interfaces without a string index signature, wrap it with
 `asListsMap(lists)`:
 
 ```ts
@@ -433,17 +431,19 @@ const sortable = createSortableLists(dnd, listConfig);
 ```
 
 The adapter is a live view: lookups and iteration read the record when called,
-so in-place mutations are reflected automatically.
+so in-place mutations appear automatically.
 
 ## Several sortables in one context
 
-Sortable configurations can share one context, even when they are independent
-lists with the same list ids or item indexes; each config namespaces its list
-and gap targets internally. Give each config an `accepts` predicate when their
-items are different kinds, such as sortable cards inside sortable columns: it
-receives the dragged source's live payload and returns whether that source may
-target the config's items and lists. Type guards keep each predicate readable.
-Annotate the predicate parameter with the context payload type so it is checked
+Several sortable configs can share one context, even when they are independent
+lists with the same list ids or item indexes. Each config namespaces its list
+and gap targets internally.
+
+When configs hold different item kinds, such as sortable cards inside sortable
+columns, give each config an `accepts` predicate. It receives the dragged
+source's live payload and returns whether that source may target the config's
+items and lists. Type guards keep the predicate readable. Annotate the
+predicate parameter with the context payload type so TypeScript checks it
 against the payloads of the context the config is attached to.
 
 ```ts
@@ -499,8 +499,8 @@ const dnd = createDnd({
 ```
 
 Item ids must be unique across all sortables sharing a context. Without
-`accepts`, a config accepts every draggable, so overlapping sortables would
-compete for the same pointer position.
+`accepts`, a config accepts every draggable, so overlapping sortables compete
+for the same pointer position.
 
 ## Keyboard navigation
 
@@ -548,26 +548,25 @@ const sortable = createSortableList(dnd, listConfig);
 ```
 
 The sensor owns key handling. The recipe only handles items present in its
-configured lists; pass several configs to `sortableKeyboard()` when multiple
-sortables share a context, and each draggable uses the first config whose
-lists contain it. The trigger key (Space/Enter by default) picks up the
-focused item and drops it; Escape cancels and restores the original slot.
-Along-axis arrows move the item within its list, cross-axis arrows move it to
-the adjacent list at the clamped index, and Home/End jump to the first or
-last position.
+configured lists. When several sortables share a context, pass several configs
+to `sortableKeyboard()`; each draggable uses the first config whose lists
+contain it.
+
+The trigger key (Space/Enter by default) picks up the focused item and drops
+it. Escape cancels and restores the original slot. Along-axis arrows move the
+item within its list, cross-axis arrows move it to the adjacent list at the
+clamped index, and Home/End jump to the first or last position.
 
 Keyboard moves update the lists immediately as you press keys, even when
 `live` is `false`. Pass `roving: rovingFocus()` to give each list one roving
-tab stop, and
-`announce: keyboardAnnouncements({ createAnnouncer })` (with `createAnnouncer`
-from `@x0k/svelte-dnd/platforms/dom/announcer`) for screen-reader feedback; in
-multi-list mode, list labels come from the list container's `aria-label`,
-falling back to the list id. See
+tab stop, and `announce: keyboardAnnouncements({ createAnnouncer })` (with
+`createAnnouncer` from `@x0k/svelte-dnd/platforms/dom/announcer`) for
+screen-reader feedback. In multi-list mode, list labels come from the list
+container's `aria-label`, falling back to the list id. See
 [Plugins and modifiers]({resolve('/plugins')}) for the sensor options.
 
-Use the `disabled` option on `sortableConfig()` to disable keyboard pickup
-for selected lists. Dropping into a disabled list from another list still
-works.
+Use the `disabled` option on `sortableConfig()` to disable keyboard pickup for
+selected lists. Dropping into a disabled list from another list still works.
 
 ```ts
 const listConfig = sortableConfig({
@@ -591,16 +590,16 @@ const sortable = createSortableLists(dnd, listConfig);
 ```
 
 In single-list mode the list id passed to `disabled` is `''`. Without this
-recipe, sortable items can still use whatever navigation source the sensor
-was given, such as `pointerNavigation()`.
+recipe, sortable items can still use whatever navigation source the sensor was
+given, such as `pointerNavigation()`.
 
 ## Rules and assumptions
 
-- **Keyed, stable string keys.** Each item needs a stable string key: its
-  `id` by default, or the config's `key` resolver. Render keyed with that same
-  identity (`{#each items as item (item.id)}` or `{#each keys as key (key)}`)
-  and key each list in multi-list mode. Keys must be unique within the
-  sortable context and must not change mid-drag.
+- **Keyed, stable string keys.** Each item needs a stable string key: its `id`
+  by default, or the config's `key` resolver. Render keyed with that same
+  identity (`{#each items as item (item.id)}` or
+  `{#each keys as key (key)}`) and key each list in multi-list mode. Keys must
+  be unique within the sortable context and must not change mid-drag.
 - **One element per item.** Attach both `drag(entities.draggable)` and
   `drop(entities.droppable)` to the same element, rendered once per item.
 - **No `out:` transitions on sortable items.** Removed items must detach
@@ -631,10 +630,8 @@ scope or the context is destroyed:
 
 Sortable disposal unsubscribes its context listeners. Disposing the context
 does not dispose sortables that were not registered with `own` or disposed
-explicitly. Scope-aware `own` disposal is a temporary `$effect.pre` workaround,
-not a recommended long-term pattern; it can be used until Svelte links `using`
-declarations to component lifecycles
-([sveltejs/svelte#16192](https://github.com/sveltejs/svelte/pull/16192)).
+explicitly. See [Core concepts]({resolve('/concepts')}) for how `own` works and
+its Svelte lifecycle caveat.
 
 ## Without the preset
 

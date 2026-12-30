@@ -50,11 +50,10 @@ export interface AutoscrollControllerContext<Data, Plat extends AnyPlatform> {
 }
 
 /**
- * Stateful autoscroll loop. Responsibilities are split into explicit pieces:
- * `edge.ts` plans a frame's delta from geometry, `ScrollSession` owns one
- * operation's direction history, `ScrollTracker` accumulates subpixel
- * scroll remainders, `FrameClock` guards frame timing, and this controller
- * wires those to operation events and the frame loop.
+ * Stateful autoscroll loop. `edge.ts` plans frame deltas, `ScrollSession`
+ * tracks direction history per operation, `ScrollTracker` carries subpixel
+ * remainders, `FrameClock` guards frame timing, and this controller connects
+ * them to operation events and the frame loop.
  */
 export function createAutoscrollController<Data, Plat extends AnyPlatform>({
   dnd,
@@ -85,10 +84,9 @@ export function createAutoscrollController<Data, Plat extends AnyPlatform>({
   }
 
   /**
-   * Whether the operation point or the real source element's current layout
-   * bounds are measured. Source bounds use the element's transform-free
-   * `layoutRectOf`, ignoring in-flight FLIP/transition transforms, and fall
-   * back to the operation shape + delta when the source is detached.
+   * Measured bounds: the operation point, or for source-moving drags the
+   * source's transform-free `layoutRectOf` bounds. If the source is detached,
+   * falls back to the operation shape plus delta.
    */
   function boundsOf(op: Op): Rect {
     const platform = readPlatform();
@@ -116,11 +114,9 @@ export function createAutoscrollController<Data, Plat extends AnyPlatform>({
   }
 
   /**
-   * Scrollable ancestors of the element that represents the drag: the source
-   * element for source-moving drags, or the element under the operation
-   * point for point-moving drags. Falls back to the other when the primary
-   * has no scrollable ancestors (e.g. the point leaves every scroller or the
-   * source is detached).
+   * Scrollable ancestors of the drag's representative element: the source for
+   * source-moving drags, the element under the point for point-moving drags.
+   * Falls back to the other when the primary has no scrollable ancestors.
    */
   function scrollablesOf(op: Op): El[] {
     const platform = readPlatform();
@@ -307,10 +303,9 @@ export function createAutoscrollController<Data, Plat extends AnyPlatform>({
       resetDirections(op);
       session.recordMove(currentPointOf(op));
     }
-    // Source-moving moves update reactive state before the consumer's DOM
-    // commit lands: start the loop and let its first scheduled frame measure
-    // the committed layout instead of gating on the stale one. Point-moving
-    // moves are already current, so only start when they are near an edge.
+    // Source-moving updates arrive before the consumer's DOM commit. Start
+    // the loop and let its first frame measure committed layout. Point moves
+    // are already current, so start only when near an edge.
     if (!running && (op.driver === 'source' || isOperationNearEdge(op))) {
       ensureLoop();
     }

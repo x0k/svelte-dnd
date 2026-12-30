@@ -50,10 +50,9 @@ export interface GhostOptions {
   /**
    * Decides whether an operation gets a ghost clone. Defaults to `true` for
    * point-driven drags and `false` for source-moving drags
-   * (`op.driver === 'source'`), because navigation that moves the real
-   * element (such as `sortableKeyboard`) already shows the drag in place.
-   * Virtual-pointer navigation (`pointerNavigation`) uses the `'point'`
-   * driver and therefore gets a clone by default.
+   * (`op.driver === 'source'`), because navigation that moves the real element
+   * already shows the drag in place. `pointerNavigation` uses the `'point'`
+   * driver and gets a clone by default.
    */
   shouldGhost?: (op: GhostOperation) => boolean;
 }
@@ -63,13 +62,13 @@ function defaultShouldGhost(op: GhostOperation): boolean {
 }
 
 /**
- * Ghost feedback: clones the source on drag start, appends it to the platform
- * root, prepares it and measures its origin through the platform's
- * `prepareGhostClone` capability (e.g. `prepareGhostClone` from
- * `@x0k/svelte-dnd/platforms/dom/ghost`), moves it with the pointer via the
- * platform's `translateElement` capability (preserving grab offset), and
- * removes it on finish. The original is untouched — hide or fade it via
- * `isDragged` if desired.
+ * Ghost feedback plugin. On drag start it clones the source, appends it to
+ * the platform root, prepares it and measures its origin through
+ * `prepareGhostClone` (for example from
+ * `@x0k/svelte-dnd/platforms/dom/ghost`), then moves it with the pointer via
+ * `translateElement` while preserving the grab offset. The clone is removed
+ * on finish. The original element is untouched; hide or fade it with
+ * `isDragged` if needed.
  */
 export function ghost(options: GhostOptions = {}): GhostPlugin {
   return <Data, Plat extends AnyPlatform>(

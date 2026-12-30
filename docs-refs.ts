@@ -90,14 +90,26 @@ function normalizeDoc(text) {
   if (!text) {
     return '';
   }
-  return text
-    .replace(/\{@linkcode\s+([^}]+)\}/g, (_, target) => `\`${target.trim()}\``)
-    .replace(/\{@link\s+([^}|]+?)(?:\|([^}]+))?\}/g, (_, target, label) => {
-      const value = (label ?? target).trim();
-      return `\`${value}\``;
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    text
+      // Descriptions are rendered inside Markdown table cells, where fenced
+      // code blocks cannot work. Keep examples in the docs pages instead.
+      .replace(
+        /^[ \t]*```[^\n]*\r?\n[\s\S]*?^[ \t]*```[ \t]*(?:\r?\n|$)/gm,
+        ' '
+      )
+      .replace(/^[ \t]*```[^\n]*(?:\r?\n|$)/gm, '')
+      .replace(
+        /\{@linkcode\s+([^}]+)\}/g,
+        (_, target) => `\`${target.trim()}\``
+      )
+      .replace(/\{@link\s+([^}|]+?)(?:\|([^}]+))?\}/g, (_, target, label) => {
+        const value = (label ?? target).trim();
+        return `\`${value}\``;
+      })
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 function escapeCell(text) {

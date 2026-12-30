@@ -61,10 +61,10 @@ export type LayoutPlatform<Plat extends AnyPlatform> = Plat &
   Pick<PlatformCapabilities<PlatformElement<Plat>>, 'layoutRectOf'>;
 
 /**
- * Optional behavior for a sortable item, read lazily on every check so state
- * changes apply without recreating descriptors: `locked` prevents dragging
- * it while keeping it a valid drop target; `disabled` prevents dragging and
- * receiving drops (style or mark it `aria-disabled` yourself).
+ * Optional item behavior, read lazily on every check so state changes apply
+ * without recreating descriptors. `locked` prevents dragging while remaining
+ * a valid drop target; `disabled` prevents both dragging and receiving drops
+ * (style it or mark it `aria-disabled` yourself).
  */
 export interface SortableItemOptions {
   locked?: () => boolean;
@@ -83,11 +83,11 @@ export interface SortableList<
   Plat extends AnyPlatform,
 > {
   /**
-   * The draggable/droppable pair for an item — attach both in your
-   * template (`{@attach drag(entities.draggable)}`,
-   * `{@attach drop(entities.droppable)}`). Returns fresh descriptors on
-   * every call; reattaching replaces the item's registrations. Pass
-   * `options` for lazy locked/disabled behavior.
+   * Draggable/droppable pair for an item. Attach both in the template:
+   * `{@attach drag(entities.draggable)}` and
+   * `{@attach drop(entities.droppable)}`. Returns fresh descriptors on each
+   * call; reattaching replaces the item's registrations. Pass `options` for
+   * lazy `locked`/`disabled` behavior.
    */
   item(
     item: Item & Identified<string>,
@@ -105,26 +105,26 @@ export interface SortableList<
     options?: SortableItemOptions
   ): SortableItemEntities<Item, Data, Plat>;
   /**
-   * Explicit insertion-gap droppable before the item currently at `index`
-   * (`0..length`). Attach it to a spacer or indicator element between items;
-   * hovering it targets `{ listId, index }` (with the same post-removal
-   * normalization as item targets) and `isOver(gap)` reflects the hit.
-   * Gap droppables take priority over the list container inside their
-   * bounds and ignore `swapBehavior()` because they carry no hovered item.
+   * Insertion-gap droppable before the item at `index` (`0..length`). Attach
+   * it to a spacer or indicator between items. Hovering targets
+   * `{ listId, index }` (normalized like item targets after source removal),
+   * and `isOver(gap)` reflects the hit. Gaps take priority over the list
+   * container inside their bounds and ignore `swapBehavior()` because they
+   * have no hovered item.
    */
   gap(listId: ListId, index: number): Droppable<Item, Data, Plat>;
   /**
    * Reactive hover edge of an item while a pointer drag targets it, or
    * `undefined` otherwise. Updates when the pointer crosses the item's
-   * midpoint and clears when the pointer leaves, drops, or cancels.
+   * midpoint and clears on leave, drop, or cancel.
    */
   edge(item: Item & Identified<string>): SortableEdge | undefined;
   /** Position-based counterpart of `edge()` (see `itemAt()`). */
   edgeAt(listId: ListId, index: number): SortableEdge | undefined;
   /**
-   * Unsubscribes event reporting and origin tracking. Call **before**
-   * disposing the context (disposal first would fire cancellation events
-   * during teardown). `using sortable = createSortableList(...)` also works.
+   * Unsubscribes event reporting and origin tracking. Call before disposing
+   * the context; `using sortable = createSortableList(...)` does this
+   * automatically.
    */
   [Symbol.dispose](): void;
 }
@@ -144,26 +144,29 @@ export interface SortableLists<
 }
 
 /**
- * Sortable preset for a single list (use `createSortableLists` for
- * several). The preset only resolves raw hits and emits lifecycle events to
- * the configured behavior; reordering, swapping, and restoring are behavior
- * recipes (`moveBehavior()`, `swapBehavior()`) or custom `onEvent` handlers.
+ * Sortable preset for a single list (use `createSortableLists` for several).
+ * Resolves raw hits and emits lifecycle events to the configured behavior;
+ * reordering, swapping, and restoring come from recipes such as
+ * `moveBehavior()` and `swapBehavior()`, or a custom `onEvent` handler.
  *
- * Dropping over an item's first or second half reports a `before` or `after`
- * item target; just past either end (within half the dragged item's length)
- * reports the nearest end, while beyond that or outside the cross-axis range
- * there is no target. Geometry is measured on demand from layout boxes so
- * in-flight FLIP animations don't skew it.
+ * Item hits report a `before` or `after` target depending on which half is
+ * hovered. Within half the dragged item's length past either end, the nearest
+ * end is targeted; beyond that or outside the cross-axis range, there is no
+ * target. Geometry is measured on demand from layout boxes, so in-flight FLIP
+ * animations do not skew it.
  *
- * Items are identified by stable string keys: the config's `key` resolver
- * when provided, otherwise the item's `id`. `sortable.item(item)` creates the
- * pair from `item.id`, while `sortable.itemAt(...)` reads the key and item from
- * the live list at a position. Both resolve `data` lazily by key (a removed
- * item throws). The preset owns droppable ids
- * `sortable-item:<itemKey>` and scoped
- * `sortable-list:<scope>:<listId>` and
- * `sortable-gap:<index>:<scope>:<listId>` ids in the context. Each config
- * gets its own scope, so independent sortables can share one context.
+ * Items use stable string keys from the config's `key` resolver, or
+ * `item.id` by default. `item(item)` uses `item.id`; `itemAt(...)` reads the
+ * key and item from the live list. Both resolve `data` lazily by key, and a
+ * removed item throws.
+ *
+ * Owned droppable ids:
+ * - `sortable-item:<itemKey>`
+ * - `sortable-list:<scope>:<listId>`
+ * - `sortable-gap:<index>:<scope>:<listId>`
+ *
+ * Each config has its own scope, so independent sortables can share a
+ * context.
  */
 export function createSortableList<
   Item extends Data,
@@ -250,11 +253,10 @@ function createSortableCore<
   } = sortableConfigState(config);
   const axis = $derived(config.axis);
 
-  // Only sources whose payload the config accepts may target this
-  // sortable's items and lists. This lets several sortable setups share one
-  // context (e.g. sortable cards inside sortable columns) without their
-  // droppables competing. Without a predicate every source is accepted, so
-  // skip payload resolution entirely.
+  // Only sources whose payload the config accepts may target this sortable's
+  // items and lists, so independent sortables (such as cards inside columns)
+  // do not compete in a shared context. Without a predicate, every source is
+  // accepted and payload resolution is skipped.
   const acceptsSource = (
     draggable: Draggable<Item, Data, Plat>
   ): draggable is Draggable<Item, Data, Plat> => {
@@ -266,9 +268,8 @@ function createSortableCore<
       data = payloadOf(draggable);
     } catch (error) {
       if (error instanceof SortableItemMissingError) {
-        // Removed sortable sources (including foreign ones in a shared
-        // context) have no live payload. Keep targets eligible so drop
-        // delivery surfaces the source error as before.
+        // Removed sortable sources have no live payload. Keep targets
+        // eligible so drop delivery still surfaces the source error.
         return true;
       }
       throw error;
@@ -276,9 +277,8 @@ function createSortableCore<
     return config.accepts(data);
   };
 
-  // Method call on the platform object (preserves `this` for method-style
-  // platforms). Geometry is measured on demand: no layout cache or private
-  // scroll watcher is maintained here.
+  // Keep the platform object so method-style platforms preserve `this`.
+  // Geometry is measured on demand; no layout cache is kept here.
   const platform = $derived(platformOf(dnd));
 
   function locate(
@@ -288,9 +288,8 @@ function createSortableCore<
     return locateItem(itemId, lists, keyOf);
   }
 
-  // Peek the registry instead of creating: candidates that were never
-  // rendered have no element to measure anyway, and creating an entity
-  // here would register state for a not-yet-rendered item object.
+  // Peek the registry rather than creating entities for unrendered items,
+  // which have no element to measure and would add state needlessly.
   function peekDraggable(
     itemId: string
   ): Draggable<Data, Data, LayoutPlatform<Plat>> | undefined {
@@ -316,10 +315,10 @@ function createSortableCore<
   // Original slot per drag, captured at start and exposed in raw events for
   // behaviors that restore on cancel.
   const records = new Map<PointerId, DragRecord>();
-  // Reactive edge per active drag pointer so templates can style item
-  // insertion indicators without mirroring over-event state. It follows the
-  // resolved pointer hit rather than emitted behavior events, so accepted
-  // foreign payloads (which only emit on release) still show insertions.
+  // Reactive edge per active drag pointer for styling insertion indicators.
+  // It follows the resolved pointer hit rather than emitted behavior events,
+  // so accepted foreign payloads (which emit only on release) still show
+  // insertions.
   const edges = new SvelteMap<
     PointerId,
     { itemId: string; edge: SortableEdge }
@@ -509,9 +508,9 @@ function createSortableCore<
         edgeFor(point, hovered.key)
       );
     }
-    // Target items paired with transform-free layout rects; local arrays so
-    // a nested state update cannot clobber them. The dragged item is not a
-    // target of its own list: its slot is a pure insertion position.
+    // Pair target items with transform-free layout rects in local arrays so
+    // nested state updates cannot clobber them. The dragged item is excluded
+    // from its own list; its slot is a pure insertion position.
     const candidates: Located<Item>[] = [];
     const rects: Rect[] = [];
     for (let index = 0; index < items.length; index++) {
@@ -663,13 +662,12 @@ function createSortableCore<
     }
   }
 
-  // Inside the layout rect scores 0. Past either end but aligned on the
+  // Inside the layout rect scores 0. Past either end, but aligned on the
   // cross axis, clamp to the nearest centre only within half the dragged
-  // shape's length along the axis: releasing just past the list drops at
-  // the nearest end, while dragging far away loses the target. List
-  // droppables use `priority: 1` so they beat item droppables inside the
-  // section regardless of registration order; placement still uses the same
-  // raw hit math, and `isOver(list)` covers the whole column.
+  // shape's length: a release just past the list drops at the nearest end,
+  // while dragging far away loses the target. List droppables use
+  // `priority: 1` so they beat item droppables inside the section regardless
+  // of registration order. Placement still uses the raw hit math.
   function makeDetect(
     getEl: () => El | undefined
   ): (input: CollisionInput) => number | null {
@@ -720,9 +718,9 @@ function createSortableCore<
     };
   }
 
-  // A resolver fallback may keep this target active while the pointer is
-  // outside its normal hit area. Live placement only reports real hits so a
-  // fallback retains the last preview; a drop uses the last real hit point.
+  // A resolver fallback may keep a target active outside its normal hit
+  // area. Live placement reports only real hits, so a fallback retains the
+  // last preview; a drop uses the last real hit point.
   const lastHits = new WeakMap<
     DragOperation<Data, LayoutPlatform<Plat>>,
     { targetId: string; point: Point }
@@ -759,10 +757,9 @@ function createSortableCore<
     return detect({ point: currentPointOf(op), shape: shapeOf(op) }) !== null;
   }
 
-  // A layout refresh (scroll, autoscroll, resize) can briefly leave the
-  // stationary pointer over a gap between lists. Keep the live preview
-  // across that gap until the pointer actually moves; a pointer move
-  // outside reports a targetless over.
+  // A layout refresh (scroll, autoscroll, resize) can briefly leave a
+  // stationary pointer over a gap between lists. Keep the live preview until
+  // the pointer moves; a move outside reports a targetless over.
   const layoutRefreshed = new WeakSet<
     DragOperation<Data, LayoutPlatform<Plat>>
   >();
@@ -828,9 +825,9 @@ function createSortableCore<
     if (!source) {
       return;
     }
-    // Releasing the keyboard trigger with no core target is a drop, not a
-    // cancel. Explicit Escape, `beforeDrop` vetoes, missing sources, and
-    // payload errors still cancel.
+    // Releasing the keyboard trigger without a target is a drop, not a
+    // cancel. Escape, `beforeDrop` vetoes, missing sources, and payload errors
+    // still cancel.
     if (op.kind === 'keyboard' && reason === 'no-target') {
       emit(op, 'drop', source);
       return;

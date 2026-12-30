@@ -38,9 +38,9 @@ export interface DndEventMap<Data, Plat extends AnyPlatform> {
     event?: NativeEvent;
   };
   /**
-   * `{ op, event?, reason }` when a drag is canceled. `reason` distinguishes
-   * an explicit cancel from a release without a target, a `beforeDrop` veto,
-   * a missing source, or a throwing source payload.
+   * `{ op, event?, reason }` when a drag is canceled. `reason` is
+   * `'canceled'`, `'prevented'` (a `beforeDrop` veto), `'no-target'`,
+   * `'no-source'`, or `'payload-error'`.
    */
   cancel: {
     op: DragOperation<Data, Plat>;
@@ -59,11 +59,10 @@ export interface DndEventMap<Data, Plat extends AnyPlatform> {
    */
   layoutChange: { op: DragOperation<Data, Plat>; event?: NativeEvent };
   /**
-   * `{ entity, added }` when a draggable attaches or detaches. Only one node
-   * is expected to be live per entity id: binding a descriptor for an
-   * existing id on another node replaces the previous registration and emits
-   * `added: true` for the new entity without an `added: false` for the
-   * replaced one; track entries by id, not entity identity.
+   * `{ entity, added }` when a draggable attaches or detaches. Bind only one
+   * node per entity id: binding a new descriptor for an existing id replaces
+   * the old registration and emits `added: true` for the new entity without
+   * an `added: false` for the old one. Track entries by id, not identity.
    */
   draggable: { entity: Draggable<Data, Data, Plat>; added: boolean };
   /** `{ entity, added }` when a droppable attaches or detaches. */
@@ -92,27 +91,24 @@ export type DragStatus = 'idle' | 'dragging';
 // ── Plugins ──
 
 /**
- * A plugin: called once by `createDnd`, returns its cleanup.
+ * A plugin factory, called once by `createDnd`. It returns a cleanup function.
  *
- * `Plat` is the platform capabilities this plugin requires; the plugins
- * array collectively forms the platform type accepted by `createDnd`
- * (e.g. autoscroll requires `AutoscrollPlatform<Plat>`). A plugin factory
- * may return a generic plugin (`<Data, Plat extends AnyPlatform>(dnd:
- * Dnd<Data, Req<Plat>>) => Unsubscribe`), which instantiates at the
- * `createDnd` plugins position so it can be created before any context
- * exists.
+ * `Plat` is the platform capability set the plugin requires. The `plugins`
+ * array determines the platform type accepted by `createDnd`; for example,
+ * autoscroll requires `AutoscrollPlatform<Plat>`. A plugin factory may be
+ * generic over `Data` and `Plat`; it then instantiates when `createDnd` is
+ * called, before any context exists.
  *
- * Contract: the factory must clean up resources it acquires before throwing
- * (setup failure is fatal — earlier plugins are not rolled back), and the
- * returned cleanup must be idempotent. Disposal always marks the context
- * disposed and clears registrations even if stopping a drag or a cleanup
- * throws; errors propagate to the caller.
- *
- * Consumer callbacks (`subscribe` handlers and entity hooks) must not
- * throw either. Event dispatch is fail-fast: the first throwing handler
- * aborts dispatch and propagates to the caller of
- * `startDrag`/`moveDrag`/`stopDrag` (for `startDrag`, recover with
- * `stopDrag` or disposal).
+ * Plugin contract:
+ * - Clean up any resources acquired before throwing. Setup failure is fatal
+ *   and earlier plugins are not rolled back.
+ * - The returned cleanup must be idempotent.
+ * - Disposal always marks the context disposed and clears registrations, even
+ *   if stopping a drag or a cleanup throws. Errors propagate to the caller.
+ * - Consumer callbacks (`subscribe` handlers and entity hooks) must not
+ *   throw. Event dispatch stops at the first throwing handler and propagates
+ *   the error from `startDrag`/`moveDrag`/`stopDrag`. If `startDrag`
+ *   throws, recover with `stopDrag` or disposal.
  */
 export type DndPlugin<Data, Plat extends AnyPlatform> = (
   dnd: Dnd<Data, Plat>
@@ -165,14 +161,13 @@ export interface DndSnapshot {
 
 export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
   /**
-   * The platform port: how to measure elements (`rectOf`) and whether they
-   * are attached (`isAttached`). The DOM functions live at
-   * `@x0k/svelte-dnd/platforms/dom/core` (star-import or cherry-pick); custom
-   * renderers supply their own. `Plat` is inferred from this object and
-   * `Data` from typed plugins or `itemType: itemType<Item>()`, so prefer
-   * no explicit type arguments. The element type is derived from the
-   * platform (`PlatformElement<Plat>`), and plugin requirements (e.g.
-   * `AutoscrollPlatform`) are checked against it.
+   * Platform port: measures elements (`rectOf`) and reports attachment
+   * (`isAttached`). The DOM implementation is in
+   * `@x0k/svelte-dnd/platforms/dom/core`; custom renderers provide their own.
+   * `Plat` is inferred from this object and `Data` from typed plugins or
+   * `itemType: itemType<Item>()`; avoid explicit type arguments. The element
+   * type comes from the platform (`PlatformElement<Plat>`), and plugin
+   * requirements (such as `AutoscrollPlatform`) are checked against it.
    */
   platform: Plat;
   /**
@@ -196,14 +191,14 @@ export interface CreateDndOptions<Data, Plat extends AnyPlatform> {
 // ── Context ──
 
 /**
- * Creates a drag-and-drop context carrying a single payload type `Data`
- * (use a union or base interface for mixed item kinds). The returned
- * object is opaque: its state is reachable only through this package's
- * free functions (`operations`, `status`, `subscribe`, `startDrag`, ...).
+ * Creates a drag-and-drop context with one payload type `Data` (use a union
+ * or base interface for mixed item kinds). The returned object is opaque;
+ * access its state through the package's functions (`operations`, `status`,
+ * `subscribe`, `startDrag`, etc.).
  *
- * Dispose via `dnd[Symbol.dispose]()` (or `using dnd = createDnd(...)`)
- * to cancel active drags, clear registrations and attachments, and run
- * plugin cleanups.
+ * Dispose with `dnd[Symbol.dispose]()` or `using dnd = createDnd(...)` to
+ * cancel active drags, clear registrations and attachments, and run plugin
+ * cleanups.
  */
 export function createDnd<Data, Plat extends AnyPlatform>(
   options: CreateDndOptions<Data, Plat>
@@ -219,9 +214,8 @@ export function createDnd<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Type-only carrier for a context's payload type: pass
- * `itemType: itemType<Item>()` to `createDnd` to pin `Data` to `Item`
- * while the platform type is still inferred. Never called.
+ * Type-only payload carrier: pass `itemType: itemType<Item>()` to `createDnd`
+ * to pin `Data` to `Item` while the platform type is inferred. Never called.
  */
 export function itemType<Item>(): (item: Item) => void {
   return () => {};
@@ -272,9 +266,8 @@ export function droppables<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Plain-data snapshot of a context (disposed flag, active operations with
- * target/points, registered entity ids), for logging and tests — the
- * opaque records themselves are deliberately not exposed.
+ * Plain-data snapshot of a context for logging and tests: disposal state,
+ * active operations (with target and points), and registered entity ids.
  */
 export function inspectDnd<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>

@@ -1,12 +1,11 @@
-// The DOM platform adapter: one operation per export, named after the
-// platform operation type it implements (see `core/platform.ts`). There is
-// no pre-bundled platform object — compose one from the operations your
-// plugins require:
+// DOM platform adapter: one export per platform operation, named after its
+// operation type (see `core/platform.ts`). There is no pre-bundled platform
+// object; compose one from the operations your plugins require:
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 //   createDnd({ platform, … });
 //
-// or cherry-pick the operations you use. Targeting is a context option
+// or cherry-pick. Targeting is a context option
 // (`createDnd({ resolveTarget })`), not part of the platform.
 
 import {
@@ -409,16 +408,16 @@ export const releasePointerCapture: ReleasePointerCapture<Element> = (
   }
 };
 
-/**
- * Locks text selection on an element by setting `user-select: none` and
- * returns an idempotent release function. The previous inline value is
- * restored on release only if the consumer has not changed it meanwhile.
- */
 function inlineStyleOf(element: Element): CSSStyleDeclaration | undefined {
   const style = (element as { style?: CSSStyleDeclaration }).style;
   return style && typeof style.setProperty === 'function' ? style : undefined;
 }
 
+/**
+ * Locks text selection on an element by setting `user-select: none` and
+ * returns an idempotent release function. The previous inline value is
+ * restored on release only if the consumer has not changed it meanwhile.
+ */
 export const lockSelection: LockSelection<Element> = (element) => {
   const style = inlineStyleOf(element);
   if (!style) {

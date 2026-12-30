@@ -97,9 +97,9 @@ function moveFromEvent<Item, ListId extends string>(
 }
 
 /**
- * Built-in move recipe: translates raw events into sequential remove/insert
- * operations with one item at a time. Live preview, keyboard steps, foreign
- * drops, drop-out removals, and cancel/drop-out restores are handled.
+ * Built-in move recipe. Translates raw events into sequential remove/insert
+ * moves, one item at a time, covering live previews, keyboard steps, foreign
+ * drops, drop-out removals, and cancel/drop-out restores.
  */
 export function moveBehavior<Item, ListId extends string>(
   options: MoveBehaviorOptions<Item, ListId>
@@ -162,9 +162,9 @@ function reverseSwaps<Item, ListId extends string>(
 }
 
 /**
- * Built-in swap recipe: swaps the dragged item with the hovered item once on
+ * Built-in swap recipe. Swaps the dragged item with the hovered item once on
  * pointer drop. Keyboard steps swap immediately; canceling a keyboard drag
- * restores through reverse swaps.
+ * restores by replaying swaps in reverse.
  */
 export function swapBehavior<Item, ListId extends string>(
   options: SwapBehaviorOptions<Item, ListId>

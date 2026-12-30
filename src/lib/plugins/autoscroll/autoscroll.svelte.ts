@@ -41,12 +41,11 @@ export interface AutoscrollSpeedOptions {
 
 export interface AutoscrollOptions extends AutoscrollSpeedOptions {
   /**
-   * Optional scroll speed profile returning px/s for the measured distance
-   * to an edge (negative past the edge): the operation point's for
-   * point-driven drags, the dragged element's bounds for source-moving
-   * drags. Defaults to the built-in linear profile (max speed at the edge,
-   * tapering to 15% at the edge-zone boundary). `maxSpeed` is ignored when
-   * `speed` is set.
+   * Optional speed profile in px/s for the distance to an edge (negative
+   * past the edge). Point-driven drags measure from the operation point;
+   * source-moving drags measure from the dragged element's bounds. Defaults
+   * to the linear profile from `edgeZone` and `maxSpeed`. When set,
+   * `maxSpeed` is ignored.
    */
   speed?: AutoscrollSpeed;
 }
@@ -83,30 +82,27 @@ export type AutoscrollPlugin = <Data, Plat extends AnyPlatform>(
 ) => Unsubscribe;
 
 /**
- * Autoscroll: while dragging, scrolls edge-nearest scrollable ancestors of
- * the element under the operation point—or of the dragged source when the
- * point leaves every scrollable container—then refreshes active operations
- * so targets under a stationary pointer re-resolve.
+ * Autoscroll plugin. While dragging, it scrolls the scrollable ancestors
+ * nearest an active edge, then refreshes active operations so targets
+ * re-resolve under a stationary pointer.
  *
  * Point-driven drags (pointer sensors, virtual-pointer keyboard navigation)
- * measure distance from the operation point and hit-test ancestors under it.
- * Source-moving drags (for example `sortableKeyboard()`) measure from the
- * dragged source's current layout bounds (`layoutRectOf`, ignoring in-flight
- * FLIP/transition transforms) and follow its scrollable ancestors, so the
- * element's edges—not its midpoint—enter the edge zone. Source scrolling
- * stops once the element leaves the edge zone; if the element is outside its
- * container (or the viewport), it scrolls toward bringing the element back
- * into view. If its bounds span both edge zones, the point—or the last
- * source-moving keyboard move direction—picks the direction so an oversized
- * element can still scroll both ways; an element too large for the space
- * between both edge zones stops on a direction reversal instead of
- * oscillating.
+ * measure from the operation point and hit-test ancestors under it.
+ * Source-moving drags (such as `sortableKeyboard()`) measure the dragged
+ * source's current layout bounds (`layoutRectOf`, ignoring in-flight
+ * transforms) and scroll its ancestors, so the element's edges, not its
+ * midpoint, enter the edge zone. If the element is outside its container or
+ * the viewport, scrolling brings it back into view.
  *
- * Scroll speed follows `speed` (px/s from the measured distance to an edge),
- * defaulting to a linear profile configured by `edgeZone` and `maxSpeed`.
- * The frame loop starts on near-edge point moves and on every source-moving
- * move (so the first frame measures committed layout), and stops when
- * nothing can scroll, so idle drags cost nothing.
+ * If bounds span both edge zones, the pointer (or the last source-moving
+ * keyboard direction) chooses the direction so oversized elements can scroll
+ * both ways. An element too large to fit between both zones stops on a
+ * direction reversal instead of oscillating.
+ *
+ * Speed comes from `speed` (px/s by distance to the edge), defaulting to a
+ * linear profile from `edgeZone` and `maxSpeed`. The frame loop starts on
+ * near-edge point moves and every source-moving move (so the first frame
+ * measures committed layout), and stops when nothing can scroll.
  */
 export function autoscroll(options: AutoscrollOptions = {}): AutoscrollPlugin {
   return <Data, Plat extends AnyPlatform>(

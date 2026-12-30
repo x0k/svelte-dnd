@@ -10,8 +10,8 @@
 //     plugins: [ghost()],
 //   });
 //
-// The ghost plugin itself is platform-agnostic; this helper implements the
-// `prepareGhostClone` platform capability with DOM APIs and CSS styling.
+// The ghost plugin is platform-agnostic; this helper implements its
+// `prepareGhostClone` capability with DOM APIs and CSS.
 
 import type { GhostClonePreparer } from '../../core/index.js';
 import type { Shape } from '../../helpers/collision.js';
@@ -69,9 +69,9 @@ function prepareGhostCloneWith(
 }
 
 /**
- * The built-in DOM ghost clone preparation (`prepareGhostClone` platform
- * capability): strips duplicated ids, marks the clone `aria-hidden`, applies
- * fixed-position sizing/styles and returns the clone's measured origin.
+ * Built-in DOM ghost clone preparation. Strips duplicated ids, marks the
+ * clone `aria-hidden`, applies fixed-position sizing and styles, and returns
+ * the clone's measured origin.
  */
 export const prepareGhostClone: GhostClonePreparer<Element> = (
   element,
@@ -80,8 +80,7 @@ export const prepareGhostClone: GhostClonePreparer<Element> = (
 
 /**
  * Creates DOM ghost clone preparation with extra classes and/or `z-index`.
- * Option getters are read for every spawned clone, so reactive options stay
- * live.
+ * Options are read for each spawned clone, so reactive values stay live.
  */
 export function createGhostClonePreparer(
   options: PrepareGhostCloneOptions = {}

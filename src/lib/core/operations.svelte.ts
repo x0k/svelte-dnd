@@ -276,14 +276,17 @@ function syncTarget<Data, Plat extends AnyPlatform>(
 // ── Actions ──
 
 /**
- * Starts a drag operation for a pointer (used by sensors and available to
- * programmatic/custom sensors). Throws on a disposed context. One active
- * drag is allowed per pointer and per source: starting a conflicting
- * operation cancels the incumbent first. A `beforeStart` subscriber calling
- * `preventDefault()` vetoes the start (the operation is never registered;
- * the returned op is inert). `start` subscribers and the source's
- * `onStart` run synchronously and must not throw (see `DndPlugin`); a throw
- * here propagates with the operation registered — recover via `stopDrag`.
+ * Starts a drag operation. Sensors call this; it is also available to
+ * programmatic and custom sensors. Throws on a disposed context.
+ *
+ * Only one drag is active per pointer and per source; a conflicting start
+ * cancels the existing operation first. A `beforeStart` handler can call
+ * `preventDefault()` to veto the start. The operation is then never
+ * registered and the returned operation is inert.
+ *
+ * `start` handlers and the source's `onStart` run synchronously and must not
+ * throw (see `DndPlugin`). If one throws, the operation is already registered;
+ * recover with `stopDrag` or disposal.
  */
 export function startDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -312,7 +315,7 @@ export function startDrag<Data, Plat extends AnyPlatform>(
     }
     const op = new Operation(state, init);
     // Preventable start (mirrors dnd-kit's `beforedragstart`): vetoing here
-    // means the operation is never registered — no `start`, no hooks.
+    // means the operation is never registered: no `start`, no hooks.
     let prevented = false;
     state.emit({
       type: 'beforeStart',
@@ -399,27 +402,28 @@ export function refreshDrag<Data, Plat extends AnyPlatform>(
 }
 
 /**
- * Stops a drag operation. On drop, the source's `data()` provider is read
- * (by reference, not cloned), then `onBeforeDrop` and the target's
- * `onDrop` run synchronously. Pending Svelte updates are not flushed
- * between them: state changes are visible to `onDrop`, but DOM geometry
- * reflects the pre-mutation layout. Capture geometry earlier
- * (`onEnter`/`onMove`) or call `flushSync()` from `svelte` to read
- * post-mutation DOM (it flushes all pending updates). A `beforeDrop`
- * subscriber calling `preventDefault()` downgrades the stop to a cancel.
+ * Stops a drag operation.
  *
- * Unless canceled, the target is re-resolved at the current point before
- * deciding drop vs cancel, since hooks during `moveDrag` can move
- * droppables (live reorders) after that call resolved the target and the
- * pointer may not move again before release. A target first resolved here
- * still receives `onEnter`/`over` (balanced by `onLeave` if `beforeDrop`
- * vetoes). Reentrant stops while already stopping are ignored. `finish`
- * reports `'drop'` once drop delivery has begun and `'cancel'` otherwise,
- * including when a hook throws before delivery.
+ * Unless canceled, the target is re-resolved at the current point first.
+ * Hooks during `moveDrag` can move droppables (for example, live reorders),
+ * and the pointer may not move again before release. A target resolved at
+ * this point still receives `onEnter`/`over`; it gets the matching
+ * `onLeave` if `beforeDrop` vetoes.
  *
- * If `data()` throws (e.g. the sortable preset's item was removed),
- * `cancel` is emitted, the error propagates, and `finish` still reports
- * `'cancel'`.
+ * On drop, `data()` is read by reference, then `onBeforeDrop` and the
+ * target's `onDrop` run synchronously. A `beforeDrop` handler can call
+ * `preventDefault()` to turn the stop into a cancel.
+ *
+ * Pending Svelte updates are not flushed between hooks: state changes are
+ * visible to `onDrop`, but measurements still see the pre-mutation DOM. Call
+ * `flushSync()` from `svelte` to flush all pending updates, or capture
+ * geometry earlier in `onEnter`/`onMove`.
+ *
+ * Reentrant stops are ignored. `finish` reports `'drop'` once drop delivery
+ * has begun and `'cancel'` otherwise, including when a hook throws first. If
+ * `data()` throws (for example, a sortable item was removed), `cancel` is
+ * emitted with `'payload-error'`, the error propagates, and `finish` still
+ * reports `'cancel'`.
  */
 export function stopDrag<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,

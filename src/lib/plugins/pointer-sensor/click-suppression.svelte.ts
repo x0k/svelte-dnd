@@ -39,8 +39,7 @@ interface PendingSuppression {
  * click can arrive in a later task).
  */
 export function clickSuppression(): ClickSuppressionStrategy {
-  // A pointerup compatibility click can arrive after a zero-delay timer, so
-  // keep suppression bounded to a short window.
+  // A pointerup compatibility click can arrive after a zero-delay timer.
   const CLICK_SUPPRESSION_MS = 100;
   return (dnd) => {
     const platform = $derived(platformOf(dnd));

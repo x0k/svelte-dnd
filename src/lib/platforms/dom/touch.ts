@@ -1,4 +1,4 @@
-// Touch-normalized DOM pointer input.
+// Normalized DOM pointer input.
 //
 //   import * as platform from '@x0k/svelte-dnd/platforms/dom/core';
 //   import { createTouchInput } from '@x0k/svelte-dnd/platforms/dom/touch';
@@ -9,18 +9,16 @@
 //     plugins: [/* … */],
 //   });
 //
-// Native touch pointer events end when their `pointerdown` target leaves
-// the document: the browser drops implicit pointer capture and fires
-// `pointercancel`. Keyed list rendering does exactly that during a live
-// reorder — the dragged item moves to another container and the source
-// node is destroyed — so a touch drag would abort mid-gesture. Touch
-// Events keep targeting the original node even after it is detached, so
-// this module tracks touches through `touchstart`/`touchmove` and
-// synthesizes the `PointerGesture` stream the sensors already consume.
-// Mouse and pen stay on native pointer events.
+// Native touch pointer events end when their `pointerdown` target leaves the
+// document: the browser drops implicit pointer capture and fires
+// `pointercancel`. That happens during a live reorder when the dragged item
+// moves to another container and the source node is destroyed, which would
+// abort a touch drag mid-gesture. Touch Events keep targeting the original
+// node after it is detached, so this module tracks touches through
+// `touchstart`/`touchmove` and synthesizes the `PointerGesture` stream used by
+// the sensors. Mouse and pen stay on native pointer events.
 //
-// Every `createTouchInput()` call owns its gesture state; instances share
-// nothing.
+// Each `createTouchInput()` call owns its gesture state.
 
 import {
   type ActivationGesture,
@@ -195,10 +193,10 @@ export function createTouchInput(): TouchInput {
         }
       },
     };
-    // Touch Events keep being dispatched to the node where the touch
-    // started even after it is detached, so the listeners live on that
-    // node rather than on `window`. `touchmove` is non-passive so an armed
-    // touch strategy can suppress scrolling on the same dispatch.
+    // Touch Events keep targeting the node where the touch started even
+    // after it is detached, so listeners live there rather than on `window`.
+    // `touchmove` is non-passive so an armed touch strategy can suppress
+    // scrolling on the same dispatch.
     target.addEventListener('touchmove', binding.onMove, {
       passive: false,
     });

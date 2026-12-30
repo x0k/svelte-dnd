@@ -9,17 +9,18 @@ export type Unsubscribe = () => void;
 export type RectOf<El> = (element: El) => Rect;
 
 /**
- * Whether an element is attached to the tree the platform measures in, so
- * `rectOf` on it is meaningful. Targeting eligibility requires it: a
- * detached element (e.g. a disconnected DOM node) measures as a zero rect.
- * Platforms with no detached state return `true` unconditionally.
+ * Whether an element is attached to the measured tree, so `rectOf` on it is
+ * meaningful. Targeting requires this: a detached element (such as a
+ * disconnected DOM node) measures as a zero rect. Platforms without detached
+ * state return `true` unconditionally.
  */
 export type IsAttached<El> = (element: El) => boolean;
 
 /**
  * Opaque native event forwarded from a sensor through `moveDrag`/`stopDrag`
- * to subscribers/hooks as `event`. The DOM platform forwards the original
- * `PointerEvent`/`KeyboardEvent`/`MouseEvent`; the library never inspects it.
+ * to subscribers and hooks. The DOM platform forwards the original
+ * `PointerEvent`, `KeyboardEvent`, or `MouseEvent`; the library never
+ * inspects it.
  */
 export type NativeEvent = unknown;
 
@@ -99,8 +100,8 @@ export interface Announcer {
 }
 
 /**
- * The element type a platform measures, derived from `rectOf`'s parameter
- * (so `El` never needs to be passed explicitly).
+ * Element type measured by a platform, derived from `rectOf`'s parameter so
+ * `El` never needs to be passed explicitly.
  */
 export type PlatformElement<Plat> = Plat extends {
   rectOf: (element: infer El) => unknown;
@@ -109,19 +110,19 @@ export type PlatformElement<Plat> = Plat extends {
   : unknown;
 
 /**
- * A platform for some unspecified element type. Used as the constraint on
- * `Plat` parameters where the element type is derived from the concrete
- * platform (`PlatformElement<Plat>`) rather than spelled out; concrete
- * platforms are still checked structurally.
+ * Platform with an unspecified element type. Used as the constraint on `Plat`
+ * when the element type comes from the concrete platform
+ * (`PlatformElement<Plat>`). Concrete platforms are still checked
+ * structurally.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- "some element type" placeholder, see above
 export type AnyPlatform = Platform<any>;
 
 /**
- * The core platform port: what core itself calls. Targeting is a context
- * option (`createDnd({ resolveTarget })`), not a platform member. Optional
- * operations (subscriptions, geometry helpers, attributes, …) are declared
- * in `PlatformCapabilities` and required by plugins individually.
+ * Core platform port: the operations core itself calls. Targeting is a
+ * context option (`createDnd({ resolveTarget })`), not a platform member.
+ * Optional operations (subscriptions, geometry, attributes, etc.) live in
+ * `PlatformCapabilities` and are required by plugins individually.
  */
 export interface Platform<El> {
   /** Measure an element for collision detection, activation shapes, and plugin geometry. */
@@ -132,9 +133,8 @@ export interface Platform<El> {
 
 // ── Platform primitives ──
 //
-// Atomic platform operations and normalized event types. Plugins select the
-// operations they require from `PlatformCapabilities`, the shared vocabulary
-// of optional operations; core runtime never calls these.
+// Normalized event types and atomic platform operations. Plugins pick the
+// operations they need from `PlatformCapabilities`; core never calls these.
 
 export type LayoutRectOf<El> = (element: El) => Rect;
 export type ElementFromPoint<El> = (point: Point) => El | null;
@@ -224,9 +224,9 @@ export type ReleasePointerCapture<El> = (
   pointerId: number
 ) => void;
 /**
- * Locks text/element selection on `element`; returns a function that
- * releases the lock. Platforms restore whatever selection state they changed,
- * leaving consumer changes made while locked untouched.
+ * Locks selection on `element` and returns a release function. Platforms
+ * restore whatever state they changed, leaving consumer changes made while
+ * locked untouched.
  */
 export type LockSelection<El> = (element: El) => Unsubscribe;
 
@@ -263,20 +263,18 @@ export type ScheduleTimeout = (
 ) => Unsubscribe;
 
 /**
- * Clone preparation capability: configures a clone after it is appended to
- * the platform root and returns its initial origin for pointer translations.
- * Platform-specific helpers implement this contract, so the ghost plugin
- * stays independent of host APIs.
+ * Prepares a clone after it is appended to the platform root and returns its
+ * initial origin for pointer translations. Platform helpers implement this so
+ * the ghost plugin stays independent of host APIs.
  */
 export type GhostClonePreparer<El> = (clone: El, shape: Shape) => Rect;
 
 export type CloneElement<El> = (element: El) => El;
 /**
  * Moves an element visually from its measured layout position by `(x, y)`
- * pixels without changing its layout box or size. The DOM adapter uses the
- * CSS `translate` property so consumer transforms such as `rotate` compose
- * around `transform-origin` without rotating the translation; custom
- * platforms can update their own layout offset.
+ * pixels without changing its layout box or size. The DOM adapter uses CSS
+ * `translate`, so consumer transforms such as `rotate` compose normally;
+ * custom platforms can update their own layout offset instead.
  */
 export type TranslateElement<El> = (element: El, x: number, y: number) => void;
 /**
@@ -292,11 +290,10 @@ export type RootElement<El> = () => El;
 export type RemoveElement<El> = (element: El) => void;
 
 /**
- * The canonical complete platform contract: every optional operation a
- * platform adapter can provide, with agreed names and signatures. Plugins
- * select only the keys they require with `Pick<PlatformCapabilities<El>, …>`,
- * so requirements stay local to each plugin while platform adapters implement
- * one shared vocabulary.
+ * Complete platform contract: every optional operation an adapter can
+ * provide. Plugins select only the keys they need with
+ * `Pick<PlatformCapabilities<El>, …>`, keeping requirements local while
+ * adapters implement one shared vocabulary.
  */
 export interface PlatformCapabilities<El> {
   layoutRectOf: LayoutRectOf<El>;

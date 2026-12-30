@@ -10,10 +10,10 @@ import type { Point } from '../../helpers/collision.js';
 /** Options for `touchPointer()`. */
 export interface TouchPointerOptions {
   /**
-   * Minimum ms a touch pointer must be held down before activation. The
-   * drag activates on a timer once it elapses even without crossing the
-   * threshold; moving past the threshold before then cancels the pending
-   * drag so the browser can scroll. Defaults to the sensor's `delay`.
+   * Minimum ms a touch pointer must be held before activation. The drag
+   * activates on a timer even if the threshold was not crossed; moving past
+   * the threshold first cancels the pending drag so the browser can scroll.
+   * Defaults to the sensor's `delay`.
    */
   delay?: number;
   /**
@@ -79,21 +79,21 @@ export interface TouchPointerHooks<El> extends Disposable {
 }
 
 /**
- * Optional touch pointer strategy created by `touchPointer()`. Without a
- * `touch` strategy, `pointerSensor()` ignores touch pointers and keeps
- * touch-specific activation, capture and `touchmove` code out of the bundle.
+ * Optional touch pointer strategy created by `touchPointer()`. Without it,
+ * `pointerSensor()` ignores touch pointers and excludes touch-specific
+ * activation, capture, and `touchmove` code from the bundle.
  */
 export type TouchPointerStrategy = <Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat & TouchPointerPlatform<PlatformElement<Plat>>>
 ) => TouchPointerHooks<PlatformElement<Plat>>;
 
 /**
- * Touch pointer strategy: touch drags wait until activation before capturing
- * the pointer, activate on a hold timer without crossing the threshold,
+ * Touch pointer strategy. Touch drags capture the pointer only after
+ * activation, activate on a hold timer even without crossing the threshold,
  * abandon a delayed press when the finger moves to scroll, and optionally
- * prevent native touch scrolling with a non-passive `touchmove` subscription
- * once armed. Options are normalized with `$derived` and applied when each
- * gesture starts.
+ * prevent native scrolling with a non-passive `touchmove` listener once
+ * armed. Options are normalized with `$derived` and read when each gesture
+ * starts.
  */
 export function touchPointer(
   options: TouchPointerOptions = {}

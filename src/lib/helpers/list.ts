@@ -1,8 +1,8 @@
-// Immutable list-move utilities for sortable consumers. All functions
-// return a new array, or the original reference when the move is a no-op.
+// Immutable list-move utilities for sortable consumers. Every function returns
+// a new array, or the original reference when the move changes nothing.
 //
-// Ids may be any `PropertyKey` (compared with `===`). Core entity ids stay
-// strings because they are used in announcements and generated ids.
+// Ids may be any `PropertyKey` (compared with `===`). Core entity ids are
+// strings because they appear in announcements and generated ids.
 
 /** Anything with a stable identity by `id`; ids are compared with `===`. */
 export type Identified<Id extends PropertyKey> = {
@@ -73,10 +73,9 @@ export function removeItem<Item extends Identified<PropertyKey>>(
 }
 
 /**
- * Returns a new array with `item` inserted before `beforeId` (appended
- * when `beforeId` is undefined or not found). If an entry with the same
- * id is already present, it is moved instead — an insert where the item
- * already sits returns the original array reference.
+ * Returns a new array with `item` inserted before `beforeId` (appended when
+ * `beforeId` is undefined or not found). An entry with the same id is moved
+ * instead; if it already sits in place, the original array is returned.
  */
 export function insertItem<Item extends Identified<PropertyKey>>(
   items: readonly Item[],

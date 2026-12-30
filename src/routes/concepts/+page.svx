@@ -6,108 +6,126 @@
 
 ## Context
 
-`createDnd({ platform, resolveTarget, itemType, plugins, modifiers })`
-creates an isolated drag context. It tracks attached entities and active
-drags, and checks that the platform supplies the capabilities your plugins
-need. `resolveTarget` is required: import the default from
-`@x0k/svelte-dnd` or pass a custom resolver (see
-[Collision and targeting]({resolve('/collision-targeting')})).
+`createDnd({ platform, resolveTarget, itemType, plugins, modifiers })` creates
+a drag context. It tracks attached entities and active drags, and checks that
+the platform supports everything your plugins need.
 
-Dispose a context with `dnd[Symbol.dispose]()` (or `using`) when its surface
-unmounts. Disposal cancels active drags, clears registrations, and runs plugin
-cleanups, releasing listeners, animation frames, live regions, and ghost
-clones owned by plugins. Svelte attachment cleanup only detaches nodes; it
-does not dispose the context. Use `own(dnd, value)` for setup that lives with
-the context or enclosing Svelte scope, such as a sortable created inside a
-snippet. Call it during component, snippet, or block initialization; calling
-it outside Svelte initialization throws. `own` returns the value and disposes
-it when that scope is destroyed, or when the context is disposed (before
-active drags are canceled, newest first), whichever happens first.
-Page-lifetime singletons can skip disposal. Scope-aware disposal is a temporary
-`$effect.pre` workaround, not a recommended long-term pattern; it can be used
-until Svelte links `using` declarations to component lifecycles
+`resolveTarget` is required. Use the default resolver from `@x0k/svelte-dnd`
+or pass your own. See [Collision and targeting]({resolve('/collision-targeting')}).
+
+### Disposing a context
+
+Dispose the context when its UI unmounts, with `using` or by calling
+`dnd[Symbol.dispose]()`. Disposal:
+
+- cancels active drags
+- clears entity registrations
+- runs plugin cleanups, releasing listeners, animation frames, live regions,
+  and ghost clones
+
+Removing a Svelte attachment only unregisters that element. It does not
+dispose the context.
+
+For other resources that should live with the context, use `own(dnd, value)`
+during component, snippet, or block initialization:
+
+```ts
+const sortable = own(dnd, createSortableList(dnd, config));
+```
+
+`own` returns the value and disposes it when the surrounding Svelte scope is
+destroyed or when the context is disposed, whichever happens first. On context
+disposal, owned values are disposed before active drags are canceled, newest
+first. Calling `own` outside Svelte initialization throws.
+
+Page-lifetime singletons can skip disposal. Scope-aware `own` disposal uses a
+temporary `$effect.pre` workaround until Svelte ties `using` declarations to
+component lifecycles
 ([sveltejs/svelte#16192](https://github.com/sveltejs/svelte/pull/16192)).
 
 ## Platform
 
-The platform tells core how to measure an element and whether it is attached:
+The platform tells the core how to measure an element and check whether it is
+still attached:
 
 - `rectOf(element)` measures an element.
 - `isAttached(element)` says whether that measurement is meaningful.
 
-For DOM apps, import `@x0k/svelte-dnd/platforms/dom/core`; for Svelte custom
+For DOM apps, use `@x0k/svelte-dnd/platforms/dom/core`. For custom Svelte
 renderers, compose a platform from `@x0k/svelte-dnd/platforms/renderer`. See
 [Platform]({resolve('/platform')}) for details.
 
 ## Entities and attachments
 
-`createDraggable()` and `createDroppable()` return lightweight descriptors.
-They do not register anything by themselves. Registration happens when an
-element is bound with an attachment:
+`createDraggable()` and `createDroppable()` return descriptors. They do not
+register anything on their own. An element is registered when it uses an
+attachment:
 
 ```svelte
 {@attach drag(entities.draggable)}
 {@attach drop(entities.droppable)}
 ```
 
-`dragAndDrop({ draggable, droppable })` combines both attachments for an
-element that is both draggable and droppable:
+Use `dragAndDrop({ draggable, droppable })` when one element is both draggable
+and droppable:
 
 ```svelte
 {@attach dragAndDrop(entities)}
 ```
 
-Detaching unregisters the element. A node can have one active attachment per
-kind (`drag`, `drop`, and `dragHandle`; drag and drop may share an element).
-Binding the same id to a new node replaces the old registration.
+Detaching unregisters the element. An element can have one active attachment
+per kind: `drag`, `drop`, and `dragHandle`. Drag and drop may share an element.
+Binding the same id to a new element replaces the old registration.
 
-Handles use `dragHandle(draggable)`. They can be inside or outside the
-draggable's subtree, and a draggable can have several.
+Handles use `dragHandle(draggable)`. A handle can be inside or outside the
+draggable's subtree, and a draggable can have several handles.
 
-Descriptors keep their options live: `data`, `disabled`, `accepts`,
-`detect`, `priority`, hooks, and `modifiers` are evaluated when read instead
-of copied into the descriptor. Context `platform`, `resolveTarget`, and
-`modifiers` options are read the same way; plugins are installed once at
-creation. Detaching
-an element does not immediately cancel an active drag. With the default
-targeting strategy, later moves resolve no target and stopping cancels instead
-of dropping.
+Descriptor options are live. `data`, `disabled`, `accepts`, `detect`,
+`priority`, hooks, and `modifiers` are read when used instead of copied at
+creation. The context reads `platform`, `resolveTarget`, and `modifiers` the
+same way. Plugins are installed once when the context is created.
 
-There is no separate disposal step for entities: detach the attachment, or
+Detaching an element does not immediately cancel an active drag. With the
+default targeting strategy, later moves resolve no target, and stopping
+cancels the drag instead of dropping it.
+
+Entities do not have a separate disposal step. Detach the attachment or
 dispose the context.
 
 ## One payload type per context
 
-A context carries one payload type `Data`. Pass `itemType: itemType<Item>()`
-to set it without annotating elsewhere. For mixed items, use a union or shared
-base interface and narrow with `accepts` or type guards.
+Each context carries one payload type, `Data`. Pass `itemType: itemType<Item>()`
+to set it without adding type annotations elsewhere. For mixed items, use a
+union or shared base interface and narrow with `accepts` or type guards.
 
-Payloads are passed by reference, not cloned or frozen. Use `$state.snapshot`
-if you need a detached copy.
+Payloads are passed by reference. They are not cloned or frozen. Use
+`$state.snapshot` if you need a detached copy.
 
 ## Drag operations
 
-Each active drag is an operation keyed by `PointerId` (a number, string, or
-symbol). `operation(dnd)` returns the first one; `operations(dnd)` returns
-all of them. The pointer sensor tracks multiple pointers; keyboard drags use
-a private symbol id. `op.kind` reports `'pointer'`, `'keyboard'`, or
-`'programmatic'`; sortable pointer geometry applies only to `'pointer'`.
-`op.driver` reports what moves during the drag: `'point'` for pointer and
-virtual-pointer navigation, or `'source'` when keyboard navigation moves the
-real element (such as `sortableKeyboard()`). Geometry-sensitive plugins use
-`driver` to choose between pointer and source-element bounds.
-`isDragged(draggable, match)` and `isOver(droppable, match)` accept an
-optional `DragMatchPredicate` over the operation's public fields.
+Each active drag is an operation keyed by a `PointerId` (a number, string, or
+symbol). `operation(dnd)` returns the first active operation, and
+`operations(dnd)` returns all of them. The pointer sensor supports multiple
+pointers; keyboard drags use a private symbol id.
+
+- `op.kind` is `'pointer'`, `'keyboard'`, or `'programmatic'`.
+- `op.driver` is `'point'` when a pointer or virtual pointer moves the drag, or
+  `'source'` when navigation moves the real element, as in `sortableKeyboard()`.
+
+Sortable pointer geometry applies only to `'pointer'` operations.
+Geometry-sensitive plugins use `driver` to choose between pointer bounds and
+source-element bounds.
+
+`isDragged(draggable, match)` and `isOver(droppable, match)` accept an optional
+`DragMatchPredicate` over the operation's public fields.
 
 Read operation state with:
 
-- `sourceOf(op)` and `targetOf(op)` for entities.
-- `currentPointOf(op)` and `deltaOf(op)` for movement.
-- `positionOf(op)` and `shapeOf(op)` for snapshots and geometry.
-  `shapeOf(op)` returns the activation rect; detectors receive the current
-  translated shape directly.
-- `updateShape(op, shape)` to refresh the dragged shape's activation rect
-  mid-drag.
+- `sourceOf(op)` and `targetOf(op)` for the dragged entity and current target.
+- `currentPointOf(op)` and `deltaOf(op)` for pointer position and movement.
+- `positionOf(op)` and `shapeOf(op)` for snapshots and geometry. `shapeOf(op)`
+  returns the activation rect; detectors receive the current translated shape.
+- `updateShape(op, shape)` to refresh the activation rect mid-drag.
 
 Programmatic and custom sensors drive drags with `startDrag`, `moveDrag`,
 `refreshDrag`, and `stopDrag`. The built-in pointer and keyboard sensors do
@@ -115,19 +133,19 @@ this for you.
 
 ## Plugins and strategies
 
-Plugins add behavior to a context: built-in sensors, ghost preview, drag state
-attributes, scrolling, and autoscroll. Each has its own subpath, so unused
-plugins stay out of the bundle.
+Plugins add behavior to a context: sensors, ghost previews, drag-state
+attributes, scrolling, and autoscroll. Each plugin has its own subpath, so
+unused plugins stay out of your bundle.
 
-Some plugins take opt-in strategy arguments. For example, `pointerSensor`
-ignores touch without `touch: touchPointer()` and does not suppress clicks
-without `clickSuppression: clickSuppression()`. Strategies are plain values
-you import only when needed. See
+Some plugins take opt-in strategies. For example, `pointerSensor` ignores touch
+unless you pass `touch: touchPointer()`, and it does not suppress clicks unless
+you pass `clickSuppression: clickSuppression()`. Strategies are plain values
+that you import only when needed. See
 [Plugins and modifiers]({resolve('/plugins')}) for the full list.
 
 ## Opaque records
 
 `Dnd`, `Draggable`, `Droppable`, and `DragOperation` expose no public state
-besides identity fields (`id`, `pointerId`, `sourceId`), `kind`, and
-`driver`. State is read and updated only through the functions in the
+besides identity fields (`id`, `pointerId`, `sourceId`), `kind`, and `driver`.
+Read and update state through the functions in the
 [API reference]({resolve('/api')}).

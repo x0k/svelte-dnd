@@ -37,9 +37,9 @@ export interface RovingFocusRememberContext {
 }
 
 /**
- * Per-installation hooks returned by `rovingFocus()`.
- * The sensor calls them only through the optional `roving` option, so
- * omitting it keeps roving tabindex code out of the bundle.
+ * Per-installation hooks returned by `rovingFocus()`. The sensor calls them
+ * only through the optional `roving` option, so omitting it keeps roving
+ * tabindex code out of the bundle.
  */
 export interface RovingFocusHooks<El> extends Disposable {
   /**
@@ -187,12 +187,11 @@ const ROVING_KEYS = [
 ];
 
 /**
- * Roving tabindex strategy: each navigation-provided group gets one
- * `tabindex="0"` (the remembered active item, else the first bound item)
- * and the rest `-1`; idle arrows/Home/End move focus between items in the
- * group. Pass it to `keyboardSensor({ roving })` alongside structured
- * navigation from a recipe such as `sortableKeyboard`; omitting it keeps roving tabindex
- * code out of the bundle.
+ * Roving tabindex strategy. Each navigation-provided group gets one
+ * `tabindex="0"` (the remembered active item, or the first bound item) and
+ * `-1` on the rest; idle arrows/Home/End move focus within the group. Pass
+ * it to `keyboardSensor({ roving })` with structured navigation such as
+ * `sortableKeyboard`.
  */
 export function rovingFocus(): RovingFocusStrategy {
   return <Data, Plat extends AnyPlatform>(

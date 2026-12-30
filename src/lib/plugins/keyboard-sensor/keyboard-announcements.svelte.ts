@@ -44,9 +44,10 @@ export interface KeyboardDisabledContext {
 }
 
 /**
- * Per-installation keyboard announcement hooks: message generation and
- * speaking through a strategy-owned announcer. Omitting `announce` from
- * `keyboardSensor` keeps announcements and live-region code out of the bundle.
+ * Per-installation keyboard announcement hooks: builds messages and speaks
+ * through a strategy-owned announcer. Omitting `announce` from
+ * `keyboardSensor` excludes announcements and live-region code from the
+ * bundle.
  */
 export interface KeyboardAnnouncements extends Disposable {
   pickUp(context: KeyboardPickUpContext): string;
@@ -142,9 +143,9 @@ function renderMessage<Key extends keyof KeyboardMessages>(
 }
 
 /**
- * Creates the built-in English keyboard announcement strategy with
- * translatable messages and a strategy-owned announcer created through
- * `createAnnouncer`. Pass it to `keyboardSensor({ announce })`.
+ * Creates the built-in English announcement strategy with translatable
+ * messages and an announcer created through `createAnnouncer`. Pass it to
+ * `keyboardSensor({ announce })`.
  */
 export function keyboardAnnouncements(
   options: KeyboardAnnouncementsOptions

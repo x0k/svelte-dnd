@@ -78,11 +78,11 @@ export interface DroppableDropContext<
  */
 export type DraggableDataOption<Item> = undefined extends Item
   ? {
-      /** Lazy payload provider `() => Item`. Required unless the payload type includes `undefined`; optional for drag-only sources, whose drop hooks receive `undefined`. Read when needed and passed by reference to drop hooks. */
+      /** Lazy payload provider `() => Item`, read at drop time and passed by reference. Optional when `Item` includes `undefined`; drag-only sources then receive `undefined`. */
       data?: () => Item;
     }
   : {
-      /** Lazy payload provider `() => Item`. Required unless the payload type includes `undefined`; optional for drag-only sources, whose drop hooks receive `undefined`. Read when needed and passed by reference to drop hooks. */
+      /** Lazy payload provider `() => Item`, read at drop time and passed by reference. Required unless `Item` includes `undefined`. */
       data: () => Item;
     };
 
@@ -103,10 +103,9 @@ export interface DraggableOptionsBase<Item, Data, Plat extends AnyPlatform> {
   /** Per-entity hook. Called on every move of this drag, after target hooks. */
   onMove?(ctx: DraggableMoveContext<Item, Data, Plat>): void;
   /**
-   * Per-entity hook. Called on a successful drop after `beforeDrop` passes
-   * and before the target's `onDrop` — e.g. to unmount the source from its
-   * old parent. `ctx.data` is the live value from the source's `data()`
-   * provider. Pending Svelte updates from here are not flushed before
+   * Called on a successful drop after `beforeDrop` passes and before the
+   * target's `onDrop` (for example, to unmount the source). `ctx.data` is the
+   * live value from `data()`. Pending Svelte updates are not flushed before
    * `onDrop`; call `flushSync()` or capture geometry earlier if needed.
    */
   onBeforeDrop?(ctx: DraggableBeforeDropContext<Item, Data, Plat>): void;
@@ -136,11 +135,10 @@ export interface DropHooks<
   /** Per-entity hook. Called when the dragged source leaves this target. */
   onLeave?(ctx: DroppableHookContext<Item, Data, Plat>): void;
   /**
-   * Per-entity hook. Called when the drag is dropped on this target, after the
-   * source's `onBeforeDrop` (whose state mutations are visible). Pending
-   * Svelte updates are not flushed first, so DOM geometry may still be
-   * pre-mutation: capture geometry earlier or call `flushSync()` from
-   * `svelte` before measuring.
+   * Called when the drag is dropped on this target, after the source's
+   * `onBeforeDrop` (whose state changes are visible). Pending Svelte updates
+   * are not flushed first, so DOM geometry may still be pre-mutation; call
+   * `flushSync()` before measuring or capture geometry earlier.
    */
   onDrop?(ctx: DroppableDropContext<Item, Accepted, Data, Plat>): void;
 }
@@ -176,15 +174,7 @@ export interface DroppableOptions<
 }
 
 /**
- * A draggable entity. `Item` is its payload type (a narrower subtype of
- * the context's `Data` when they differ); `Plat` is the context's platform.
- *
- * Entities are pure descriptors: registration happens when the `drag`
- * attachment binds an element (replacing any descriptor with the same id).
- * Detaching unregisters it; there is no entity disposal.
- */
-/**
- * Type-only carrier for an entity/operation record: invariant in `Data`.
+ * Type-only brand for entity and operation records: invariant in `Data`.
  * `Plat` is carried by a method to stay bivariant, matching `Dnd`'s
  * platform-capability checks over the self-referential platform type.
  */
@@ -211,18 +201,26 @@ export interface EntityBrand<
 /** Type-only sentinel for a draggable record. Erased at runtime. */
 declare const DRAGGABLE_BRAND: unique symbol;
 
+/**
+ * A draggable entity. `Item` is its payload type (a subtype of the context's
+ * `Data` when they differ); `Plat` is the context's platform.
+ *
+ * Entities are pure descriptors. They register when the `drag` attachment
+ * binds an element (replacing any descriptor with the same id), and
+ * unregister when detached. There is no entity disposal.
+ */
 export interface Draggable<Item, Data, Plat extends AnyPlatform> {
   readonly [DRAGGABLE_BRAND]: EntityBrand<Item, Data, Plat>;
   readonly id: string;
 }
 
-/**
- * A droppable entity. `Item` is the payload type it works with (usually
- * the context's `Data`; see `Draggable`).
- */
 /** Type-only sentinel for a droppable record. Erased at runtime. */
 declare const DROPPABLE_BRAND: unique symbol;
 
+/**
+ * A droppable entity. `Item` is the payload type it works with (usually the
+ * context's `Data`; see `Draggable`).
+ */
 export interface Droppable<Item, Data, Plat extends AnyPlatform> {
   readonly [DROPPABLE_BRAND]: EntityBrand<Item, Data, Plat>;
   readonly id: string;
@@ -246,7 +244,7 @@ export type EntityAttachment<El> = (element: El) => void | (() => void);
 
 /**
  * One scored droppable from `collisions()`. Ranking is by `priority`
- * (higher first), then `score` (lower first), then registration order —
+ * (higher first), then `score` (lower first), then registration order;
  * the same order the default resolver picks its winner in.
  */
 export interface Collision<Data, Plat extends AnyPlatform> {
@@ -264,8 +262,8 @@ export class DraggableImpl<
   declare readonly [DRAGGABLE_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
   /**
-   * The original options object, kept live: properties are read on demand so
-   * getter-based reactive options work without snapshotting at creation.
+   * Live options object, read on demand so getter-based reactive options work
+   * without snapshotting at creation.
    */
   readonly #options: DraggableOptions<Item, Data, Plat>;
 
@@ -292,10 +290,9 @@ export class DraggableImpl<
   }
 
   /**
-   * Reads the payload lazily through the live options object (covariant in
-   * `Item`); `payloadOf` reads this. The factory requires a provider unless
-   * `Item` includes `undefined`, so an absent provider is representable by
-   * `Item` itself.
+   * Reads the payload lazily from the live options (covariant in `Item`);
+   * `payloadOf` reads this. The factory requires a provider unless `Item`
+   * includes `undefined`, so a missing provider is representable by `Item`.
    */
   data(): Item {
     return this.#options.data?.() as Item;
@@ -323,9 +320,9 @@ export class DroppableImpl<
   declare readonly [DROPPABLE_BRAND]: RecordBrand<Data, Plat>;
   readonly #owner: DndRuntime<Data, Plat>;
   /**
-   * Stored with the context payload type: the droppable's narrower `Item`
-   * and `Accepted` exist only in the factory's option types (driving
-   * callback inference); at runtime targeting narrows before drop delivery.
+   * Stored using the context payload type. The droppable's narrower `Item`
+   * and `Accepted` exist only in the factory option types for callback
+   * inference; targeting narrows before drop delivery.
    */
   readonly #options: DroppableOptions<Data, Data, Data, Plat>;
 

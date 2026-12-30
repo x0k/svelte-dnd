@@ -48,9 +48,9 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
   /** Currently attached element per registered droppable id. */
   readonly droppableElements = new SvelteMap<string, PlatformElement<Plat>>();
 
-  // Node ownership is bookkeeping only, never read reactively. Each element
-  // can carry at most one live attachment per kind; drag and drop may coexist
-  // on one element. Cleanup compares the registered element directly.
+  // Node ownership is non-reactive bookkeeping. An element can carry one live
+  // attachment per kind (drag and drop may coexist). Cleanup compares the
+  // registered element directly.
   private readonly draggableOwners = new Map<PlatformElement<Plat>, string>();
   private readonly droppableOwners = new Map<PlatformElement<Plat>, string>();
 
@@ -197,9 +197,9 @@ export class EntityStore<Data, Plat extends AnyPlatform> {
 }
 
 /**
- * Implementation of the runtime contract. Owns the entity registry, active
- * operations, attribute handles, event dispatch, and teardown. It is also the
- * public `Dnd` record, so no wrapper object is needed.
+ * Runtime implementation. Owns the entity registry, active operations,
+ * handle attachments, event dispatch, and teardown. It is also the public
+ * `Dnd` record, so no wrapper object is needed.
  */
 export class DndRuntime<Data, Plat extends AnyPlatform> implements Dnd<
   Data,

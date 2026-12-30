@@ -1,29 +1,25 @@
 // Renderer platform adapter for Svelte custom renderers
-// (`https://svelte.dev/docs/svelte/custom-renderers`).
+// (https://svelte.dev/docs/svelte/custom-renderers).
 //
-// Svelte's `Renderer` contract covers the node tree, attributes and
-// per-element listeners, but not geometry, global input, focus, scrolling
-// or interactive hit testing. Compose the platform from the core port and
-// only the operation builders your plugins need:
+// Svelte's `Renderer` contract covers the node tree, attributes, and
+// per-element listeners, but not geometry, global input, focus, scrolling, or
+// interactive hit testing. Compose the platform from the core port and only
+// the operation builders your plugins need:
 //
 //   const platform = {
-//     ...rendererCore(renderer, {
-//       rectOf,
-//       isAttached,
-//       pointerGestureOf,
-//     }),
+//     ...rendererCore(renderer, { rectOf, isAttached, pointerGestureOf }),
 //     ...rendererAttributes(renderer),
 //     ...rendererText(renderer),
 //     ...rendererTraversal(renderer),
 //     ...rendererTree(renderer),
 //   };
 //
-// `onPointerDown` is derived from the renderer's `addEventListener` when
-// `pointerGestureOf` normalizes raw payloads, or supplied directly; supply
-// neither and the core platform has no `onPointerDown` (failing the pointer
-// sensor's platform requirement check at compile time).
+// `onPointerDown` comes from the renderer's `addEventListener` when
+// `pointerGestureOf` is provided, or can be supplied directly. With neither,
+// the platform has no `onPointerDown` (the pointer sensor's platform check
+// fails at compile time).
 //
-// `svelte/renderer` is imported with `import type` only, so it adds no
+// `svelte/renderer` is imported with `import type` only, so there is no
 // runtime dependency.
 
 import type { Renderer, RendererNodes } from 'svelte/renderer';

@@ -56,10 +56,10 @@ export interface SortableTarget<Item, ListId extends string> {
   /** Insertion index after removing the dragged item (if it is in a list). */
   index: number;
   /**
-   * The targeted item. Pointer item hits and keyboard steps to a list slot
-   * carry the item at or before that slot (clamped to the last item when a
-   * keyboard step appends); omitted for pointer list/gap hits, keyboard
-   * targets in an empty list, and keyboard drops.
+   * The targeted item. Pointer item hits and keyboard steps carry the item at
+   * or before the target slot (clamped to the last item when appending);
+   * omitted for list/gap hits, empty-list keyboard targets, and keyboard
+   * drops.
    */
   item?: Item;
   /**
@@ -104,9 +104,9 @@ export interface SortableMove<Item, ListId extends string> {
 }
 
 /**
- * A single swap operation produced by the `swapBehavior()` recipe. `item`
- * currently sits at `from` and `target` sits at `to`; swapping them places
- * `item` at `to` and `target` at `from`. The operation may span two lists.
+ * A single swap operation produced by `swapBehavior()`. `item` is at `from`
+ * and `target` is at `to`; swapping places `item` at `to` and `target` at
+ * `from`. The swap may span two lists.
  */
 export interface SortableSwap<Item, ListId extends string> {
   /** The dragged item. */
@@ -190,10 +190,10 @@ export interface SortableCommonOptions<Data> {
   /** Scroll axis of the lists. @default 'y' */
   axis?: 'x' | 'y';
   /**
-   * Restricts which drag sources may target this sortable's items and lists.
-   * Receives the source's live payload; return `true` to accept it. Defaults
-   * to accepting every draggable. Use a type guard to let several sortable
-   * configurations share one context without targeting each other.
+   * Restricts which drag sources may target this sortable. Receives the
+   * source's live payload; return `true` to accept it. Defaults to accepting
+   * every draggable. A type guard lets several sortable configurations share
+   * one context without targeting each other.
    */
   accepts?: (data: Data) => boolean;
 }
@@ -224,8 +224,8 @@ declare const SORTABLE_LIST_ID_BRAND: unique symbol;
 
 /**
  * Shared configuration created by `sortableConfig()`. Pass the same config
- * to the sortable preset and every opt-in sortable recipe so list state and
- * shared options (such as `axis`) have a single source of truth.
+ * to the preset and every opt-in recipe so list state and shared options
+ * (such as `axis`) have one source of truth.
  */
 export interface SortableConfigBase<Item, Data> {
   /**
@@ -297,11 +297,11 @@ type ErasedSortableRecipeOptions =
 const acceptAll = () => true;
 
 /**
- * Creates the shared list configuration for a sortable preset and its
- * recipes. Single-list configs pass `items`; multi-list configs pass `lists`.
- * Pass a raw `onEvent` behavior, or a recipe built on raw events such as
- * `moveBehavior()` or `swapBehavior()`. `axis` applies to pointer placement
- * and keyboard navigation; `disabled` disables keyboard pickup per list.
+ * Creates the shared configuration for a sortable preset and its recipes.
+ * Single-list configs pass `items`; multi-list configs pass `lists`. Pass a
+ * raw `onEvent` behavior or a recipe such as `moveBehavior()` or
+ * `swapBehavior()`. `axis` applies to pointer placement and keyboard
+ * navigation; `disabled` disables keyboard pickup per list.
  */
 export function sortableConfig<Item, Data>(
   options: SortableSingleOptions<Item> & SortableConfigOptions<'', Data>

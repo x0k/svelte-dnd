@@ -4,7 +4,7 @@
 
 # Collision detection and targeting
 
-Target resolution is a small pipeline:
+Target resolution runs as a short pipeline:
 
 1. Collect droppables that are attached, enabled, and accept the draggable.
 2. Measure each target element with the platform's `rectOf`.
@@ -12,24 +12,24 @@ Target resolution is a small pipeline:
 4. Pick the winner by highest `priority`, then lowest detector score. Ties go
    to registration order.
 
-`accepts(droppable, draggable)` exposes step 1 for UI checks, without doing a
+`accepts(droppable, draggable)` exposes step 1 for UI checks without running a
 position-based hit test.
 
 ## Detectors
 
 Import detectors from `@x0k/svelte-dnd/lib/collision`. A detector receives one
-options object and returns a lower-is-better score or `null` for a miss. The
+options object and returns a lower-is-better score, or `null` for a miss. The
 object contains:
 
-- `point`, `shape`: the live drag geometry — the current pointer position and
-  the dragged shape translated to its current position.
+- `point`, `shape`: the current pointer position and the dragged shape
+  translated to its current position.
 - `rect`: the measured target rect.
 - `droppable`, `draggable`, `op`: the live drag context, for scoring or
   rejecting targets based on the dragged payload or operation.
 
-Use `shapeOf(op)` for the activation rect snapshot (for example to inspect
-where the drag started); detectors receive the translated current shape
-directly. `deltaOf(op)` returns the pointer movement since activation.
+Use `shapeOf(op)` for the activation rect snapshot, for example to inspect
+where the drag started. Detectors receive the current translated shape
+directly. `deltaOf(op)` returns pointer movement since activation.
 
 <!-- gen:detectors rectContains, rectIntersection, pointerOrIntersection, closestCenter -->
 
@@ -46,16 +46,16 @@ const droppable = createDroppable(dnd, {
 
 ## Priority
 
-`priority` is checked before detector scores; higher wins and the default is
+`priority` is checked before detector scores. Higher wins, and the default is
 `0`. A higher-priority droppable beats a nested target with a better detector
 score, so containers can own placement over their children. The sortable
-preset gives list containers priority `1` so `isOver(list)` covers the whole
+preset gives list containers priority `1`, so `isOver(list)` covers the whole
 column while item midpoints still decide placement.
 
 ## Custom targeting
 
-`createDnd({ resolveTarget })` requires a resolver; returning `undefined`
-means no target. `resolveTarget` from `@x0k/svelte-dnd` is the default ranking
+`createDnd({ resolveTarget })` requires a resolver. Returning `undefined` means
+no target. `resolveTarget` from `@x0k/svelte-dnd` is the default ranking
 strategy. Wrap or replace it:
 
 ```ts
@@ -79,8 +79,9 @@ or custom target pickers.
 ## Geometry helpers
 
 `@x0k/svelte-dnd/lib/collision` also exports `midpoint(rect)` and
-`insertionIndex(point, rects, axis = 'y')`, which returns the first index whose
-rect midpoint is past `point` along the axis, or `rects.length` to append.
+`insertionIndex(point, rects, axis = 'y')`. `insertionIndex` returns the first
+index whose rect midpoint is past `point` along the axis, or `rects.length` to
+append.
 
 For DOM hit testing during animations, use `layoutRectOf` from
 `@x0k/svelte-dnd/platforms/dom/layout` instead of `getBoundingClientRect()`;

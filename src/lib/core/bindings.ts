@@ -6,10 +6,10 @@ import { subscribeHandles } from './handles.js';
 import type { AnyPlatform, PlatformElement, Unsubscribe } from './platform.js';
 
 /**
- * Shared per-draggable binding lifecycle for sensors: binds every
- * registered draggable, follows registry add/remove and handle changes,
- * rebinds on replacement nodes, and cleans up on disposal. `bindOne` runs
- * per element and may return a per-element cleanup.
+ * Shared per-draggable binding lifecycle for sensors. Binds every registered
+ * draggable, follows registry and handle changes, rebinds replacement nodes,
+ * and cleans up on disposal. `bindOne` runs per element and may return a
+ * cleanup.
  */
 export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   dnd: Dnd<Data, Plat>,
@@ -39,9 +39,9 @@ export function withDraggableBindings<Data, Plat extends AnyPlatform>(
   }
 
   function bind(draggable: Draggable<Data, Data, Plat>): void {
-    // Untracked: registry notifications fire inside attachment effects, so
-    // reading reactive state via bindOne would subscribe those effects to
-    // state they write (effect_update_depth_exceeded).
+    // Registry notifications fire inside attachment effects. Reading reactive
+    // state in `bindOne` untracked avoids subscribing effects to state they
+    // write (effect_update_depth_exceeded).
     untrack(() => {
       const el = elementOf(draggable);
       if (!el) {

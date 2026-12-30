@@ -20,10 +20,10 @@ export interface StickyRecipe {
 }
 
 /**
- * Sticky target recipe: keeps the last real target when the pointer leaves
- * every target. Wrap `resolveTarget` and install the returned resolver as
- * the context option. Pass the same `sortableConfig()` as the sortable
- * preset so removed items and lists invalidate retention.
+ * Sticky target recipe. Keeps the last real target when the pointer leaves
+ * every target. Wrap `resolveTarget` and use the returned resolver as the
+ * context option. Pass the same `sortableConfig()` as the preset so removed
+ * items and lists invalidate retention.
  */
 export function stickyTargets(config: SortableConfig): StickyRecipe {
   const state = sortableConfigState(config);
@@ -41,9 +41,9 @@ export function stickyTargets(config: SortableConfig): StickyRecipe {
         }
         const target = base(dnd, op);
         if (target) {
-          // The dragged item's own droppable is not a reorder destination;
-          // retaining it would turn an outside release into the preset's
-          // targetless drop-out/removal fallback.
+          // The dragged item's own droppable is not a reorder destination.
+          // Retaining it would turn an outside release into the preset's
+          // targetless drop-out removal.
           if (target.id !== itemDroppableId(op.sourceId)) {
             retained.set(op, target);
           }

@@ -35,10 +35,10 @@ export interface DropOutRecipe {
 }
 
 /**
- * Drop-out recipe: targets the dragged item's own droppable when a
- * non-canceled pointer release lands outside every list's measured bounds
- * and no real target is hit. Pass the same `sortableConfig()` as the
- * sortable preset and wrap the resolver; no plugin is required.
+ * Drop-out recipe. Targets the dragged item's own droppable when a
+ * non-canceled pointer release lands outside every list's bounds and no real
+ * target is hit. Pass the same `sortableConfig()` as the preset and wrap the
+ * resolver; no plugin is required.
  */
 export function removeOnDropOut(config: SortableConfig): DropOutRecipe {
   const state = sortableConfigState(config);

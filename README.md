@@ -92,9 +92,9 @@ A sortable list with pointer dragging and a ghost preview:
 </div>
 ```
 
-`drag` and `drop` are Svelte attachments that register elements while mounted.
-`moveBehavior()` is a recipe over the raw `onEvent` lifecycle; use
-`swapBehavior()` for swapping items on pointer drop or pass a custom
+`dragAndDrop` is a Svelte attachment that registers an element while it is
+mounted. `moveBehavior()` turns sortable events into move updates. Use
+`swapBehavior()` to swap items on pointer drop, or pass your own
 `onEvent(event, context)` handler. Dispose the sortable before its context;
 `using` works for both.
 
