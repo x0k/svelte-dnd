@@ -158,7 +158,11 @@ store it keyed by `op`, and reuse it in `onDrop`. Target `onMove` also runs
 on the entering move after `onEnter`, so the stored segment is current.
 
 **Thin drop indicators.** Many small droppables between list items work with
-the default `rectContains`. Decide the insertion index in `onDrop`.
+the default `rectContains`. When the indicator is a thin real element and the
+dragged shape can overlap it while the pointer sits just outside, use
+`pointerOrIntersection` from `@x0k/svelte-dnd/lib/collision` so pointer hits
+still win and shape overlap provides a fallback. Decide the insertion index in
+`onDrop`.
 
 **Drop-time geometry.** `onBeforeDrop` and `onDrop` run before Svelte flushes
 pending updates. State changed in `onBeforeDrop` is visible to `onDrop`, but

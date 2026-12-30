@@ -81,6 +81,44 @@ export const rectIntersection: CollisionDetector = ({ shape, rect }) => {
 };
 
 /**
+ * Thin or real-element targets, such as drop indicators or gaps, where the
+ * pointer can sit just outside while the dragged shape still overlaps them.
+ * Pointer hits always beat shape-only hits.
+ * @score Pointer hits rank negative (closer to the centre first); otherwise overlap ratio weighted by centre proximity ranks non-negative, or `null` when neither hits
+ */
+export const pointerOrIntersection: CollisionDetector = ({
+  point,
+  shape,
+  rect,
+}) => {
+  const distance = Math.hypot(
+    point.x - (rect.left + rect.width / 2),
+    point.y - (rect.top + rect.height / 2)
+  );
+  if (
+    point.x >= rect.left &&
+    point.x <= rect.right &&
+    point.y >= rect.top &&
+    point.y <= rect.bottom
+  ) {
+    return -1 / (distance + 1);
+  }
+  const width =
+    Math.min(shape.left + shape.width, rect.right) -
+    Math.max(shape.left, rect.left);
+  const height =
+    Math.min(shape.top + shape.height, rect.bottom) -
+    Math.max(shape.top, rect.top);
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+  const intersection = width * height;
+  const union =
+    shape.width * shape.height + rect.width * rect.height - intersection;
+  return 1 - intersection / union / Math.max(1, distance);
+};
+
+/**
  * Targets that should always be reachable, such as a limited set of zones.
  * @score Distance from the pointer to the rect centre; never returns `null`
  */
