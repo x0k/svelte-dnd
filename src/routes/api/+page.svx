@@ -114,7 +114,7 @@ with `drag(draggable)` and optionally bind handles with `dragHandle(draggable)`.
 
 ### Attachments
 
-<!-- gen:functions drag, drop, dragHandle -->
+<!-- gen:functions drag, drop, dragAndDrop, dragHandle -->
 
 Drag and drop may share an element. Binding the same entity id on a different
 element replaces the previous registration. Removing the attachment

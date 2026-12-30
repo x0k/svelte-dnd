@@ -50,6 +50,13 @@ element is bound with an attachment:
 {@attach drop(entities.droppable)}
 ```
 
+`dragAndDrop({ draggable, droppable })` combines both attachments for an
+element that is both draggable and droppable:
+
+```svelte
+{@attach dragAndDrop(entities)}
+```
+
 Detaching unregisters the element. A node can have one active attachment per
 kind (`drag`, `drop`, and `dragHandle`; drag and drop may share an element).
 Binding the same id to a new node replaces the old registration.

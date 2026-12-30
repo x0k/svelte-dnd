@@ -24,8 +24,7 @@ A sortable list with pointer dragging and a ghost preview:
 <script lang="ts">
   import {
     createDnd,
-    drag,
-    drop,
+    dragAndDrop,
     isDragged,
     itemType,
     resolveTarget,
@@ -85,8 +84,7 @@ A sortable list with pointer dragging and a ghost preview:
     {@const entities = sortable.item(item)}
     <div
       class={{ dragged: isDragged(entities.draggable) }}
-      {@attach drag(entities.draggable)}
-      {@attach drop(entities.droppable)}
+      {@attach dragAndDrop(entities)}
     >
       {item.label}
     </div>
